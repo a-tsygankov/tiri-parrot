@@ -43,6 +43,21 @@ class SimulationTests(unittest.TestCase):
                         recovered = replace(self.obs, now=0.2, observed_at=0.2)
                         self.assertEqual(sim.tick(recovered), Intent(reason="latched"))
 
+    def test_invalid_measurements_latch_until_new_session(self):
+        for field, reason in (("now", "invalid-clock"), ("observed_at", "invalid-clock"),
+                              ("cat_distance_m", "unknown-cat")):
+            for value in (None, True, "1.5", float("inf"), 10**400):
+                with self.subTest(field=field, value=value):
+                    sim = Simulator(Mode.RUNAWAY, 0)
+                    self.assertGreater(sim.tick(self.obs).speed_mps, 0)
+                    self.assertEqual(sim.tick(replace(self.obs, **{field: value})), Intent(reason=reason))
+                    self.assertEqual(sim.tick(self.obs), Intent(reason="latched"))
+
+    def test_invalid_session_start_is_rejected(self):
+        for value in (True, None, "0", float("nan"), 10**400):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Simulator(Mode.NERVOUS, value)
+
     def test_explicit_stop(self):
         self.sim.stop("owner-stop")
         self.assertEqual(self.sim.tick(self.obs).reason, "latched")

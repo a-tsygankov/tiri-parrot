@@ -3,6 +3,16 @@ from dataclasses import dataclass
 from enum import Enum
 import math
 
+def _finite_measurement(value):
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        # Arbitrary-size Python integers may be outside the floating-point range.
+        return False
+
+
 class Mode(str, Enum):
     NERVOUS = "nervous"
     RUNAWAY = "runaway"
@@ -33,7 +43,7 @@ class Simulator:
     SESSION_SECONDS = 120.0
 
     def __init__(self, mode: Mode, started_at: float):
-        if not isinstance(mode, Mode) or not math.isfinite(started_at):
+        if not isinstance(mode, Mode) or not _finite_measurement(started_at):
             raise ValueError("invalid session")
         self.mode = mode
         self.started_at = self.last_now = started_at
@@ -46,7 +56,7 @@ class Simulator:
     def tick(self, obs: Observation) -> Intent:
         if self.latched:
             return Intent(reason="latched")
-        if not all(math.isfinite(v) for v in (obs.now, obs.observed_at)):
+        if not _finite_measurement(obs.now) or not _finite_measurement(obs.observed_at):
             return self.stop("invalid-clock")
         if obs.now < self.last_now:
             return self.stop("clock-regression")
@@ -58,7 +68,7 @@ class Simulator:
         if not 0 <= obs.now - obs.observed_at <= self.MAX_AGE:
             return self.stop("stale-observation")
         d = obs.cat_distance_m
-        if d is None or not math.isfinite(d) or d < 0:
+        if not _finite_measurement(d) or d < 0:
             return self.stop("unknown-cat")
         if d <= self.STOP_DISTANCE:
             return self.stop("freeze-for-catch")
