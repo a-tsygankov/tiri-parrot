@@ -52,7 +52,7 @@ def discovery(sock, receive_port, deadline):
 
 def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
     report = {"mode": "live", "discovery": "accepted", "battery_percent": None,
-              "camera_state": None, "camera_fragments_received": 0, "malformed_datagrams": 0}
+              "peer_datagrams_received": 0, "camera_state": None, "camera_fragments_received": 0, "malformed_datagrams": 0}
     if settings:
         report.update(firmware_version=None, audio_volume_percent=None, audio_theme=None)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
@@ -72,6 +72,7 @@ def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
                 break
             if peer[0] != robot:
                 continue
+            report["peer_datagrams_received"] += 1
             for kind, channel, seq, payload in frames(packet, report):
                 if (kind, channel) == (4, 126):
                     udp.sendto(HEADER.pack(1, 254, ack_seq, 8) + bytes([seq]), target)

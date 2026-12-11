@@ -42,3 +42,11 @@ PR #4 merged at 8279d08. Local branch codex/simulator-numeric-inputs also valida
 PR #5 merged at 28e9e2a. A local follow-up on codex/bench-route-preflight adds the PowerShell route check to ARCHITECTURE.md. Its two-row output was verified on loopback. The real adapter route and physical readiness remain unverified.
 
 PR #6 publishes the preflight. Review verified the local route display on loopback and added validation of the full dotted-decimal IPv4 input. The supervised robot route has yet to be checked.
+
+## Offline diagnostics follow-up
+
+PR #6 merged at 5f28f0e. Branch codex/diagnostic-silence adds a received UDP datagram count. Silent loopback peers in state and settings modes left all readings unknown. Supervised adapter and robot checks remain pending.
+
+## PR #7 review
+
+The read-only diagnostic report counts UDP datagrams from the selected IP. A mock transport verified unknown data, a short datagram, and an unrelated sender in the same observation. Battery and camera remained unknown. The next bench milestone is still supervised route and device verification.

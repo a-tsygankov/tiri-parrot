@@ -54,3 +54,7 @@ Find-NetRoute -RemoteIPAddress $robotIp.IPAddressToString -ErrorAction Stop |
 ```
 
 The lookup returns two rows. The address row identifies the source Windows selected. It should be a preferred IPv4 address assigned to the dedicated adapter and distinct from the robot address. The route row should name the same adapter index, an on-link prefix more specific than the default route, and next hop `0.0.0.0`. If either row is missing or points elsewhere, pause before live discovery. Use the verified source address for `--bind`. Repeat the lookup after changing adapters or routes. The route check cannot identify the robot, verify the SSID or detect Internet Connection Sharing; confirm those separately.
+
+### Interpreting a quiet observation window
+
+After discovery succeeds, `peer_datagrams_received` counts UDP datagrams received from the selected robot IP during the observation window, including malformed or unrecognized traffic. Zero means the host observed no UDP reply from that IP during the window. A positive count with null battery, camera or settings fields means traffic arrived but those readings were unavailable. Neither outcome establishes pack condition or camera operation.
