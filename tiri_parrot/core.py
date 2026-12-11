@@ -53,7 +53,7 @@ class Simulator:
         self.last_now = obs.now
         if obs.now - self.started_at >= self.SESSION_SECONDS:
             return self.stop("timeout")
-        if not obs.owner_held or not obs.connected or not obs.battery_ok:
+        if obs.owner_held is not True or obs.connected is not True or obs.battery_ok is not True:
             return self.stop("interlock")
         if not 0 <= obs.now - obs.observed_at <= self.MAX_AGE:
             return self.stop("stale-observation")
@@ -62,7 +62,7 @@ class Simulator:
             return self.stop("unknown-cat")
         if d <= self.STOP_DISTANCE:
             return self.stop("freeze-for-catch")
-        if not obs.retreat_clear:
+        if obs.retreat_clear is not True:
             return self.stop("blocked-path")
         elapsed = obs.now - self.started_at
         if self.mode == Mode.RUNAWAY and d <= 2.0 and elapsed % 4 < 0.5:
