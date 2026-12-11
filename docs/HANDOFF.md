@@ -21,3 +21,10 @@ PR #1 merged at 8f47cc0. The post-merge Windows suite and simulator demo passed 
 ## Charging-time bench preparation
 
 Branch codex/bench-settings adds optional `--settings` diagnostics for the reported firmware version, volume and audio theme. Loopback verification is complete. Next supervised bench session uses separate state and settings reads once the robot is ready and the dedicated adapter route is verified. Live battery, camera, firmware and native PCM availability remain unknown.
+
+## Latest merge and offline audio preparation
+
+Bench settings PR #2 merged at 0ae6bf3. Local branch codex/native-audio-evidence documents the stock prompt route and adds a host-side parser for a saved PCM listing. Both Windows and Linux ran 21 tests with one platform-specific skip each. Next bench dependency is a supervised robot session on the isolated adapter. A live PCM listing is optional and requires an existing documented read-only source.
+
+## PR #3 review
+Saved PCM rows with conflicting counts for the same direction are now excluded and mark the report incomplete. Windows ran 22 tests, one platform skip. The next bench dependency remains a documented read-only source for a robot listing.
