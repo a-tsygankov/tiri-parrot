@@ -17,3 +17,5 @@ python -m tiri_parrot.demo
 ```
 
 The initial code produces simulated intentions only. It cannot connect to or move a physical robot. No pet-facing safety certification is implied.
+
+Audio research and extension: [AUDIO.md](docs/AUDIO.md).
