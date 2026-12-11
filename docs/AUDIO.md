@@ -19,3 +19,19 @@ A4: optional Seeed XIAO ESP32-S3 Sense (onboard mic) plus MAX98357A I2S amplifie
 - Adaptive audio: compare voluntary approaches, disengagement and owner annotations; never reward distress or increase loudness automatically.
 ## Acceptance
 Offline tests for mute, clip allowlist, cooldown, stop cancellation, stale meow, self-echo suppression, unavailable audio backend. Bench tests separately: independent playback, actual latency, measured sound level, no unintended motion, stop on disconnect. No cat trials until existing physical safety gates and owner approval. Store no private recordings in public repo.
+
+## A0 research update — 2026-12-11 UTC
+- Vendor support page https://www.parrot.com/en/support/documentation/jumping links directly to https://www.parrot.com/files/s3fs-public/firmware/jpsumo_update.plf (1.99). Browser could not retrieve binary; curl in container returned error 6 (DNS resolution). No firmware file or SHA256 obtained; do not claim extraction.
+- Exact firmware 1.99.0 OSS disclosure https://github.com/parrot-opensource/jumpingsumo-opensource lists Linux, BusyBox and LGPL alsa-lib. This is concrete evidence for ALSA user-space support, not evidence of an installed player, usable sound device or microphone. Source bundle is not a complete rootfs.
+- Official SDK API https://developer.parrot.com/docs/bebop/index.html marks audio streaming state as supported by Jumping Sumo Evos. Original Sumo volume/theme supported per manual, https://robotika.cz/robots/lamia/en describes robot/insect/monster themes. Do not assume arbitrary native audio streaming.
+- SDK release tag ARSDK3_version_3_13_1 explicitly supports original 1.99.0: https://github.com/Parrot-Developers/arsdk_manifests. Protocol docs https://developer.parrot.com/docs/SDK3/ARSDK_Protocols.pdf describe shared product families; don't equate shared features with command compatibility. Candidate discovery service _arsdk-0902._udp and direct MJPEG are corroborated by https://github.com/GiannisTDM/parrot-lab. No live handshake tested.
+### Offline inventory CLI
+On a network-enabled Linux machine from repo root, use a disposable unprivileged workspace:
+```sh
+mkdir -p local/firmware
+curl --fail --location --output local/firmware/jpsumo_update.plf https://www.parrot.com/files/s3fs-public/firmware/jpsumo_update.plf
+python -m tiri_parrot.firmware_inventory --archive local/firmware/jpsumo_update.plf > local/firmware/archive-report.json
+# After separate sandboxed extraction with a reviewed/pinned tool:
+python -m tiri_parrot.firmware_inventory --archive local/firmware/jpsumo_update.plf --root local/firmware/extracted > local/firmware/inventory.json
+```
+Inventory hashes archive, lists candidate audio assets, player filenames and ALSA files, reports WAV metadata, skips symlinks. It does not extract PLF, inspect ELF symbols, prove functionality, execute files, connect to robot or play anything. File names alone can be false positives. Use a quiescent extracted directory; not a security sandbox. Review output before sharing.
