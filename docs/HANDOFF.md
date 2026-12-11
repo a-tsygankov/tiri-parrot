@@ -36,3 +36,7 @@ Native audio evidence PR #3 merged at 9fa3c32. Local branch codex/simulator-inte
 ## Latest simulator verification
 
 PR #4 merged at 8279d08. Local branch codex/simulator-numeric-inputs also validates session start time, observation clocks and distance. Malformed observations latch a zero-speed intent. Windows and Linux each ran 25 tests with one platform-specific skip. The next hardware milestone still requires supervised setup.
+
+## Windows bench preflight
+
+PR #5 merged at 28e9e2a. A local follow-up on codex/bench-route-preflight adds the PowerShell route check to ARCHITECTURE.md. Its two-row output was verified on loopback. The real adapter route and physical readiness remain unverified.

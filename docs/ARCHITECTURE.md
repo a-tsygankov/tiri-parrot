@@ -32,3 +32,19 @@ The CLI binds both transports to the supplied local address. It connects to TCP 
 Protocol references inspected were [Parrot JumpingSumoSample, BSD-3-Clause](https://github.com/Parrot-Developers/Samples/tree/6710f3d52efb21fa48a858535e9c8f0f61c367c0/Unix/JumpingSumoSample) and [node-sumo, MIT](https://github.com/alronz/node-sumo/tree/c619bd6e9e523dfa93901fba20977b9cea374aa3). The C sample configures a full controller and enables streaming. This independent implementation uses only the state request and event acknowledgments. No SDK code is vendored.
 
 An optional second bench invocation adds `--settings` to the same bound command. It substitutes the read-only Common.Settings.AllSettings query for AllStates and extracts product software version, master volume percentage and stock audio theme. A missing or unrecognized setting remains null. These fields describe the controller interface. Verifying ALSA device availability requires separate device-side evidence. Without `--live`, both modes use the socket-free dry run.
+
+### Windows route preflight
+
+With the dedicated adapter associated to the robot AP, run the following in PowerShell. Enter the robot's known numeric IPv4 address. These commands display local interface and route records. Keep the output on the bench host.
+
+```powershell
+Get-NetAdapter -Physical | Format-Table Name, InterfaceDescription, ifIndex, Status
+$benchIf = [uint32](Read-Host 'Dedicated adapter ifIndex')
+Get-NetIPAddress -InterfaceIndex $benchIf -AddressFamily IPv4 |
+    Format-Table IPAddress, PrefixLength, AddressState
+$robotIp = [ipaddress]::Parse((Read-Host 'Known robot IPv4 address'))
+Find-NetRoute -RemoteIPAddress $robotIp.IPAddressToString -ErrorAction Stop |
+    Format-Table InterfaceIndex, IPAddress, DestinationPrefix, NextHop
+```
+
+The lookup returns two rows. The address row identifies the source Windows selected. It should be a preferred IPv4 address assigned to the dedicated adapter and distinct from the robot address. The route row should name the same adapter index, an on-link prefix more specific than the default route, and next hop `0.0.0.0`. If either row is missing or points elsewhere, pause before live discovery. Use the verified source address for `--bind`. Repeat the lookup after changing adapters or routes. The route check cannot identify the robot, verify the SSID or detect Internet Connection Sharing; confirm those separately.
