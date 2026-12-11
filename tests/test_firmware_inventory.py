@@ -1,3 +1,4 @@
+import os
 import hashlib
 import tempfile
 import unittest
@@ -34,6 +35,21 @@ class InventoryTests(unittest.TestCase):
             result = inventory(root=root)
             self.assertIsNone(result["candidates"][0]["wav"])
             self.assertTrue(result["warnings"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction")
+    def test_windows_junction(self):
+        import _winapi
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "root"
+            root.mkdir()
+            outside = Path(d) / "outside"
+            outside.mkdir()
+            (outside / "external.wav").touch()
+            junction = root / "linked"
+            _winapi.CreateJunction(str(outside), str(junction))
+            self.assertEqual(inventory(root=root)["candidates"], [])
+            with self.assertRaises(ValueError):
+                inventory(root=junction)
 
     def test_no_symlink_traversal(self):
         with tempfile.TemporaryDirectory() as d:

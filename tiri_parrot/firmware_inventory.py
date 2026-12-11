@@ -3,17 +3,26 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 from pathlib import Path
 import wave
 
 AUDIO_EXTENSIONS = {".wav", ".ogg", ".mp3", ".aac", ".pcm", ".raw", ".flac", ".amr"}
 PLAYERS = {"aplay", "arecord", "amixer", "alsactl", "play", "madplay", "ffplay", "tinyplay"}
 
+def is_link(path):
+    """Also skip Windows junctions and other filesystem reparse points."""
+    info = path.lstat()
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def inventory(archive=None, root=None):
     result = {"schema": 1, "archive": None, "candidates": [], "warnings": []}
     if archive is not None:
         p = Path(archive)
-        if p.is_symlink() or not p.is_file():
+        if not p.is_file() or is_link(p):
             raise ValueError("archive must be a regular non-symlink file")
         digest = hashlib.sha256()
         with p.open("rb") as f:
@@ -25,13 +34,13 @@ def inventory(archive=None, root=None):
                              "sha256": digest.hexdigest(), "header_hex": header.hex()}
     if root is not None:
         base = Path(root)
-        if base.is_symlink() or not base.is_dir():
+        if not base.is_dir() or is_link(base):
             raise ValueError("root must be a non-symlink directory")
         for directory, dirs, names in os.walk(base, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if not (Path(directory) / d).is_symlink())
+            dirs[:] = sorted(d for d in dirs if not is_link(Path(directory) / d))
             for name in sorted(names):
                 p = Path(directory) / name
-                if p.is_symlink() or not p.is_file():
+                if not p.is_file() or is_link(p):
                     continue
                 lower = name.lower()
                 if p.suffix.lower() in AUDIO_EXTENSIONS:

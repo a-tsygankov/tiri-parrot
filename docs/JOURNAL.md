@@ -30,3 +30,19 @@
 - `curl.exe -fLsS --max-time 60 -o local/firmware/jpsumo_update.plf https://www.parrot.com/files/s3fs-public/firmware/jpsumo_update.plf` returned 404. `curl.exe -fLsS --max-time 90 -o local/firmware/jpsumo_update.plf https://raw.githubusercontent.com/B1y0nd/ParrotExtraction/781e8e7237e117cfcf027d0b87835b7045e2d87e/parrot/Jumping_Sumo/jpsumo_update.plf` succeeded. Confirmed digest and LFS pointer in AUDIO.md.
 - WSL Alpine 3.24, disposable /tmp/tiri-a0-199 chroot with Python 3.14.11. `unshare -n chroot . /usr/bin/python3 -I /run.py` ran the pinned ParrotExtraction.py with `-r /jpsumo_update.plf -w /out -i` after clearing supplementary groups and dropping UID/GID to 65534. Output: 594 files, 85 directories, 318 symlinks, zero unknown types. No extracted programs executed.
 - `unshare -n chroot . /usr/bin/python3 -I /firmware_inventory.py --archive /jpsumo_update.plf --root /out/jpsumo_update/filesystem` yielded 88 candidates, zero warnings. Inspected init_sound and strings in dragon-prog, portaudio.so and tala.so. See AUDIO.md. Next: diagnostics with offline transport tests. No hardware connected.
+
+## 2026-12-11 UTC — M1 diagnostics, tests and PR review
+
+- Added socket-free default, opt-in explicitly bound TCP discovery and one bounded UDP state observation. Fixtures use a local TCP/UDP peer and assert exact outbound state query and ACK bytes. Reads battery, camera state and stream fragment counts. No stream activation, image storage, live robot, firmware flash, motors or playback.
+- Reviewed PR #1 against main. Fixed Windows junction traversal in the offline inventory and covered it with a real junction. Reviewed staged paths and protocol references in ARCHITECTURE.md. No upstream implementation imported. A0 evidence was pushed as 0d6c7c7.
+- Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 16 in 0.432s, OK (skipped=1, symlink privilege). `python -m tiri_parrot.diagnostics` returned {"mode": "dry-run", "network_attempted": false}.
+- Alpine Python 3.14.11: initial discovery using `-t /project` failed because tests is not a package. `wsl -d kiri -- env PYTHONPATH=/project chroot /tmp/tiri-a0-199 /usr/bin/python3 -m unittest discover -s /project/tests -v` ran 16 in 0.412s, OK (skipped=1, Windows junction). Linux symlink and Windows junction tests each passed on their native system.
+- `python -m tiri_parrot.demo` on Windows and `wsl -d kiri -- env PYTHONPATH=/project chroot /tmp/tiri-a0-199 /usr/bin/python3 -m tiri_parrot.demo` both produced:
+```text
+ 0.0s distance=1.8m speed=0.15m/s retreat-burst
+ 0.5s distance=1.7m speed=0.00m/s observe
+ 4.0s distance=1.3m speed=0.15m/s retreat-burst
+ 4.2s distance=0.7m speed=0.00m/s freeze-for-catch
+ 5.0s distance=1.5m speed=0.00m/s latched
+```
+- Next milestone: supervised read-only hardware validation and confirmation of the available PCM device and ownership. Bench timing, real camera reception and custom playback remain unmeasured.

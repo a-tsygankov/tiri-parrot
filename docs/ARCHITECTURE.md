@@ -18,3 +18,15 @@ Original Parrot Jumping Sumo, black/red, visual ID only; confirm product label, 
 Official SDK https://github.com/Parrot-Developers/arsdk_manifests (ARSDK3_version_3_13_1 listed); samples https://github.com/Parrot-Developers/Samples (JumpingSumoSample); API https://developer.parrot.com/docs/bebop/index.html. Community candidates from earlier discussion (not yet verified against hardware): https://github.com/alronz/node-sumo and https://github.com/faturita/python-sumo. Inspect API/license/build compatibility before reuse. No upstream code vendored.
 ## Milestones
 M0 simulator and scenario contracts; M1 read-only robot diagnostics; M2 bench driver and fault injection; M3 manual UI and hardware guard review; M4 external vision plus supervised nervous creature and retreat; M5 mapped games, replay and HA; M6 adaptive profiles and siri-tiri. No unattended operation in current scope.
+
+## M1 read-only diagnostics
+
+The default `python -m tiri_parrot.diagnostics` reports dry-run without touching a socket. During a supervised bench session, confirm the adapter route leads directly to the robot on its isolated AP. Substitute the actual addresses below; this command does not discover interfaces or hosts.
+
+```sh
+python -m tiri_parrot.diagnostics --live --bind <adapter-ipv4> --robot <robot-ipv4> --seconds 3
+```
+
+The CLI binds both transports to the supplied local address. It connects to TCP 44444, announces an ephemeral UDP port and checks discovery status. UDP output consists of one Common.AllStates query and acknowledgments for reliable event buffer 126. The observation window is 1–10 seconds, in addition to the bounded connect and discovery timeouts. Reported fields cover discovery acceptance, battery percentage, camera enable state, observed ARStream fragment count and malformed datagram count. Missing battery or camera state appears as null. A positive fragment count indicates incoming stream traffic. Zero is inconclusive. Stream activation, decoded frames, image quality, frame rate and capture latency require a separate bench measurement. The report excludes addresses, camera payloads and device identifiers.
+
+Protocol references inspected were [Parrot JumpingSumoSample, BSD-3-Clause](https://github.com/Parrot-Developers/Samples/tree/6710f3d52efb21fa48a858535e9c8f0f61c367c0/Unix/JumpingSumoSample) and [node-sumo, MIT](https://github.com/alronz/node-sumo/tree/c619bd6e9e523dfa93901fba20977b9cea374aa3). The C sample configures a full controller and enables streaming. This independent implementation uses only the state request and event acknowledgments. No SDK code is vendored.
