@@ -1,0 +1,12 @@
+# Current agent handoff
+Updated: 2026-12-11 UTC (2026-12-10 US Eastern).
+## State
+Initial project foundation; Python 3.11+ standard library simulation only. No live driver, network access, UI, HA deployment, camera or physical validation. User owns original-looking Parrot Jumping Sumo; hardware availability/firmware/battery unverified. Host target Ubuntu homeassistant.local, preferably isolated second Wi-Fi adapter. Repo public: never commit credentials or home footage.
+## Resume checklist
+1. git status --short; git log -5 --oneline; read AGENTS.md and scenario/architecture docs.
+2. python -m unittest discover -s tests -v; python -m tiri_parrot.demo. Record exact output, Python and OS version in JOURNAL.md.
+3. Add reproducible read-only diagnostic CLI (dry-run default), mock transport, fixture-based discovery and telemetry parsing. Research upstream SDK/sample and pin revision/license. Never send movement during discovery.
+4. Add replay trace schema, deterministic tick tests and fake-clock cases. Add motor driver only in separate bench-only phase, after inspecting hardware and planning independent stop.
+5. Update handoff and append journal before pushing. Record tests as executed or not executed; no implied hardware verification.
+## Prompt for next agent
+Implement M1 read-only diagnostics and protocol fixtures on a branch. Verify upstream ARSDK3 JumpingSumoSample, discovery handshake and telemetry/video transport; prefer minimal maintained Python adapter or C bridge after comparing dependencies. Support fake transport and explicit interface/IP, no auto-discovery across home LAN, no motion commands, and sanitized JSON reports. Add tests runnable offline. Document exact commands and actual results, open PR, preserve safety constraints. Do not deploy or test with the cat.
