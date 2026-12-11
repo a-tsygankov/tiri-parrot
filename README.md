@@ -16,6 +16,6 @@ python -m unittest discover -s tests -v
 python -m tiri_parrot.demo
 ```
 
-The initial code produces simulated intentions only. It cannot connect to or move a physical robot. No pet-facing safety certification is implied.
+The simulator produces intentions only. For read-only connectivity, telemetry and camera checks, run `python -m tiri_parrot.diagnostics` (offline by default). The explicit bench options are documented in [Architecture](docs/ARCHITECTURE.md). No pet-facing safety certification is implied.
 
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).

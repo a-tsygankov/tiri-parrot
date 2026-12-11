@@ -18,3 +18,31 @@
 ## 2026-12-11 UTC — audio direction approved
 - Owner agreed to investigate native custom playback first and consider ESP32 audio/sensor extension.
 - Reviewed manual, C# library feature list, vendor v1.99 download listing and community extraction/shell projects; linked sources in AUDIO.md. Arbitrary playback remains unverified. No firmware downloaded or extracted, no hardware or code tests performed; docs-only change. Next: A0 offline firmware inventory, then A1 read-only bench inventory alongside M1.
+
+## 2026-12-11 UTC — A0 offline firmware research and inventory
+- Branch research/audio-inventory. Read vendor firmware support page and official OSS component list (1.99.0), SDK release compatibility and API audio support. ALSA library confirmed; no arbitrary original-model playback verified.
+- Attempt: curl -fL --connect-timeout 5 --max-time 15 -o jpsumo_update.plf https://www.parrot.com/files/s3fs-public/firmware/jpsumo_update.plf. Result curl (6): Could not resolve host: www.parrot.com. No firmware obtained or extracted.
+- Added read-only CLI and 4 fixture tests, no dependency or live transport. Local reconstructed files matched repository blob hashes: firmware_inventory.py 4cdc51fd9cad3c48e956b8cb1c628f9891b5a834; test_firmware_inventory.py 4a420e0f11fb9835b71f3a1abbd55b447ec7e7a9. Python 3.13.5; python -m unittest discover -s tests -v in isolated workspace containing only new tests: 4 passed, 0 failed, 0.011s. Existing simulator suite not rerun. No device, network, audio or pet tests. Next A0 actual extraction on network-enabled host, then A1 bench read-only inventory and M1 discovery.
+
+## 2026-12-11 UTC — extract 1.99.0 and review initial PR
+- Starting checkout main 4e78838, clean. Ran `git fetch origin --prune`, `git switch --track origin/research/audio-inventory`, `git diff main...HEAD`, `gh pr view 1 --json state,baseRefName,headRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup,url`. PR head aa7070f, mergeable, no checks.
+- Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 10 in 0.028s, OK (1 symlink skip). `python -m tiri_parrot.demo` at 0.0/0.5/4.0/4.2/5.0s returned retreat-burst 0.15, observe 0, retreat-burst 0.15, freeze-for-catch 0, latched 0 m/s.
+- `curl.exe -fLsS --max-time 60 -o local/firmware/jpsumo_update.plf https://www.parrot.com/files/s3fs-public/firmware/jpsumo_update.plf` returned 404. `curl.exe -fLsS --max-time 90 -o local/firmware/jpsumo_update.plf https://raw.githubusercontent.com/B1y0nd/ParrotExtraction/781e8e7237e117cfcf027d0b87835b7045e2d87e/parrot/Jumping_Sumo/jpsumo_update.plf` succeeded. Confirmed digest and LFS pointer in AUDIO.md.
+- WSL Alpine 3.24, disposable /tmp/tiri-a0-199 chroot with Python 3.14.11. `unshare -n chroot . /usr/bin/python3 -I /run.py` ran the pinned ParrotExtraction.py with `-r /jpsumo_update.plf -w /out -i` after clearing supplementary groups and dropping UID/GID to 65534. Output: 594 files, 85 directories, 318 symlinks, zero unknown types. No extracted programs executed.
+- `unshare -n chroot . /usr/bin/python3 -I /firmware_inventory.py --archive /jpsumo_update.plf --root /out/jpsumo_update/filesystem` yielded 88 candidates, zero warnings. Inspected init_sound and strings in dragon-prog, portaudio.so and tala.so. See AUDIO.md. Next: diagnostics with offline transport tests. No hardware connected.
+
+## 2026-12-11 UTC — M1 diagnostics, tests and PR review
+
+- Added socket-free default, opt-in explicitly bound TCP discovery and one bounded UDP state observation. Fixtures use a local TCP/UDP peer and assert exact outbound state query and ACK bytes. Reads battery, camera state and stream fragment counts. No stream activation, image storage, live robot, firmware flash, motors or playback.
+- Reviewed PR #1 against main. Fixed Windows junction traversal in the offline inventory and covered it with a real junction. Reviewed staged paths and protocol references in ARCHITECTURE.md. No upstream implementation imported. A0 evidence was pushed as 0d6c7c7.
+- Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 16 in 0.432s, OK (skipped=1, symlink privilege). `python -m tiri_parrot.diagnostics` returned {"mode": "dry-run", "network_attempted": false}.
+- Alpine Python 3.14.11: initial discovery using `-t /project` failed because tests is not a package. `wsl -d kiri -- env PYTHONPATH=/project chroot /tmp/tiri-a0-199 /usr/bin/python3 -m unittest discover -s /project/tests -v` ran 16 in 0.412s, OK (skipped=1, Windows junction). Linux symlink and Windows junction tests each passed on their native system.
+- `python -m tiri_parrot.demo` on Windows and `wsl -d kiri -- env PYTHONPATH=/project chroot /tmp/tiri-a0-199 /usr/bin/python3 -m tiri_parrot.demo` both produced:
+```text
+ 0.0s distance=1.8m speed=0.15m/s retreat-burst
+ 0.5s distance=1.7m speed=0.00m/s observe
+ 4.0s distance=1.3m speed=0.15m/s retreat-burst
+ 4.2s distance=0.7m speed=0.00m/s freeze-for-catch
+ 5.0s distance=1.5m speed=0.00m/s latched
+```
+- Next milestone: supervised read-only hardware validation and confirmation of the available PCM device and ownership. Bench timing, real camera reception and custom playback remain unmeasured.

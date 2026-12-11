@@ -1,0 +1,81 @@
+import io
+import json
+import socket
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from unittest.mock import Mock, patch
+
+from tiri_parrot import diagnostics as diag
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_default_never_opens_socket(self):
+        with patch.object(socket, "socket", side_effect=AssertionError), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(diag.main([]), 0)
+        self.assertEqual(json.loads(output.getvalue()), {"mode": "dry-run", "network_attempted": False})
+
+    def test_public_multicast_wildcard_and_hostname_rejected(self):
+        for target in ("8.8.8.8", "239.1.2.3", "0.0.0.0", "robot.local"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                diag.endpoint(target)
+
+    def test_discovery_handles_split_reply_and_refusal(self):
+        sock = Mock()
+        sock.recv.side_effect = [b'{"status":0,', b'"c2d_port":54321}\0']
+        self.assertEqual(diag.discovery(sock, 5555, float("inf")), 54321)
+        for response in (b'{"status":1}', b'{"status":false,"c2d_port":1234}',
+                         b'{"status":0,"c2d_port":0}', b'[]', b'x\0', b''):
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                sock.recv.side_effect = [response]
+                diag.discovery(sock, 5555, float("inf"))
+
+    def test_malformed_and_unknown_data(self):
+        report = {"malformed_datagrams": 0, "battery_percent": None, "camera_fragments_received": 0}
+        for packet in (b'x', bytes(7), bytes.fromhex('047e00ff000000')):
+            self.assertEqual(list(diag.frames(packet, report)), [])
+        self.assertEqual(report["malformed_datagrams"], 3)
+        diag.record(4, 126, bytes.fromhex("00050100ff"), report)
+        diag.record(3, 125, bytes.fromhex("01000001012a"), report)
+        self.assertIsNone(report["battery_percent"])
+        self.assertEqual(report["camera_fragments_received"], 0)
+
+    def test_loopback_robot_and_outbound_allowlist(self):
+        with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            tcp.bind(("127.0.0.1", 0))
+            tcp.listen()
+            tcp.settimeout(2)
+            udp.bind(("127.0.0.1", 0))
+            udp.settimeout(2)
+
+            def robot():
+                conn, _ = tcp.accept()
+                with conn, conn.makefile("rb") as inbound:
+                    conn.settimeout(2)
+                    message = bytearray()
+                    while (symbol := inbound.read(1)) not in (b"\0", b""):
+                        message.extend(symbol)
+                    request = json.loads(message)
+                    self.assertEqual(set(request), {"d2c_port", "controller_name", "controller_type"})
+                    port = udp.getsockname()[1]
+                    conn.sendall(json.dumps({"status": 0, "c2d_port": port}).encode() + b"\0")
+                query, address = udp.recvfrom(100)
+                self.assertEqual(address[1], request["d2c_port"])
+                self.assertEqual(query.hex(), "040b000b00000000040000")
+                # Two events and one synthetic ARStream fragment share a datagram.
+                udp.sendto(bytes.fromhex("047e070c000000000501004a"
+                                         "047e080f0000000313000001000000"
+                                         "037d000f0000000100000001abcdef"), address)
+                self.assertEqual(udp.recvfrom(100)[0].hex(), "01fe000800000007")
+                self.assertEqual(udp.recvfrom(100)[0].hex(), "01fe010800000008")
+                udp.settimeout(0.2)
+                with self.assertRaises(TimeoutError):
+                    udp.recvfrom(100)
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                done = pool.submit(robot)
+                result = diag.observe(0.4, "127.0.0.1", "127.0.0.1", tcp.getsockname()[1])
+                done.result()
+        self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": 74,
+                                  "camera_state": "disabled", "camera_fragments_received": 1,
+                                  "malformed_datagrams": 0})
