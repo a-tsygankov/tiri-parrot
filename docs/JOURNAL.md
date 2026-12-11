@@ -14,3 +14,7 @@
 - python -m unittest discover -s tests -v: 6 tests passed (including 11 fail-closed subcases), 0 failures, 0.001s.
 - python -m tiri_parrot.demo: 0.0s retreat 0.15 m/s; 0.5s observe 0; 4.0s retreat 0.15; 4.2s freeze-for-catch 0; 5.0s latched 0. Simulation only.
 - No tests of network, real camera, motors, watchdog, stopping distance, cat or HA. CI not yet configured.
+
+## 2026-12-11 UTC — audio direction approved
+- Owner agreed to investigate native custom playback first and consider ESP32 audio/sensor extension.
+- Reviewed manual, C# library feature list, vendor v1.99 download listing and community extraction/shell projects; linked sources in AUDIO.md. Arbitrary playback remains unverified. No firmware downloaded or extracted, no hardware or code tests performed; docs-only change. Next: A0 offline firmware inventory, then A1 read-only bench inventory alongside M1.
