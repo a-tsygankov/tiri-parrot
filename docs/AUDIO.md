@@ -35,3 +35,16 @@ python -m tiri_parrot.firmware_inventory --archive local/firmware/jpsumo_update.
 python -m tiri_parrot.firmware_inventory --archive local/firmware/jpsumo_update.plf --root local/firmware/extracted > local/firmware/inventory.json
 ```
 Inventory hashes archive, lists candidate audio assets, player filenames and ALSA files, reports WAV metadata, skips symlinks. It does not extract PLF, inspect ELF symbols, prove functionality, execute files, connect to robot or play anything. File names alone can be false positives. Use a quiescent extracted directory; not a security sandbox. Review output before sharing.
+
+## Extracted 1.99.0 image (2026-12-11 UTC)
+
+The vendor link returned HTTP 404. The [pinned mirror](https://github.com/B1y0nd/ParrotExtraction/blob/781e8e7237e117cfcf027d0b87835b7045e2d87e/parrot/Jumping_Sumo/jpsumo_update.plf) supplied a 14,395,816-byte PLF with version fields 1, 99, 0. SHA-256 was `b22da1125a233000e194523308c4ef9b4a69cb1aa0bcd1d1c8a4d3a5913f188f`, matching the [second mirror’s Git LFS pointer](https://github.com/SteveClement/airborne-cargo-drone/blob/a8b5508cb80c68e07ffd80dd0f479e2431b91392/fw/jpsumo_update.plf). Vendor authenticity remains unverified. The extractor came from the first mirror at the same commit, with no repository license found. Firmware, extractor code and assets are excluded from distribution here.
+
+| Static evidence | Finding |
+| --- | --- |
+| Filesystem extraction | 594 regular files, 85 directories, 318 links |
+| `/media/audio/{robot,monster,insect}` | 29, 28 and 26 WAVs respectively. All 83 are mono 16-bit PCM. 81 use 8 kHz and two use 48 kHz. Examples include bell.wav and lowbattery.wav. |
+| Native audio stack | init_sound references the Parrot AAI driver. The image contains snd-pcm.ko, libasound.so.2.0.0 and ALSA config. portaudio.so contains snd_pcm_open and Pa_OpenStream. |
+| Stock playback | dragon-prog references /media/audio/, tala.xml and WAV names. tala.so references Pa_OpenStream. No aplay or tinyplay filename was found. |
+
+The stock application has a plausible WAV-to-speaker path. No supported command to play an owner-supplied WAV independently of robot behavior was identified. Keep custom playback unavailable pending read-only bench confirmation of the device, PCM availability and ownership. Playback requires separate owner approval.

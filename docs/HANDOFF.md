@@ -19,3 +19,6 @@ Read [AUDIO.md](AUDIO.md). Run A0 firmware inventory alongside M1 diagnostics. N
 
 ## A0 offline progress (2026-12-11 UTC)
 Original firmware 1.99.0 OSS disclosure confirms alsa-lib; original audio streaming is not documented, Evo-only support identified. Direct firmware URL and commands in AUDIO.md. Download blocked by DNS; archive hash, rootfs extraction and real sound assets pending. New inventory CLI and four fixture tests in research/audio-inventory; local tests passed, both blob hashes verified. On network-enabled host, obtain firmware, inspect extractor license/revision, sandbox extraction, run inventory, then report exact files and decide if independent playback exists. M1 live diagnostics still pending; no robot contacted.
+
+## 2026-12-11 UTC — A0 extraction milestone
+Static inventory complete. See AUDIO.md for image identity, source limitations and playback findings. Local PLF and inventory are in ignored local/firmware. WSL extracted tree is /tmp/tiri-a0-199/out/jpsumo_update/filesystem. M1 diagnostics and supervised read-only bench validation remain.
