@@ -41,6 +41,21 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["camera_fragments_received"], 0)
 
     def test_loopback_robot_and_outbound_allowlist(self):
+        self.check_loopback(settings=False)
+
+    def test_settings_query_and_outbound_allowlist(self):
+        self.check_loopback(settings=True)
+
+    def test_reject_malformed_settings_and_unrelated_identifiers(self):
+        report = {"firmware_version": None, "audio_theme": None, "audio_volume_percent": None}
+        for packet in (b"\x00\x03\x03\x00" + b"1.99\0missing-terminator",
+                       b"\x00\x03\x03\x00" + b"1\nprivate\0rev\0",
+                       bytes.fromhex("030d0000ff"), bytes.fromhex("030d0100ffffffff"),
+                       b"\x00\x03\x04\x00private-serial\0"):
+            diag.record(4, 126, packet, report)
+        self.assertTrue(all(value is None for value in report.values()))
+
+    def check_loopback(self, settings):
         with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             tcp.bind(("127.0.0.1", 0))
             tcp.listen()
@@ -61,7 +76,12 @@ class DiagnosticsTests(unittest.TestCase):
                     conn.sendall(json.dumps({"status": 0, "c2d_port": port}).encode() + b"\0")
                 query, address = udp.recvfrom(100)
                 self.assertEqual(address[1], request["d2c_port"])
-                self.assertEqual(query.hex(), "040b000b00000000040000")
+                expected_query = "040b000b00000000020000" if settings else "040b000b00000000040000"
+                self.assertEqual(query.hex(), expected_query)
+                if settings:
+                    udp.sendto(bytes.fromhex("027f001500000000030300312e39392e3000485700"
+                                             "027f010c000000030d000022"
+                                             "027f020f000000030d010002000000"), address)
                 # Two events and one synthetic ARStream fragment share a datagram.
                 udp.sendto(bytes.fromhex("047e070c000000000501004a"
                                          "047e080f0000000313000001000000"
@@ -74,8 +94,12 @@ class DiagnosticsTests(unittest.TestCase):
 
             with ThreadPoolExecutor(max_workers=1) as pool:
                 done = pool.submit(robot)
-                result = diag.observe(0.4, "127.0.0.1", "127.0.0.1", tcp.getsockname()[1])
+                result = diag.observe(0.4, "127.0.0.1", "127.0.0.1", tcp.getsockname()[1], settings=settings)
                 done.result()
+        if settings:
+            self.assertEqual(result.pop("firmware_version"), "1.99.0")
+            self.assertEqual(result.pop("audio_theme"), "insect")
+            self.assertEqual(result.pop("audio_volume_percent"), 34)
         self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": 74,
                                   "camera_state": "disabled", "camera_fragments_received": 1,
                                   "malformed_datagrams": 0})
