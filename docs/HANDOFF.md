@@ -13,3 +13,6 @@ Implement M1 read-only diagnostics and protocol fixtures on a branch. Verify ups
 
 ## Latest validation
 Source revision 304f595cae16d81cd7a739cc2d5da4b641917f61: 6 unit tests passed on Python 3.13.5/Linux from connector-retrieved files with all four blob hashes matching; demo completed with latched stop. Direct clone blocked by container DNS. No CI or real robot testing yet. Next milestone remains M1 read-only diagnostics.
+
+## Approved audio extension (2026-12-11 UTC)
+Read [AUDIO.md](AUDIO.md). Run A0 firmware inventory alongside M1 diagnostics. Native speaker reuse first; optional ESP32 mic/speaker/ToF only after evidence. No firmware flash, hardware changes or cat trials. Custom audio playback is unverified; no audio code or tests were added in this documentation change.
