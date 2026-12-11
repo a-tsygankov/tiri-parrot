@@ -46,3 +46,7 @@
  5.0s distance=1.5m speed=0.00m/s latched
 ```
 - Next milestone: supervised read-only hardware validation and confirmation of the available PCM device and ownership. Bench timing, real camera reception and custom playback remain unmeasured.
+
+## 2026-12-11 05:24 UTC — PR #1 merged and verified
+- Pushed 375172b to research/audio-inventory. Ran `gh pr merge 1 --merge --match-head-commit 375172bb1218acc25bae84767ed00da375801daf`; `gh pr view 1 --json state,mergedAt,mergeCommit` returned MERGED at 05:24:18Z, commit 8f47cc03da6057b44eb52da317ebfd7c3e1a6f67. GitHub reported no configured checks.
+- `git fetch origin`, `git switch main`, `git merge --ff-only origin/main`, `git status --short --branch` confirmed clean, synchronized main. Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 16 in 0.434s, OK (same symlink skip). `python -m tiri_parrot.demo` reproduced all five lines above, ending latched at 0.00 m/s. Next step remains the supervised read-only bench milestone.

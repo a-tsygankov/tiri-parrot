@@ -15,3 +15,5 @@ Next, during a supervised bench session with the cat absent, verify model, firmw
 ## Verification
 
 Run `python -m unittest discover -s tests -v` and `python -m tiri_parrot.demo`. Windows and Linux each ran 16 tests, 15 passed and one platform-specific skip. Every test passed on at least one platform. Demo ended latched at zero speed. Motor control, firmware flashing, pet experiments and unattended operation remain outside this milestone.
+
+PR #1 merged at 8f47cc0. The post-merge Windows suite and simulator demo passed with the platform skip documented in JOURNAL.md.
