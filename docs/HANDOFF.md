@@ -16,3 +16,6 @@ Source revision 304f595cae16d81cd7a739cc2d5da4b641917f61: 6 unit tests passed on
 
 ## Approved audio extension (2026-12-11 UTC)
 Read [AUDIO.md](AUDIO.md). Run A0 firmware inventory alongside M1 diagnostics. Native speaker reuse first; optional ESP32 mic/speaker/ToF only after evidence. No firmware flash, hardware changes or cat trials. Custom audio playback is unverified; no audio code or tests were added in this documentation change.
+
+## A0 offline progress (2026-12-11 UTC)
+Original firmware 1.99.0 OSS disclosure confirms alsa-lib; original audio streaming is not documented, Evo-only support identified. Direct firmware URL and commands in AUDIO.md. Download blocked by DNS; archive hash, rootfs extraction and real sound assets pending. New inventory CLI and four fixture tests in research/audio-inventory; local tests passed, both blob hashes verified. On network-enabled host, obtain firmware, inspect extractor license/revision, sandbox extraction, run inventory, then report exact files and decide if independent playback exists. M1 live diagnostics still pending; no robot contacted.
