@@ -32,3 +32,7 @@ Saved PCM rows with conflicting counts for the same direction are now excluded a
 ## Offline simulator interlocks
 
 Native audio evidence PR #3 merged at 9fa3c32. Local branch codex/simulator-interlocks requires explicit boolean true for owner hold, connection, battery and clear path. A malformed flag latches zero speed in both simulation modes. Windows and Linux each ran 23 tests with one platform-specific skip. Hardware validation remains pending.
+
+## Latest simulator verification
+
+PR #4 merged at 8279d08. Local branch codex/simulator-numeric-inputs also validates session start time, observation clocks and distance. Malformed observations latch a zero-speed intent. Windows and Linux each ran 25 tests with one platform-specific skip. The next hardware milestone still requires supervised setup.
