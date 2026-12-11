@@ -10,3 +10,6 @@ Initial project foundation; Python 3.11+ standard library simulation only. No li
 5. Update handoff and append journal before pushing. Record tests as executed or not executed; no implied hardware verification.
 ## Prompt for next agent
 Implement M1 read-only diagnostics and protocol fixtures on a branch. Verify upstream ARSDK3 JumpingSumoSample, discovery handshake and telemetry/video transport; prefer minimal maintained Python adapter or C bridge after comparing dependencies. Support fake transport and explicit interface/IP, no auto-discovery across home LAN, no motion commands, and sanitized JSON reports. Add tests runnable offline. Document exact commands and actual results, open PR, preserve safety constraints. Do not deploy or test with the cat.
+
+## Latest validation
+Source revision 304f595cae16d81cd7a739cc2d5da4b641917f61: 6 unit tests passed on Python 3.13.5/Linux from connector-retrieved files with all four blob hashes matching; demo completed with latched stop. Direct clone blocked by container DNS. No CI or real robot testing yet. Next milestone remains M1 read-only diagnostics.
