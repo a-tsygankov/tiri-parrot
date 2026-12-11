@@ -28,3 +28,7 @@ Bench settings PR #2 merged at 0ae6bf3. Local branch codex/native-audio-evidence
 
 ## PR #3 review
 Saved PCM rows with conflicting counts for the same direction are now excluded and mark the report incomplete. Windows ran 22 tests, one platform skip. The next bench dependency remains a documented read-only source for a robot listing.
+
+## Offline simulator interlocks
+
+Native audio evidence PR #3 merged at 9fa3c32. Local branch codex/simulator-interlocks requires explicit boolean true for owner hold, connection, battery and clear path. A malformed flag latches zero speed in both simulation modes. Windows and Linux each ran 23 tests with one platform-specific skip. Hardware validation remains pending.

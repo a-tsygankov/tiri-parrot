@@ -30,6 +30,19 @@ class SimulationTests(unittest.TestCase):
         sim = Simulator(Mode.NERVOUS, 0)
         self.assertEqual(sim.tick(self.obs).speed_mps, 0.05)
 
+    def test_interlocks_require_explicit_booleans(self):
+        for mode in Mode:
+            for field in ("owner_held", "connected", "battery_ok", "retreat_clear"):
+                for unknown in (None, "false", 1, [True]):
+                    with self.subTest(mode=mode, field=field, unknown=unknown):
+                        sim = Simulator(mode, 0)
+                        self.assertGreater(sim.tick(self.obs).speed_mps, 0)
+                        suspect = replace(self.obs, **{field: unknown}, now=0.1, observed_at=0.1)
+                        reason = "blocked-path" if field == "retreat_clear" else "interlock"
+                        self.assertEqual(sim.tick(suspect), Intent(reason=reason))
+                        recovered = replace(self.obs, now=0.2, observed_at=0.2)
+                        self.assertEqual(sim.tick(recovered), Intent(reason="latched"))
+
     def test_explicit_stop(self):
         self.sim.stop("owner-stop")
         self.assertEqual(self.sim.tick(self.obs).reason, "latched")
