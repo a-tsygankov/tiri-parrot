@@ -55,7 +55,12 @@ class DiagnosticsTests(unittest.TestCase):
             diag.record(4, 126, packet, report)
         self.assertTrue(all(value is None for value in report.values()))
 
-    def check_loopback(self, settings):
+    def test_silent_peer_leaves_readings_unknown(self):
+        for settings in (False, True):
+            with self.subTest(settings=settings):
+                self.check_loopback(settings=settings, silent=True)
+
+    def check_loopback(self, settings, silent=False):
         with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             tcp.bind(("127.0.0.1", 0))
             tcp.listen()
@@ -78,6 +83,11 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(address[1], request["d2c_port"])
                 expected_query = "040b000b00000000020000" if settings else "040b000b00000000040000"
                 self.assertEqual(query.hex(), expected_query)
+                if silent:
+                    udp.settimeout(0.2)
+                    with self.assertRaises(TimeoutError):
+                        udp.recvfrom(100)
+                    return
                 if settings:
                     udp.sendto(bytes.fromhex("027f001500000000030300312e39392e3000485700"
                                              "027f010c000000030d000022"
@@ -97,9 +107,10 @@ class DiagnosticsTests(unittest.TestCase):
                 result = diag.observe(0.4, "127.0.0.1", "127.0.0.1", tcp.getsockname()[1], settings=settings)
                 done.result()
         if settings:
-            self.assertEqual(result.pop("firmware_version"), "1.99.0")
-            self.assertEqual(result.pop("audio_theme"), "insect")
-            self.assertEqual(result.pop("audio_volume_percent"), 34)
-        self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": 74,
-                                  "camera_state": "disabled", "camera_fragments_received": 1,
+            self.assertEqual(result.pop("firmware_version"), None if silent else "1.99.0")
+            self.assertEqual(result.pop("audio_theme"), None if silent else "insect")
+            self.assertEqual(result.pop("audio_volume_percent"), None if silent else 34)
+        self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": None if silent else 74,
+                                  "camera_state": None if silent else "disabled", "camera_fragments_received": int(not silent),
+                                  "peer_datagrams_received": 0 if silent else (2 if settings else 1),
                                   "malformed_datagrams": 0})
