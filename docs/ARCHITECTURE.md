@@ -42,7 +42,13 @@ Get-NetAdapter -Physical | Format-Table Name, InterfaceDescription, ifIndex, Sta
 $benchIf = [uint32](Read-Host 'Dedicated adapter ifIndex')
 Get-NetIPAddress -InterfaceIndex $benchIf -AddressFamily IPv4 |
     Format-Table IPAddress, PrefixLength, AddressState
-$robotIp = [ipaddress]::Parse((Read-Host 'Known robot IPv4 address'))
+$enteredIp = (Read-Host 'Known robot IPv4 address').Trim()
+$robotIp = $null
+if (-not [ipaddress]::TryParse($enteredIp, [ref]$robotIp) -or
+    $robotIp.AddressFamily -ne 'InterNetwork' -or
+    $robotIp.IPAddressToString -ne $enteredIp) {
+    throw 'Enter the full dotted-decimal IPv4 address.'
+}
 Find-NetRoute -RemoteIPAddress $robotIp.IPAddressToString -ErrorAction Stop |
     Format-Table InterfaceIndex, IPAddress, DestinationPrefix, NextHop
 ```

@@ -40,3 +40,5 @@ PR #4 merged at 8279d08. Local branch codex/simulator-numeric-inputs also valida
 ## Windows bench preflight
 
 PR #5 merged at 28e9e2a. A local follow-up on codex/bench-route-preflight adds the PowerShell route check to ARCHITECTURE.md. Its two-row output was verified on loopback. The real adapter route and physical readiness remain unverified.
+
+PR #6 publishes the preflight. Review verified the local route display on loopback and added validation of the full dotted-decimal IPv4 input. The supervised robot route has yet to be checked.
