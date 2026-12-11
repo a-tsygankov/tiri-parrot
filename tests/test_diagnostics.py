@@ -60,6 +60,26 @@ class DiagnosticsTests(unittest.TestCase):
             with self.subTest(settings=settings):
                 self.check_loopback(settings=settings, silent=True)
 
+    def test_peer_traffic_without_readings(self):
+        robot = "127.0.0.1"
+        with patch.object(socket, "socket") as udp_factory, patch.object(socket, "create_connection") as tcp_factory:
+            udp = udp_factory.return_value.__enter__.return_value
+            udp.getsockname.return_value = (robot, 43210)
+            tcp = tcp_factory.return_value.__enter__.return_value
+            tcp.recv.return_value = b'{"status":0,"c2d_port":54321}'
+            udp.recvfrom.side_effect = [
+                (b"unrelated", ("127.0.0.2", 54321)),
+                (b"short", (robot, 54321)),
+                (bytes.fromhex("027f000b000000ffffffff"), (robot, 54321)),
+                TimeoutError(),
+            ]
+            report = diag.observe(1, robot, robot)
+        self.assertEqual(report["peer_datagrams_received"], 2)
+        self.assertEqual(report["malformed_datagrams"], 1)
+        self.assertIsNone(report["battery_percent"])
+        self.assertIsNone(report["camera_state"])
+        udp.sendto.assert_called_once_with(diag.STATE_REQUEST, (robot, 54321))
+
     def check_loopback(self, settings, silent=False):
         with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             tcp.bind(("127.0.0.1", 0))
