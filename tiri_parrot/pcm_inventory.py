@@ -25,6 +25,9 @@ def summarize(listing):
             stream = STREAM.fullmatch(field.strip())
             if stream is None:
                 break
+            if stream[1] in counts:
+                counts.clear()
+                break
             counts[stream[1]] = int(stream[2])
         key = line.strip().split(":", 1)[0]
         if not counts or key in devices:
