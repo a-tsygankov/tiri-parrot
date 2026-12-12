@@ -485,3 +485,71 @@ class VideoServerTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class DeploymentTests(unittest.TestCase):
+    """Options used by the HA box service and container. No robot involved."""
+
+    def test_token_file_is_created_private_and_reused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sub", "token")
+            first = cs.load_token(path)
+            self.assertGreaterEqual(len(first), 16)
+            self.assertEqual(cs.load_token(path), first)
+            if os.name == "posix":
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("short\n")  # too short to trust: replaced
+            self.assertNotEqual(cs.load_token(path), "short")
+
+    def test_environment_defaults(self):
+        old = dict(os.environ)
+        try:
+            os.environ.update(TIRI_HOST="0.0.0.0", TIRI_PORT="9001", TIRI_VIDEO="demo",
+                              TIRI_TOKEN_FILE="/tmp/x", TIRI_UI_DIR="/opt/ui", TIRI_SEED="4")
+            args = cs.build_parser().parse_args([])
+            self.assertEqual((args.host, args.port, args.video, args.token_file, args.ui_dir, args.seed),
+                             ("0.0.0.0", 9001, "demo", "/tmp/x", "/opt/ui", 4))
+            self.assertEqual(cs.build_parser().parse_args(["--port", "1"]).port, 1)  # flags win
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+    def test_health_and_custom_ui_dir(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "dist"))
+            with open(os.path.join(tmp, "index.html"), "w") as fh:
+                fh.write("<p>custom ui</p>")
+            with open(os.path.join(tmp, "dist", "main.js"), "w") as fh:
+                fh.write("// built")
+            server = cs.ControlServer(("127.0.0.1", 0), cs.Controller(), "t", ui_dir=tmp)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+                conn.request("GET", "/api/v1/health")
+                self.assertEqual(json.loads(conn.getresponse().read()), {"ok": True, "schema": 1, "source": "simulator"})
+                conn.request("GET", "/")
+                self.assertEqual(conn.getresponse().read(), b"<p>custom ui</p>")
+                conn.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    @unittest.skipUnless(os.name == "posix", "SIGTERM delivery is POSIX-only")
+    def test_sigterm_stops_cleanly(self):
+        import signal
+        import subprocess
+        import sys
+        proc = subprocess.Popen([sys.executable, "-m", "tiri_parrot.control_server", "--port", "0", "--token", "t" * 16],
+                                stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertIn("Simulation only", proc.stdout.readline())
+            proc.send_signal(signal.SIGTERM)
+            out, _ = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("Stopped (latched emergency-stop)", out)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
