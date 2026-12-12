@@ -53,6 +53,11 @@ jobs:
       - name: Prey play scenarios respect gate invariants
         run: python -m tiri_parrot.play_sim --all --check
 
+      - name: Generated sounds stay within limits
+        run: |
+          python -m tiri_parrot.sounds --out "$RUNNER_TEMP/sounds" --check
+          python -m tiri_parrot.sound_cues
+
       - name: Bench wrapper test (mocked, Windows only)
         if: runner.os == 'Windows'
         shell: powershell
