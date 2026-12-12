@@ -68,19 +68,26 @@ class DiagnosticsTests(unittest.TestCase):
             tcp = tcp_factory.return_value.__enter__.return_value
             tcp.recv.return_value = b'{"status":0,"c2d_port":54321}'
             udp.recvfrom.side_effect = [
-                (b"unrelated", ("127.0.0.2", 54321)),
+                (bytes.fromhex("018b070800000000"), ("127.0.0.2", 54321)),
                 (b"short", (robot, 54321)),
-                (bytes.fromhex("027f000b000000ffffffff"), (robot, 54321)),
+                (bytes.fromhex("018a070800000000"  # wrong buffer
+                               "018b070800000001"  # wrong echoed sequence
+                               "018b07090000000000"  # extra byte
+                               "027f000b000000ffffffff"), (robot, 54321)),
                 TimeoutError(),
             ]
             report = diag.observe(1, robot, robot)
+        self.assertFalse(report["request_ack_observed"])
         self.assertEqual(report["peer_datagrams_received"], 2)
         self.assertEqual(report["malformed_datagrams"], 1)
         self.assertIsNone(report["battery_percent"])
         self.assertIsNone(report["camera_state"])
         udp.sendto.assert_called_once_with(diag.STATE_REQUEST, (robot, 54321))
 
-    def check_loopback(self, settings, silent=False):
+    def test_settings_ack_without_settings_events(self):
+        self.check_loopback(settings=True, ack_only=True)
+
+    def check_loopback(self, settings, silent=False, ack_only=False):
         with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             tcp.bind(("127.0.0.1", 0))
             tcp.listen()
@@ -103,7 +110,9 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(address[1], request["d2c_port"])
                 expected_query = "040b000b00000000020000" if settings else "040b000b00000000040000"
                 self.assertEqual(query.hex(), expected_query)
-                if silent:
+                if ack_only:
+                    udp.sendto(bytes.fromhex("018b070800000000"), address)
+                if silent or ack_only:
                     udp.settimeout(0.2)
                     with self.assertRaises(TimeoutError):
                         udp.recvfrom(100)
@@ -126,11 +135,13 @@ class DiagnosticsTests(unittest.TestCase):
                 done = pool.submit(robot)
                 result = diag.observe(0.4, "127.0.0.1", "127.0.0.1", tcp.getsockname()[1], settings=settings)
                 done.result()
+        missing = silent or ack_only
         if settings:
-            self.assertEqual(result.pop("firmware_version"), None if silent else "1.99.0")
-            self.assertEqual(result.pop("audio_theme"), None if silent else "insect")
-            self.assertEqual(result.pop("audio_volume_percent"), None if silent else 34)
-        self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": None if silent else 74,
-                                  "camera_state": None if silent else "disabled", "camera_fragments_received": int(not silent),
-                                  "peer_datagrams_received": 0 if silent else (2 if settings else 1),
+            self.assertEqual(result.pop("firmware_version"), None if missing else "1.99.0")
+            self.assertEqual(result.pop("audio_theme"), None if missing else "insect")
+            self.assertEqual(result.pop("audio_volume_percent"), None if missing else 34)
+        self.assertEqual(result, {"mode": "live", "discovery": "accepted", "battery_percent": None if missing else 74,
+                                  "camera_state": None if missing else "disabled", "camera_fragments_received": int(not missing),
+                                  "request_ack_observed": ack_only,
+                                  "peer_datagrams_received": 0 if silent else (2 if settings and not ack_only else 1),
                                   "malformed_datagrams": 0})
