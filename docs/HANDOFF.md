@@ -1,85 +1,29 @@
 # Current handoff
 
-Updated 2026-12-11 UTC. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
+Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read with a ready battery. The robot's installed firmware, stock volume and theme are still unknown.
 
-## Firmware and audio
+## Last physical observations
 
-The mirrored original-model PLF reports 1.99.0. Extraction found 83 WAVs, the native sound driver, ALSA, PortAudio and stock application references. [AUDIO.md](AUDIO.md) records the archive digest and its provenance. Ignored local/firmware contains the PLF and inventory.json. The WSL extraction is in /tmp/tiri-a0-199/out/jpsumo_update/filesystem. Independent custom playback remains unverified.
+- **Windows host.** After the owner inserted the adapter, Windows enumerated the BUFFALO WLI-UC-GN as `Wi-Fi 2` (disconnected, interface 3). The Intel AX211 was up as `Wi-Fi` (interface 22). Recheck aliases and status before use; the Buffalo route to the robot has yet to be verified.
+- **First robot session, 2026-12-12 02:20 UTC.** The built-in adapter completed discovery on both probes. The state read received 12 UDP datagrams, zero malformed, battery 8%, camera streaming state enabled and zero camera fragments. Image delivery and battery capacity remain unverified. The owner had previously observed a green charging LED.
+- **Settings read.** Discovery succeeded but zero peer UDP datagrams arrived during the observation window. No live settings or ALSA evidence was obtained. An offline peer that retained the first receive port reproduced the sequence; the actual cause remains open.
 
-## Diagnostics and next bench milestone
+## Next supervised check
 
-Run `python -m tiri_parrot.diagnostics` for a socket-free dry run. See [ARCHITECTURE.md](ARCHITECTURE.md) for the opt-in bench command, its wire behavior and reporting limits. A loopback peer exercises discovery, battery and camera metadata. No physical robot has been contacted.
+1. Establish battery readiness. If the robot again reports low charge soon after charging, end the session and investigate the pack or charging path. Keep the cat out of the room, support the chassis with wheels clear, and leave other controllers closed.
+2. Keep the built-in adapter on home Wi-Fi and select the robot's known network on **Wi-Fi 2** only. Leave hotspot, sharing and bridging off. From the repository root, use the following as the first query of a fresh session:
 
-Next, during a supervised bench session with the cat absent, verify model, firmware, battery condition and the route on an isolated adapter. Compare the diagnostic battery and camera state with an independent observation. Missing telemetry or fragments remain unknown. Record sanitized results in JOURNAL.md. Verify native audio device availability through a documented read-only interface before seeking approval for any playback experiment.
+   ```powershell
+   powershell.exe -NoProfile -File .\scripts\bench-wifi.ps1 -Live -AdapterName 'Wi-Fi 2' -ProbeMode settings
+   ```
 
-## Verification
+3. Save the sanitized settings line. Inspect discovery, peer datagram count, `request_ack_observed`, `settings_end_observed`, and each returned value. Missing fields stay unknown. If the adapter or route check fails, retain the error and stop. Record the observed result in [JOURNAL.md](JOURNAL.md). The [Windows bench guide](BENCH-WINDOWS.md) also covers the single-adapter option.
+4. If a documented read-only interface provides a device-side PCM listing, summarize a private saved copy with `python -m tiri_parrot.pcm_inventory local/pcm.txt`. Playback, flashing, motor activation and animal trials remain outside this milestone.
 
-Run `python -m unittest discover -s tests -v` and `python -m tiri_parrot.demo`. Windows and Linux each ran 16 tests, 15 passed and one platform-specific skip. Every test passed on at least one platform. Demo ended latched at zero speed. Motor control, firmware flashing, pet experiments and unattended operation remain outside this milestone.
+## Implementation and evidence
 
-PR #1 merged at 8f47cc0. The post-merge Windows suite and simulator demo passed with the platform skip documented in JOURNAL.md.
+Main through PR #12 (`b899ac9`) contains the deterministic simulator, read-only state and settings diagnostics, Windows wrapper, offline firmware inventory, and PCM listing summarizer. Tests cover latched safety stops, protocol parsing, request acknowledgments, partial responses, adapter checks and interrupted reports. Raw bench files live in ignored `local/`; older synthetic reports carry a fixture marker.
 
-## Charging-time bench preparation
+Branch `codex/firmware-version-evidence` adds the archive cross-check at `a9a3b30`. The mirrored PLF header, extracted version.txt and build properties agree on 1.99.0. The extraction contains 83 theme WAVs and an ALSA/PortAudio speaker route. See [AUDIO.md](AUDIO.md) for provenance, checksums and reproduction commands. The local extraction is in WSL at `/tmp/tiri-a0-199/out/jpsumo_update/filesystem`.
 
-Branch codex/bench-settings adds optional `--settings` diagnostics for the reported firmware version, volume and audio theme. Loopback verification is complete. Next supervised bench session uses separate state and settings reads once the robot is ready and the dedicated adapter route is verified. Live battery, camera, firmware and native PCM availability remain unknown.
-
-## Latest merge and offline audio preparation
-
-Bench settings PR #2 merged at 0ae6bf3. Local branch codex/native-audio-evidence documents the stock prompt route and adds a host-side parser for a saved PCM listing. Both Windows and Linux ran 21 tests with one platform-specific skip each. Next bench dependency is a supervised robot session on the isolated adapter. A live PCM listing is optional and requires an existing documented read-only source.
-
-## PR #3 review
-Saved PCM rows with conflicting counts for the same direction are now excluded and mark the report incomplete. Windows ran 22 tests, one platform skip. The next bench dependency remains a documented read-only source for a robot listing.
-
-## Offline simulator interlocks
-
-Native audio evidence PR #3 merged at 9fa3c32. Local branch codex/simulator-interlocks requires explicit boolean true for owner hold, connection, battery and clear path. A malformed flag latches zero speed in both simulation modes. Windows and Linux each ran 23 tests with one platform-specific skip. Hardware validation remains pending.
-
-## Latest simulator verification
-
-PR #4 merged at 8279d08. Local branch codex/simulator-numeric-inputs also validates session start time, observation clocks and distance. Malformed observations latch a zero-speed intent. Windows and Linux each ran 25 tests with one platform-specific skip. The next hardware milestone still requires supervised setup.
-
-## Windows bench preflight
-
-PR #5 merged at 28e9e2a. A local follow-up on codex/bench-route-preflight adds the PowerShell route check to ARCHITECTURE.md. Its two-row output was verified on loopback. The real adapter route and physical readiness remain unverified.
-
-PR #6 publishes the preflight. Review verified the local route display on loopback and added validation of the full dotted-decimal IPv4 input. The supervised robot route has yet to be checked.
-
-## Offline diagnostics follow-up
-
-PR #6 merged at 5f28f0e. Branch codex/diagnostic-silence adds a received UDP datagram count. Silent loopback peers in state and settings modes left all readings unknown. Supervised adapter and robot checks remain pending.
-
-## PR #7 review
-
-The read-only diagnostic report counts UDP datagrams from the selected IP. A mock transport verified unknown data, a short datagram, and an unrelated sender in the same observation. Battery and camera remained unknown. The next bench milestone is still supervised route and device verification.
-
-## Built-in Wi-Fi bench procedure
-The owner reports the charging LED is green. The [Windows bench guide](BENCH-WINDOWS.md) and scripts/bench-wifi.ps1 are ready locally on codex/single-wifi-bench. The user can run two supervised read-only probes while this chat is offline. Actual charge percentage, firmware, camera state and audio settings await those results.
-
-The single-adapter wrapper accepts a custom robot Wi-Fi name. The first user attempt stopped at the former factory-prefix check, before discovery. Next: repeat the supervised command using the exact robot network name.
-
-## First supervised bench result — 2026-12-12 02:20 UTC
-
-Discovery succeeded on both reads. The state read received 12 peer UDP datagrams and reported 8% battery and camera streaming state enabled. It saw zero camera fragments and zero malformed datagrams. The settings read received zero UDP datagrams, so firmware version, stock volume and theme remain unknown. No live ALSA evidence was collected. The earlier green charging indicator and this one low reading do not establish pack capacity. Pause live checks at this charge level. Next offline task: examine the settings request/session sequence before a future supervised retry.
-
-## Settings silence investigation
-The default wrapper opens two discovery sessions with independently bound UDP sockets. A synthetic peer retaining the first receive port reproduced a silent second session; this behavior has not been observed directly on the robot. A first-query settings-only option is documented in BENCH-WINDOWS.md. Battery readiness and operator supervision remain prerequisites for another live session.
-
-PR #8 review added a fail-closed check for ambiguous Windows adapter output. The single-adapter wrapper and route checks passed offline verification.
-
-## Single Wi-Fi bench merge and acknowledgment reporting
-
-PR #8 merged at 70683c3. Local branch codex/diagnostic-request-ack adds a passive request acknowledgment field. A loopback peer acknowledged a settings query without sending any values; the fields remained unknown. Live settings, firmware, and native PCM remain unverified.
-
-## Latest offline settings work
-PR #9 merged at daff468. Local branch codex/settings-end-event tracks the settings end event independently of the request acknowledgment and individual values. Loopback verification passed. Firmware and native audio availability on the owned robot remain unverified.
-
-## Latest merge and bench report isolation
-
-PR #10 merged at 56b6ddc. Local branch codex/isolate-bench-test-reports keeps wrapper-test JSON lines in memory. Older local/bench-*.jsonl files include synthetic reports; check the result mode or fixture marker before interpreting them. The physical robot was last observed at 8% charge.
-
-## Interrupted bench observations
-
-PR #11 merged at a408d9a. On local branch codex/bench-partial-reports, mock Windows runs verify that a route change between reads preserves the state record and prevents the settings query. A settings process returning an error report preserves both lines. These are offline test observations only.
-
-## Verified offline image metadata
-
-PR #12 merged at b899ac9. Local branch codex/firmware-version-evidence records two extracted files that agree with the 1.99.0 PLF header. The first hardware session supplied no firmware reading. A fresh supervised settings-only read remains the next hardware step after battery readiness is established.
+Latest offline validation on Windows Python 3.13.1: 28 Python tests passed, one symlink test skipped, PowerShell wrapper checks passed, and the demo ended latched at zero speed. No live query was run during this handoff update. Simulator results do not certify hardware safety.

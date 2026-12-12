@@ -190,3 +190,9 @@
 ## 2026-12-12 04:05 UTC — version evidence PR
 
 - Owner asked to finish and merge codex/firmware-version-evidence. Windows Python: `python -m unittest discover -s tests` ran 29 in 2.187s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. `git diff --check origin/main...HEAD` passed. Docs-only change; no robot contact. Next: `git push -u origin codex/firmware-version-evidence`, open PR, merge with `--match-head-commit`, fast-forward main.
+
+## 2026-12-12 UTC — consolidate handoff and identify the USB adapter
+
+- On codex/firmware-version-evidence at a9a3b30, main b899ac9. Replaced accumulated handoff snapshots with current implementation, first-session evidence, unresolved battery/settings questions and the next supervised settings-only command. Earlier milestones remain in this append-only journal.
+- Windows: `Get-NetAdapter -Physical | Format-Table Name,InterfaceDescription,Status,ifIndex -AutoSize` identified the inserted BUFFALO WLI-UC-GN as Wi-Fi 2, disconnected, index 3. Intel AX211 Wi-Fi was up, index 22. No network was changed or probed. Next: when battery and bench are ready, associate Wi-Fi 2 with the robot and verify the route before a settings-only read.
+- Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 29 in 2.096s, OK (one symlink skip). `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` ended with "Interrupted bench report checks passed". `python -m tiri_parrot.demo` produced retreat-burst 0.15, observe 0, retreat-burst 0.15, freeze-for-catch 0 and latched 0 m/s at 0.0/0.5/4.0/4.2/5.0s. Physical firmware, audio availability and battery capacity remain unresolved.
