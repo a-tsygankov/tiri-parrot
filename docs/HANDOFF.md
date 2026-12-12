@@ -62,3 +62,5 @@ Discovery succeeded on both reads. The state read received 12 peer UDP datagrams
 
 ## Settings silence investigation
 The default wrapper opens two discovery sessions with independently bound UDP sockets. A synthetic peer retaining the first receive port reproduced a silent second session; this behavior has not been observed directly on the robot. A first-query settings-only option is documented in BENCH-WINDOWS.md. Battery readiness and operator supervision remain prerequisites for another live session.
+
+PR #8 review added a fail-closed check for ambiguous Windows adapter output. The single-adapter wrapper and route checks passed offline verification.

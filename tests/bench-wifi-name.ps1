@@ -2,6 +2,7 @@ function Get-NetAdapter { [pscustomobject]@{Status='Up'; ifIndex=7; InterfaceGui
 function netsh.exe {
     $global:LASTEXITCODE = 0
     ' GUID : 12345678-1234-1234-1234-123456789abc'
+    if ($multipleAdapters) { ' GUID : 00000000-1111-2222-3333-444444444444' }
     ' SSID : Bench-Fixture'
 }
 function Read-Host { $enteredName }
@@ -18,12 +19,18 @@ function python {
 $ErrorActionPreference = 'Stop'
 $queries = New-Object 'System.Collections.Generic.List[string]'
 $wrapper = Join-Path $PSScriptRoot '../scripts/bench-wifi.ps1'
+$multipleAdapters = $false
 foreach ($enteredName in '', 'bench-fixture') {
     try { & $wrapper -Live; throw 'Unexpected acceptance' }
     catch { if ($_.Exception.Message -notmatch 'Enter the exact|could not be verified') { throw } }
     if ($queries.Count) { throw 'Probe attempted before matching the network name' }
 }
 $enteredName = 'Bench-Fixture'
+$multipleAdapters = $true
+try { & $wrapper -Live; throw 'Unexpected ambiguous network acceptance' }
+catch { if ($_.Exception.Message -notmatch 'could not be verified') { throw } }
+if ($queries.Count) { throw 'Probe attempted on ambiguous adapter output' }
+$multipleAdapters = $false
 & $wrapper -Live
 if ($queries.Count -ne 2 -or $queries[0] -ne '-m tiri_parrot.diagnostics --live --bind 192.168.2.8 --robot 192.168.2.1 --seconds 3' -or $queries[1] -ne ($queries[0] + ' --settings')) {
     throw 'Expected the state and settings queries on the verified adapter'

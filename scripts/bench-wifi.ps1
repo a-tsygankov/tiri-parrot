@@ -17,9 +17,10 @@ function Get-BenchEndpoints {
     }
     $wlan = netsh.exe wlan show interfaces "interface=$AdapterName"
     $guid = ([guid]$adapter.InterfaceGuid).ToString()
-    $guidLine = @($wlan | Select-String ("^\s*GUID\s*:\s*{0}\s*$" -f [regex]::Escape($guid)))
+    $guidLine = @($wlan | Select-String '^\s*GUID\s*:\s*(\S+)\s*$')
     $ssidLine = @($wlan | Select-String '^\s*SSID\s*:\s*(.+?)\s*$')
-    if ($LASTEXITCODE -ne 0 -or $guidLine.Count -ne 1 -or $ssidLine.Count -ne 1 -or
+    if ($LASTEXITCODE -ne 0 -or $guidLine.Count -ne 1 -or
+        $guidLine[0].Matches[0].Groups[1].Value -ine $guid -or $ssidLine.Count -ne 1 -or
         $ssidLine[0].Matches[0].Groups[1].Value -cne $expectedSsid) {
         throw 'The current Wi-Fi SSID could not be verified against the name you entered.'
     }
