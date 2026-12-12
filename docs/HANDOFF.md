@@ -50,3 +50,6 @@ PR #6 merged at 5f28f0e. Branch codex/diagnostic-silence adds a received UDP dat
 ## PR #7 review
 
 The read-only diagnostic report counts UDP datagrams from the selected IP. A mock transport verified unknown data, a short datagram, and an unrelated sender in the same observation. Battery and camera remained unknown. The next bench milestone is still supervised route and device verification.
+
+## Built-in Wi-Fi bench procedure
+The owner reports the charging LED is green. The [Windows bench guide](BENCH-WINDOWS.md) and scripts/bench-wifi.ps1 are ready locally on codex/single-wifi-bench. The user can run two supervised read-only probes while this chat is offline. Actual charge percentage, firmware, camera state and audio settings await those results.
