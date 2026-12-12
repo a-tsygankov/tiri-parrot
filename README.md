@@ -22,4 +22,6 @@ M2 bench tooling: `python -m tiri_parrot.bench` and `python -m tiri_parrot.stop_
 
 Prey play logic (simulation only): `python -m tiri_parrot.play_sim --all --check` runs the seeded behavior state machine behind the safety gate through every scripted scenario. See [PLAY.md](docs/PLAY.md) for states, the cat-perception input contract and the decision JSON.
 
+Camera stream and cat observations: `python -m tiri_parrot.video` runs an offline synthetic stream through reassembly and the cat estimator. Optional pixel detectors need `requirements-vision.txt`; see [VIDEO.md](docs/VIDEO.md).
+
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).
