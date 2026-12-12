@@ -16,6 +16,17 @@ function python {
     $queries.Add(($args -join ' '))
     '{"fixture":true}'
 }
+# Capture fixture reports in memory so they cannot enter the operator's report directory.
+function Add-Content {
+    param($LiteralPath, $Value, $Encoding)
+    if (-not $reports.ContainsKey($LiteralPath)) {
+        $reports[$LiteralPath] = New-Object 'System.Collections.Generic.List[string]'
+    }
+    $row = ConvertFrom-Json $Value
+    if ($row.result.fixture -ne $true) { throw 'Missing fixture result' }
+    $reports[$LiteralPath].Add($row.probe)
+}
+$reports = @{}
 $ErrorActionPreference = 'Stop'
 $queries = New-Object 'System.Collections.Generic.List[string]'
 $wrapper = Join-Path $PSScriptRoot '../scripts/bench-wifi.ps1'
@@ -47,3 +58,8 @@ foreach ($mode in 'state', 'settings') {
     }
 }
 'Single-probe checks passed'
+$sequences = @($reports.Values | ForEach-Object { $_ -join ',' } | Sort-Object)
+if (($sequences -join ';') -ne 'settings;state;state,settings') {
+    throw 'Unexpected fixture report grouping'
+}
+'Fixture report isolation checks passed'
