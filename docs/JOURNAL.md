@@ -186,3 +186,7 @@
 
 - `git switch -c codex/firmware-version-evidence`. WSL Alpine, offline extracted root: `cat version.txt`, `grep -Ei "version|product.name|build.date" etc/build.prop`, `sha256sum version.txt etc/build.prop`. Both version fields yielded 1.99.0. File digests are in AUDIO.md. Recomputed the local PLF SHA-256 with firmware_inventory.inventory and decoded three little-endian u32 fields at byte offset 36; tuple (1, 99, 0), archive digest matched the original inventory. No extracted code executed or files copied into the repository.
 - Windows `python -m unittest discover -s tests -v`: 29 in 2.095s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. No robot contact. Next: compare with an actual settings-only bench reading when ready.
+
+## 2026-12-12 04:05 UTC — version evidence PR
+
+- Owner asked to finish and merge codex/firmware-version-evidence. Windows Python: `python -m unittest discover -s tests` ran 29 in 2.187s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. `git diff --check origin/main...HEAD` passed. Docs-only change; no robot contact. Next: `git push -u origin codex/firmware-version-evidence`, open PR, merge with `--match-head-commit`, fast-forward main.
