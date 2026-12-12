@@ -298,3 +298,9 @@
 - Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 29 in 2.096s, OK (one symlink skip). `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` ended with "Interrupted bench report checks passed". `python -m tiri_parrot.demo` produced retreat-burst 0.15, observe 0, retreat-burst 0.15, freeze-for-catch 0 and latched 0 m/s at 0.0/0.5/4.0/4.2/5.0s. Physical firmware, audio availability and battery capacity remain unresolved.
 
 - Reconciled the snapshot with origin/main through PR #23 (685da53) on codex/buffalo-adapter-handoff. Retained the upstream journal entries and documented the newer simulation and deployment work separately from the hardware results. The 29-test run above covered the earlier checkout.
+
+## 2026-12-12 UTC — dual-adapter SSID verification
+
+- On Windows, both `netsh wlan show interfaces` and `netsh wlan show interfaces "interface=Wi-Fi 2"` returned two connected interface records. The old wrapper rejected the second record before discovery. Grouped the output by interface and matched the selected adapter GUID before checking its SSID.
+- Invoked only the wrapper's `Get-BenchEndpoints` function locally with the operator-selected SSID and adapter. SSID, DHCP target and preferred on-link source passed. No live diagnostic was sent. Next step is the supervised settings-only retry in HANDOFF.md.
+- `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` passed, including rejection when only the other interface supplies the expected SSID. `python -m unittest discover -s tests -v` ran 190 tests in 18.771s, OK (3 skipped). `python -m tiri_parrot.demo` reported speeds 0.15, 0, 0.15, 0 and 0 m/s, ending latched at 5.0s.

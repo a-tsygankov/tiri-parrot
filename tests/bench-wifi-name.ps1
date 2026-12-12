@@ -1,9 +1,13 @@
 function Get-NetAdapter { [pscustomobject]@{Status='Up'; ifIndex=7; InterfaceGuid='12345678-1234-1234-1234-123456789abc'} }
 function netsh.exe {
     $global:LASTEXITCODE = 0
+    ' Name : Primary'
+    ' GUID : 00000000-1111-2222-3333-444444444444'
+    ' SSID : Bench-Fixture'
+    ' Name : USB'
     ' GUID : 12345678-1234-1234-1234-123456789abc'
     if ($multipleAdapters) { ' GUID : 00000000-1111-2222-3333-444444444444' }
-    ' SSID : Bench-Fixture'
+    if ($fault -ne 'missing-ssid') { ' SSID : Bench-Fixture' }
 }
 function Read-Host { $enteredName }
 function Get-CimInstance { [pscustomobject]@{DHCPEnabled=$true; DHCPServer='192.168.2.1'} }
@@ -51,6 +55,11 @@ try { & $wrapper -Live; throw 'Unexpected ambiguous network acceptance' }
 catch { if ($_.Exception.Message -notmatch 'could not be verified') { throw } }
 if ($queries.Count) { throw 'Probe attempted on ambiguous adapter output' }
 $multipleAdapters = $false
+$fault = 'missing-ssid'
+try { & $wrapper -Live; throw 'Accepted SSID from another interface' }
+catch { if ($_.Exception.Message -notmatch 'could not be verified') { throw } }
+if ($queries.Count) { throw 'Probe attempted without selected SSID' }
+$fault = 'none'
 & $wrapper -Live
 if ($queries.Count -ne 2 -or $queries[0] -ne '-m tiri_parrot.diagnostics --live --bind 192.168.2.8 --robot 192.168.2.1 --seconds 3' -or $queries[1] -ne ($queries[0] + ' --settings')) {
     throw 'Expected the state and settings queries on the verified adapter'

@@ -4,7 +4,7 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## Last physical observations
 
-- **Windows host.** After the owner inserted the adapter, Windows enumerated the BUFFALO WLI-UC-GN as `Wi-Fi 2` (disconnected, interface 3). The Intel AX211 was up as `Wi-Fi` (interface 22). Recheck aliases and status before use; the Buffalo route to the robot has yet to be verified.
+- **Windows host.** The BUFFALO WLI-UC-GN (`Wi-Fi 2`) was connected to the operator-selected robot SSID with the Intel AX211 also connected. The corrected wrapper verified the DHCP-derived target and preferred direct route on the BUFFALO adapter using local Windows state. Retry the supervised settings-only command below.
 - **First robot session, 2026-12-12 02:20 UTC.** The built-in adapter completed discovery on both probes. The state read received 12 UDP datagrams, zero malformed, battery 8%, camera streaming state enabled and zero camera fragments. Image delivery and battery capacity remain unverified. The owner had previously observed a green charging LED.
 - **Settings read.** Discovery succeeded but zero peer UDP datagrams arrived during the observation window. No live settings or ALSA evidence was obtained. An offline peer that retained the first receive port reproduced the sequence; the actual cause remains open.
 
