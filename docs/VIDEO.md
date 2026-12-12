@@ -46,6 +46,7 @@ Rules the estimator applies:
 - `detected=False` needs three consecutive judged frames without a cat. Its confidence is the detector's `absence_confidence`. Before that, the observation is `detected=None`.
 - A frame the detector cannot judge (decode failure, unlabeled frame, detector exception) gives `detected=None` and resets the speed estimate.
 - With several cats, the nearest is reported.
+- `closing_speed_mps` is a smoothed frame-to-frame distance change and stays null until two differences exist.
 - `source` is always `front-camera`. The play logic treats a front-camera `detected=False` as unknown, because the camera sees only a forward cone.
 
 Geometry is a pinhole model. Bearing comes from the box centre and the horizontal field of view (placeholder 70 degrees). With `retreat_reverse=True` (the robot backs away, camera facing the cat) a centred cat has retreat bearing 0. Distance is `focal_px * cat_height_m / box_height_px` with an assumed 0.25 m cat height. A box touching the top or bottom edge is truncated: the reported distance becomes that of a frame-filling cat (an upper bound) and confidence is scaled by 0.8. Expect tens of percent of distance error until the camera is calibrated and the cat-height assumption is checked against Tiri.

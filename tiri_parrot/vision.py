@@ -171,7 +171,9 @@ class CatEstimator:
     - detected=False needs `absent_frames` consecutive judged frames without a cat;
       until then the observation is detected=None.
     - With several cats, the nearest one is reported.
-    - closing_speed_mps comes from consecutive distance estimates, smoothed.
+    - closing_speed_mps comes from consecutive distance estimates, smoothed, and stays
+      None until `min_speed_samples` frame-to-frame differences exist (one noisy
+      monocular difference is not a speed).
     """
     camera: CameraModel = field(default_factory=CameraModel)
     labels: tuple = ("cat",)
@@ -180,22 +182,24 @@ class CatEstimator:
     truncated_confidence_scale: float = 0.8
     speed_smoothing: float = 0.5
     max_speed_gap_s: float = 0.5
+    min_speed_samples: int = 2
 
     def __post_init__(self):
         self._absent = 0
         self._last = None  # (captured_at, distance)
         self._speed = None
+        self._speed_samples = 0
 
     def update(self, frame: Frame, detections, absence_confidence: float):
         t = frame.captured_at
         if detections is None:
             self._absent = 0
-            self._last, self._speed = None, None
+            self._last, self._speed, self._speed_samples = None, None, 0
             return CatObservation(t, None), None
         cats = [d for d in detections if d.label in self.labels and d.confidence >= self.min_detection_confidence]
         if not cats:
             self._absent += 1
-            self._last, self._speed = None, None
+            self._last, self._speed, self._speed_samples = None, None, 0
             if self._absent >= self.absent_frames:
                 return CatObservation(t, False, confidence=absence_confidence), None
             return CatObservation(t, None), None
@@ -207,11 +211,13 @@ class CatEstimator:
             raw = (self._last[1] - distance) / (t - self._last[0])
             self._speed = raw if self._speed is None else (
                 self.speed_smoothing * raw + (1 - self.speed_smoothing) * self._speed)
+            self._speed_samples += 1
         else:
-            self._speed = None
+            self._speed, self._speed_samples = None, 0
         self._last = (t, distance)
+        speed = self._speed if self._speed_samples >= self.min_speed_samples else None
         observation = CatObservation(t, True, round(distance, 3),
-                                     None if self._speed is None else round(self._speed, 3),
+                                     None if speed is None else round(speed, 3),
                                      round(self.camera.retreat_bearing_deg(det), 2), round(confidence, 4))
         return observation, det
 

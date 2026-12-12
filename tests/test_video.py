@@ -175,7 +175,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(out[2].source, "front-camera")
 
     def test_nearest_cat_closing_speed_and_reset_on_unknown(self):
-        est = CatEstimator(speed_smoothing=1.0)
+        est = CatEstimator(speed_smoothing=1.0, min_speed_samples=1)
         far, near = cat(h=0.1), cat(h=0.2)
         first = est.update(frame(0.0), [far], 0.9)[0]
         self.assertIsNone(first.closing_speed_mps)
@@ -188,6 +188,13 @@ class VisionTests(unittest.TestCase):
         unknown = est.update(frame(0.3), None, 0.9)[0]
         self.assertIsNone(unknown.detected)
         self.assertIsNone(est.update(frame(0.4), [far], 0.9)[0].closing_speed_mps)
+
+    def test_closing_speed_waits_for_two_differences(self):
+        est = CatEstimator()
+        speeds = [est.update(frame(i / 10), [cat(h=0.1 + 0.02 * i)], 0.9)[0].closing_speed_mps for i in range(4)]
+        self.assertEqual(speeds[:2], [None, None])
+        self.assertGreater(speeds[2], 0)
+        self.assertGreater(speeds[3], 0)
 
     def test_truncated_box_lowers_confidence(self):
         obs = CatEstimator().update(frame(0.0), [cat(y=0.5, h=0.5, confidence=1.0)], 0.9)[0]
@@ -268,6 +275,13 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(video.main([]), 0)
         report = json.loads(out.getvalue())
         self.assertEqual((report["mode"], report["pcmd_received"]), ("simulation", 0))
+
+    def test_observations_mode_keeps_stdout_pure_jsonl(self):
+        with redirect_stdout(io.StringIO()) as out, patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(video.main(["simulate", "--observations", "--frames", "4"]), 0)
+        rows = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertTrue(rows and all(set(r) == set(CatObservation(0, None).to_dict()) for r in rows))
+        self.assertEqual(json.loads(err.getvalue())["mode"], "simulation")
 
     def test_record_requires_live_and_addresses(self):
         for argv in (["record"], ["record", "--live"], ["record", "--live", "--robot", "192.168.2.1"]):

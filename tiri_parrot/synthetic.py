@@ -158,6 +158,10 @@ def approach_track(frames: int, *, start: Blob = Blob(0.62, 0.42, 0.08, 0.10),
     track = [None] * absent_head
     for i in range(frames):
         t = i / max(1, frames - 1)
-        track.append(Blob(*(a + (b - a) * t for a, b in zip(
+        # Box size is inversely proportional to distance: interpolate 1/size so the
+        # cat closes distance at a steady pace instead of covering the far part in a blink.
+        h = 1 / (1 / start.h + (1 / end.h - 1 / start.h) * t)
+        u = (h - start.h) / (end.h - start.h) if end.h != start.h else t
+        track.append(Blob(*(a + (b - a) * u for a, b in zip(
             (start.x, start.y, start.w, start.h), (end.x, end.y, end.w, end.h)))))
     return track + [None] * absent_tail

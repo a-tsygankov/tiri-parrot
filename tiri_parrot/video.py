@@ -176,7 +176,8 @@ def main(argv=None):
         report.update(observations=len(observations), cat_frames=len(seen),
                       nearest_m=min((o.distance_m for o in seen), default=None),
                       last_detected=observations[-1].detected if observations else None)
-        print(json.dumps(report, sort_keys=True))
+        # With --observations, stdout is pure observation JSONL; the summary goes to stderr.
+        print(json.dumps(report, sort_keys=True), file=sys.stderr if getattr(args, "observations", False) else sys.stdout)
         return 0
 
     if command == "analyze":
