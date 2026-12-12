@@ -79,3 +79,7 @@ PR #10 merged at 56b6ddc. Local branch codex/isolate-bench-test-reports keeps wr
 ## Interrupted bench observations
 
 PR #11 merged at a408d9a. On local branch codex/bench-partial-reports, mock Windows runs verify that a route change between reads preserves the state record and prevents the settings query. A settings process returning an error report preserves both lines. These are offline test observations only.
+
+## Verified offline image metadata
+
+PR #12 merged at b899ac9. Local branch codex/firmware-version-evidence records two extracted files that agree with the 1.99.0 PLF header. The first hardware session supplied no firmware reading. A fresh supervised settings-only read remains the next hardware step after battery readiness is established.

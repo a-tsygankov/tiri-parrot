@@ -176,3 +176,17 @@
 
 - `git switch -c codex/bench-partial-reports`. Simulated a route change after the first probe and a structured error from the second probe. `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` passed: route mismatch stopped before the second query and retained one state line; the settings error stopped after recording state and settings error in one report. All fixture writes stayed in memory. Before/after report hashes matched.
 - Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 29 in 2.123s, OK (one symlink skip). `python -m tiri_parrot.demo` returned 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s and ended latched. `git diff --check` passed. No robot contact. Next: review these local regression tests before a supervised settings-only bench session when battery readiness is established.
+
+## 2026-12-12 03:23 UTC — interrupted bench reports PR review and merge
+
+- `git push -u origin codex/bench-partial-reports` and `gh pr create --draft --head codex/bench-partial-reports --base main --title "Verify partial reports from interrupted bench reads" --body-file local/partial-pr.md` opened #12. Reviewed the diff and exercised both interruption cases. `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` passed. Before/after `Get-ChildItem local/bench-*.jsonl | Get-FileHash | Sort-Object Path | ConvertTo-Json` matched. No blocking findings.
+- Windows Python 3.13.1: `python -m unittest discover -s tests -v` ran 29 in 2.127s, OK (one symlink skip). `python -m tiri_parrot.demo` ended latched at zero speed. `git diff --check origin/main...HEAD` passed. GitHub listed no configured checks. `gh pr ready 12`, `gh pr merge 12 --merge --match-head-commit (git rev-parse HEAD)`, `gh pr view 12 --json state,mergeCommit,mergedAt` confirmed MERGED at 03:23:22Z, b899ac98e9312ab594b92d7b52d8b8adb9f83e25. After fetching and fast-forwarding main, `git diff --exit-code codex/bench-partial-reports HEAD` verified identical trees. Next: inspect static version evidence.
+
+## 2026-12-12 UTC — extracted version evidence
+
+- `git switch -c codex/firmware-version-evidence`. WSL Alpine, offline extracted root: `cat version.txt`, `grep -Ei "version|product.name|build.date" etc/build.prop`, `sha256sum version.txt etc/build.prop`. Both version fields yielded 1.99.0. File digests are in AUDIO.md. Recomputed the local PLF SHA-256 with firmware_inventory.inventory and decoded three little-endian u32 fields at byte offset 36; tuple (1, 99, 0), archive digest matched the original inventory. No extracted code executed or files copied into the repository.
+- Windows `python -m unittest discover -s tests -v`: 29 in 2.095s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. No robot contact. Next: compare with an actual settings-only bench reading when ready.
+
+## 2026-12-12 04:05 UTC — version evidence PR
+
+- Owner asked to finish and merge codex/firmware-version-evidence. Windows Python: `python -m unittest discover -s tests` ran 29 in 2.187s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. `git diff --check origin/main...HEAD` passed. Docs-only change; no robot contact. Next: `git push -u origin codex/firmware-version-evidence`, open PR, merge with `--match-head-commit`, fast-forward main.

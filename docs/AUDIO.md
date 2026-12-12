@@ -54,3 +54,20 @@ The stock application has a plausible WAV-to-speaker path. No supported command 
 In the 1.99.0 image, `/media/audio/tala.xml` (SHA-256 `024984920eb96c5f6869919660681c506a59b753fa9e4b84343f1b98f16a1a0d`) routes the virtual prompt output `VD_PROMPT16K_OUT` to `spk-16khz`, configuration 0. Its PortAudio provider specifies the AAI card, mono, 16-bit samples, 16 kHz and 32 frames per buffer. Tala declares software master volume. This identifies one configured prompt route. The WAV inventory describes source files, whose sample rates can differ from the output configuration. The two 48 kHz assets are insect/insect.wav and monster/monster.wav. Hardware routing, actual stream ownership and audible output remain unverified.
 
 During a later supervised session, if an existing documented interface provides a text copy of the robot's `/proc/asound/pcm`, save it privately on the bench host. Run `python -m tiri_parrot.pcm_inventory local/pcm.txt` there. It reports the count of distinct listed PCM devices with playback and capture substreams and whether it recognized all supplied rows. The counts describe kernel registration at capture time. They cannot establish that the speaker works, that a device is free, or that the robot supports custom clips. An empty or incomplete listing leaves availability uncertain.
+
+### Cross-checking the image version
+
+The PLF version tuple, extracted `/version.txt`, and `ro.parrot.build.version` in extracted `/etc/build.prop` all report 1.99.0. To reproduce the filesystem check, run the following from the root of the **offline extracted image**:
+
+```sh
+cat version.txt
+grep '^ro.parrot.build.version=' etc/build.prop
+sha256sum version.txt etc/build.prop
+```
+
+| File | SHA-256 |
+| --- | --- |
+| version.txt | `386da02a89a536e65e92bcb0a8e6263d723ad93d276a4553afdc331071b1733a` |
+| etc/build.prop | `21c4db5ae66b17f9b816db313f12eef6868ed505a57a739167df91b67248d37d` |
+
+These values identify the mirrored image used for the audio inventory. Keep the owned robot's firmware field unknown until a device-side read supplies a version.
