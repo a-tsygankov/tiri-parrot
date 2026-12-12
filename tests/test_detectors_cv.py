@@ -1,0 +1,58 @@
+"""Optional OpenCV detector tests. Skipped unless requirements-vision.txt is installed.
+
+The YOLOX test also needs the weights: run `python -m tiri_parrot.video fetch-model`
+or set TIRI_YOLOX_MODEL to an existing yolox_nano.onnx.
+"""
+import os
+import unittest
+from pathlib import Path
+
+from tiri_parrot.arstream import Frame
+from tiri_parrot.synthetic import Blob, encode_gray_jpeg, render_scene
+from tiri_parrot.vision import CatEstimator, VideoPerception
+
+try:
+    import cv2
+    import numpy as np
+
+    from tiri_parrot import detectors_cv
+except ImportError:  # optional dependency
+    cv2 = None
+
+
+@unittest.skipIf(cv2 is None, "OpenCV not installed (pip install -r requirements-vision.txt)")
+class OpenCvTests(unittest.TestCase):
+    def test_stdlib_encoder_output_decodes_to_the_drawn_pixels(self):
+        pixels = [(x * 4 + y * 2) % 256 for y in range(32) for x in range(48)]
+        image = cv2.imdecode(np.frombuffer(encode_gray_jpeg(pixels, 48, 32, quality=95), np.uint8),
+                             cv2.IMREAD_GRAYSCALE)
+        self.assertEqual(image.shape, (32, 48))
+        self.assertLess(np.abs(image.astype(int) - np.array(pixels).reshape(32, 48)).mean(), 3.0)
+        scene = detectors_cv.decode(render_scene(160, 120, Blob(0.3, 0.3, 0.4, 0.6)))
+        self.assertEqual(scene.shape, (120, 160, 3))
+        self.assertLess(int(scene[int(120 * 0.7), 80, 0]), 70)  # inside the dark blob
+        self.assertGreater(int(scene[5, 5, 0]), 180)  # wall
+
+    def test_undecodable_frame_means_unknown(self):
+        detector = detectors_cv.HaarCatFaceDetector()
+        frame = Frame(b"\xff\xd8garbage\xff\xd9", 0.0)
+        self.assertIsNone(detector.detect(frame))
+        self.assertIsNone(VideoPerception(detector, CatEstimator()).update(frame).detected)
+
+    def test_haar_cascade_loads_and_ignores_a_blank_floor(self):
+        detector = detectors_cv.HaarCatFaceDetector()
+        self.assertEqual(detector.detect(Frame(render_scene(320, 240, None), 0.0)), [])
+        self.assertLess(detector.absence_confidence, 0.6)  # never a trusted "no cat"
+
+    def test_yolox_runs_on_synthetic_frames(self):
+        path = Path(os.environ.get("TIRI_YOLOX_MODEL", detectors_cv.YOLOX_DEFAULT_PATH))
+        if not path.is_file():
+            self.skipTest(f"{path} missing; run python -m tiri_parrot.video fetch-model")
+        detector = detectors_cv.YoloxDetector(path)
+        self.assertEqual(detector.detect(Frame(render_scene(320, 240, None), 0.0)), [])
+        result = detector.detect(Frame(render_scene(320, 240, Blob(0.3, 0.3, 0.4, 0.6)), 0.0))
+        self.assertIsInstance(result, list)  # a toy blob is not expected to look like a cat
+
+
+if __name__ == "__main__":
+    unittest.main()

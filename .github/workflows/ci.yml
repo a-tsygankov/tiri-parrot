@@ -1,0 +1,134 @@
+name: CI
+
+# Offline checks only: unit tests, the simulator demo, the control UI build, the control app
+# container smoke test and (on Windows) the
+# mocked bench wrapper test. Nothing here contacts a robot or opens live sockets
+# to one.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Simulator demo ends latched at zero speed
+        run: |
+          python -m tiri_parrot.demo | tee demo.txt
+          python - <<'PY'
+          lines = [l.strip() for l in open("demo.txt", encoding="utf-8") if l.strip()]
+          last = lines[-1] if lines else ""
+          if "speed=0.00m/s" not in last or not last.endswith("latched"):
+              raise SystemExit(f"Demo did not end latched at 0 m/s: {last!r}")
+          print("Demo ended latched at 0 m/s")
+          PY
+
+      - name: Prey play scenarios respect gate invariants
+        run: python -m tiri_parrot.play_sim --all --check
+
+      - name: Generated sounds stay within limits
+        run: |
+          python -m tiri_parrot.sounds --out "$RUNNER_TEMP/sounds" --check
+          python -m tiri_parrot.sound_cues
+
+      - name: Bench wrapper test (mocked, Windows only)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell.exe -NoProfile -File tests/bench-wifi-name.ps1
+
+  vision-optional:
+    # The stdlib jobs above never install OpenCV. This job installs the optional
+    # detector dependencies and the pinned YOLOX-Nano weights (sha256-checked)
+    # and runs only the detector tests, on synthetic frames. No robot contact.
+    name: optional vision detectors (ubuntu / Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install optional vision dependencies
+        run: python -m pip install -r requirements-vision.txt
+      - name: Fetch pinned YOLOX-Nano weights
+        run: python -m tiri_parrot.video fetch-model
+      - name: Detector tests
+        run: python -m unittest tests.test_detectors_cv -v
+
+  ui:
+    name: UI (TypeScript, Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22"]
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  container:
+    # Builds the control app image (simulation only) and checks that it serves
+    # the UI and health endpoint, then stops cleanly with a latched stop.
+    name: Control app container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t tiri-control:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name tc -p 8765:8765 --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true tiri-control:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8765/api/v1/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/ | grep -q '/dist/main.js'
+          curl -fsS http://127.0.0.1:8765/dist/main.js > /dev/null
+          docker stop tc
+          docker logs tc 2>&1 | grep -q 'Stopped (latched emergency-stop)'
+          test "$(docker inspect -f '{{.State.ExitCode}}' tc)" = 0

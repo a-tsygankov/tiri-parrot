@@ -1,0 +1,138 @@
+"""Optional pixel detectors. Need `pip install -r requirements-vision.txt` (OpenCV 4.x + NumPy).
+
+Nothing in the stdlib core imports this module; it is loaded only when a CLI
+option or caller selects a pixel detector, so the core and its CI stay
+dependency-free.
+
+- HaarCatFaceDetector: OpenCV's bundled frontal cat-face cascade
+  (haarcascade_frontalcatface_extended.xml, ships with opencv-python 4.x; OpenCV
+  5 wheels dropped the cascades). No download. Finds frontal faces only, so its
+  "no cat" answer is weak and reported with low confidence.
+- YoloxDetector: YOLOX-Nano COCO model (Apache-2.0, Megvii-BaseDetection/YOLOX
+  release 0.1.1rc0) run with cv2.dnn. Whole-body cat boxes (COCO class 15).
+  The 3.6 MB weights are fetched on request into local/models, never committed.
+
+Neither detector has been evaluated on footage from this robot or of Tiri.
+Confidence values, thresholds and absence confidence are starting points.
+"""
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .vision import Detection, Detector
+
+YOLOX_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
+YOLOX_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
+YOLOX_DEFAULT_PATH = Path("local/models/yolox_nano.onnx")
+COCO_CAT = 15
+CAT_FACE_HEIGHT_M = 0.08  # assumed height of a cat's face box, for distance only
+
+
+def decode(jpeg: bytes):
+    """BGR image or None."""
+    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    return image if image is not None and image.size else None
+
+
+def _clip_box(x, y, w, h, width, height):
+    x0, y0 = max(0.0, x), max(0.0, y)
+    x1, y1 = min(float(width), x + w), min(float(height), y + h)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return (x0 / width, y0 / height, (x1 - x0) / width, (y1 - y0) / height)
+
+
+class HaarCatFaceDetector(Detector):
+    name = "haar-cat-face"
+    absence_confidence = 0.3  # frontal faces only: absence of a face says little
+
+    def __init__(self, *, scale_factor=1.1, min_neighbors=4, min_size=24):
+        path = Path(cv2.data.haarcascades) / "haarcascade_frontalcatface_extended.xml"
+        self.cascade = cv2.CascadeClassifier(str(path))
+        if self.cascade.empty():
+            raise RuntimeError(f"cat-face cascade not found at {path}; install opencv-python-headless 4.x")
+        self.scale_factor, self.min_neighbors, self.min_size = scale_factor, min_neighbors, min_size
+
+    def detect(self, frame):
+        image = decode(frame.jpeg)
+        if image is None:
+            return None
+        gray = cv2.equalizeHist(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        boxes, _levels, weights = self.cascade.detectMultiScale3(
+            gray, scaleFactor=self.scale_factor, minNeighbors=self.min_neighbors,
+            minSize=(self.min_size, self.min_size), outputRejectLevels=True)
+        height, width = gray.shape
+        out = []
+        for (x, y, w, h), weight in zip(boxes, np.ravel(weights) if len(boxes) else []):
+            box = _clip_box(float(x), float(y), float(w), float(h), width, height)
+            if box is not None:
+                confidence = float(1 / (1 + np.exp(-float(weight))))  # squash the stage weight to 0..1
+                out.append(Detection("cat", confidence, box, CAT_FACE_HEIGHT_M))
+        return out
+
+
+class YoloxDetector(Detector):
+    name = "yolox-nano"
+    absence_confidence = 0.7  # unvalidated: re-estimate from labelled robot footage
+
+    def __init__(self, model_path=YOLOX_DEFAULT_PATH, *, input_size=416, score_threshold=0.35, nms_threshold=0.45):
+        model_path = Path(model_path)
+        if not model_path.is_file():
+            raise FileNotFoundError(f"{model_path} missing; run python -m tiri_parrot.video fetch-model")
+        self.net = cv2.dnn.readNetFromONNX(str(model_path))
+        self.size = input_size
+        self.score_threshold, self.nms_threshold = score_threshold, nms_threshold
+        grids, strides = [], []
+        for stride in (8, 16, 32):
+            n = input_size // stride
+            xv, yv = np.meshgrid(np.arange(n), np.arange(n))
+            grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
+            strides.append(np.full((n * n, 1), stride))
+        self._grid = np.concatenate(grids).astype(np.float32)
+        self._stride = np.concatenate(strides).astype(np.float32)
+
+    def detect(self, frame):
+        image = decode(frame.jpeg)
+        if image is None:
+            return None
+        height, width = image.shape[:2]
+        ratio = min(self.size / height, self.size / width)
+        resized = cv2.resize(image, (int(width * ratio), int(height * ratio)), interpolation=cv2.INTER_LINEAR)
+        padded = np.full((self.size, self.size, 3), 114, np.uint8)
+        padded[:resized.shape[0], :resized.shape[1]] = resized
+        blob = padded.transpose(2, 0, 1)[None].astype(np.float32)  # BGR, no normalisation (YOLOX >= 0.1.1rc0)
+        self.net.setInput(blob)
+        out = self.net.forward()[0]
+        if out.shape[0] != self._grid.shape[0]:
+            return None
+        xy = (out[:, :2] + self._grid) * self._stride
+        wh = np.exp(out[:, 2:4]) * self._stride
+        scores = out[:, 4] * out[:, 5 + COCO_CAT]
+        keep = scores >= self.score_threshold
+        if not keep.any():
+            return []
+        xy, wh, scores = xy[keep] / ratio, wh[keep] / ratio, scores[keep]
+        boxes = [[float(cx - w / 2), float(cy - h / 2), float(w), float(h)] for (cx, cy), (w, h) in zip(xy, wh)]
+        chosen = cv2.dnn.NMSBoxes(boxes, scores.tolist(), self.score_threshold, self.nms_threshold)
+        result = []
+        for i in np.ravel(chosen):
+            box = _clip_box(*boxes[int(i)], width, height)
+            if box is not None:
+                result.append(Detection("cat", float(scores[int(i)]), box))
+        return result
+
+
+def fetch_model(path=YOLOX_DEFAULT_PATH, *, url=YOLOX_URL, sha256=YOLOX_SHA256):
+    """Downloads the pinned YOLOX-Nano weights and checks the digest."""
+    import hashlib  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - pinned https URL
+        data = response.read(64 * 1024 * 1024)
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != sha256:
+        raise ValueError(f"digest mismatch: got {digest}")
+    path.write_bytes(data)
+    return path

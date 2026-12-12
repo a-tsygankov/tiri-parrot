@@ -1,0 +1,319 @@
+// Control app entry point: wires the DOM to the control server.
+import { ApiError, ControlClient, type LinkState } from "./api.js";
+import { Deadman } from "./deadman.js";
+import {
+  batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
+  interlockViews, isStale, takeTokenFromHash, wsUrl,
+} from "./format.js";
+import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
+
+const TOKEN_KEY = "tiri-control-token";
+const MAX_EVENTS = 50;
+
+function $(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`missing #${id}`);
+  return el;
+}
+
+function setText(id: string, text: string): void {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+}
+
+// --- token: from the URL fragment once, then session storage
+const fromHash = takeTokenFromHash(location.hash);
+if (fromHash.token) {
+  sessionStorage.setItem(TOKEN_KEY, fromHash.token);
+  history.replaceState(null, "", location.pathname + location.search + fromHash.rest);
+}
+const token = sessionStorage.getItem(TOKEN_KEY);
+
+let status: Status | null = null;
+let statusAt: number | null = null;
+let authenticated = false;
+let link: LinkState = "connecting";
+const events: AppEvent[] = [];
+let lastSeq = 0;
+let live = false; // events from the initial history load are not played
+
+const client = new ControlClient(wsUrl(location), { onMessage, onLink }, token);
+const deadman = new Deadman(
+  (held) => client.sendWs({ type: "deadman", held }),
+  { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (h) => window.clearInterval(h as number) },
+  (held) => {
+    const btn = $("deadman");
+    btn.setAttribute("aria-pressed", String(held));
+    btn.textContent = held ? "Holding — release to stop" : "Hold to play";
+  },
+);
+
+function onLink(state: LinkState): void {
+  link = state;
+  if (state !== "live") {
+    authenticated = false;
+    deadman.release();
+  }
+  render();
+}
+
+function onMessage(msg: ServerMessage): void {
+  switch (msg.type) {
+    case "status":
+      status = msg.status;
+      statusAt = performance.now();
+      break;
+    case "event":
+      pushEvent(msg.event);
+      break;
+    case "hello-ack":
+      authenticated = msg.authenticated;
+      if (!authenticated) showBanner("The token was not accepted. Open the link the server printed.", true);
+      break;
+    case "detection":
+      drawDetections(msg);
+      return;
+  }
+  render();
+}
+
+// --- sound on this device (browser backend): opt-in per tab, never above the cue gain
+let localAudio: HTMLAudioElement | null = null;
+function handleSoundEvent(e: AppEvent): void {
+  if (e.kind !== "sound" || !($("local-sound") as HTMLInputElement).checked) return;
+  const d = e.detail;
+  if (d["action"] === "stop") {
+    localAudio?.pause();
+    return;
+  }
+  const url = d["url"];
+  const gain = Number(d["gain"]);
+  if (d["action"] !== "play" || !isAllowedSoundUrl(url) || !(gain >= 0 && gain <= 1)) return;
+  localAudio?.pause();
+  localAudio = new Audio(url);
+  localAudio.volume = gain;
+  void localAudio.play().catch(() => showBanner("This browser blocked sound. Tap the page, then try again."));
+}
+
+function pushEvent(e: AppEvent): void {
+  if (e.seq <= lastSeq) return;
+  lastSeq = e.seq;
+  if (live) handleSoundEvent(e);
+  events.unshift(e);
+  events.length = Math.min(events.length, MAX_EVENTS);
+}
+
+// --- STOP: always enabled, both channels, keyboard shortcut
+async function stopNow(): Promise<void> {
+  deadman.release();
+  const btn = $("stop");
+  btn.classList.add("sent");
+  const ok = await client.stop();
+  if (!ok) showBanner("STOP could not reach the server. Switch the robot off.", true);
+  setTimeout(() => btn.classList.remove("sent"), 400);
+}
+$("stop").addEventListener("click", () => void stopNow());
+document.addEventListener("keydown", (ev) => {
+  if (ev.code === "Space" || ev.code === "Escape") {
+    const target = ev.target as HTMLElement | null;
+    if (target && (target.tagName === "SELECT" || target.tagName === "INPUT")) return;
+    ev.preventDefault();
+    void stopNow();
+  }
+});
+
+// --- deadman: pointer held = held; anything else = release
+const dm = $("deadman");
+dm.addEventListener("pointerdown", (ev) => {
+  if (!authenticated || link !== "live") return;
+  dm.setPointerCapture(ev.pointerId);
+  deadman.press();
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+  dm.addEventListener(type, () => deadman.release());
+}
+dm.addEventListener("contextmenu", (ev) => ev.preventDefault());
+window.addEventListener("blur", () => deadman.release());
+document.addEventListener("visibilitychange", () => { if (document.hidden) deadman.release(); });
+
+// --- session controls
+async function command(fn: () => Promise<Status>): Promise<void> {
+  try {
+    status = await fn();
+    statusAt = performance.now();
+    hideBanner();
+  } catch (err) {
+    showBanner(err instanceof ApiError ? err.message : "Request failed", true);
+  }
+  render();
+}
+$("arm").addEventListener("click", () => void command(() => client.arm()));
+$("end").addEventListener("click", () => { deadman.release(); void command(() => client.end()); });
+$("rearm").addEventListener("click", () => void command(() => client.rearm()));
+$("sound-toggle").addEventListener("click", () => void command(() => client.setSound(!(status?.sound.muted ?? true))));
+$("local-sound").addEventListener("change", (ev) => {
+  if (!(ev.target as HTMLInputElement).checked) localAudio?.pause();
+});
+
+// --- simulator faults
+const faultBox = $("faults");
+for (const kind of FAULT_KINDS) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.dataset["kind"] = kind;
+  input.addEventListener("change", () => void command(() => client.setFault(kind as FaultKind, input.checked)));
+  label.append(input, document.createTextNode(kind));
+  faultBox.append(label);
+}
+
+// --- banner
+function showBanner(text: string, error = false): void {
+  const b = $("banner");
+  b.textContent = text;
+  b.classList.toggle("error", error);
+  b.hidden = false;
+}
+function hideBanner(): void {
+  $("banner").hidden = true;
+}
+
+// --- video (placeholder until a source exists)
+function renderVideo(s: Status): void {
+  const img = $("video-img") as HTMLImageElement;
+  const empty = $("video-empty");
+  if (s.video.available && s.video.url) {
+    if (img.getAttribute("src") !== s.video.url) img.src = s.video.url;
+    img.hidden = false;
+    empty.hidden = true;
+    setText("video-source", s.video.source === "synthetic-demo" ? "synthetic demo clip, display only" : (s.video.source ?? ""));
+  } else {
+    img.hidden = true;
+    img.removeAttribute("src");
+    empty.hidden = false;
+    $("video-overlay").replaceChildren();
+    setText("video-source", "");
+  }
+}
+
+function drawDetections(d: Detection): void {
+  const svg = $("video-overlay");
+  const ns = "http://www.w3.org/2000/svg";
+  svg.replaceChildren(...d.objects.map((o) => {
+    const r = document.createElementNS(ns, "rect");
+    const [x, y, w, h] = o.bbox;
+    r.setAttribute("x", String(x));
+    r.setAttribute("y", String(y));
+    r.setAttribute("width", String(w));
+    r.setAttribute("height", String(h));
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `${o.label} ${(o.confidence * 100).toFixed(0)}%`;
+    r.append(title);
+    return r;
+  }));
+}
+
+// --- render
+function render(): void {
+  const now = performance.now();
+  const stale = isStale(statusAt, now);
+  document.body.classList.toggle("stale", stale);
+  const linkEl = $("link");
+  linkEl.dataset["state"] = link;
+  setText("link-text", link === "live" ? (stale ? "status stale" : "live") : link === "connecting" ? "connecting…" : "offline, retrying");
+  setText("age", statusAt === null ? "" : `${Math.round(now - statusAt)} ms`);
+
+  const s = status;
+  ($("arm") as HTMLButtonElement).disabled = !canArm(s, authenticated && link === "live");
+  ($("end") as HTMLButtonElement).disabled = !s || !token || !canEnd(s);
+  ($("deadman") as HTMLButtonElement).disabled = !authenticated || link !== "live";
+  setText("deadman-hint", !token
+    ? "Read-only: open the link with the token that the server printed to arm a session."
+    : s?.session.arm_refusal
+      ? describeRefusal(s.session.arm_refusal)
+      : s?.behavior.rearm_pending_s != null
+        ? `Rearm requested: hold to play once the cat has moved away (${s.behavior.rearm_pending_s.toFixed(0)} s left).`
+      : "Press and hold while the robot may move. Letting go stops it.");
+  if (!s) return;
+
+  setText("source", s.source === "simulator" ? "SIMULATION" : s.source.toUpperCase());
+
+  const safety = $("safety-card");
+  safety.dataset["state"] = s.safety.state;
+  setText("safety-state", s.safety.state === "latched" ? "STOPPED (latched)" : s.safety.state === "armed" ? "ARMED" : "IDLE");
+  setText("safety-reason", describeReason(s.safety.reason));
+  const pills = $("interlocks");
+  pills.replaceChildren(...interlockViews(s.safety.interlocks).map((v) => {
+    const li = document.createElement("li");
+    li.className = `pill ${v.ok ? "ok" : "bad"}`;
+    li.textContent = `${v.ok ? "✓" : "✗"} ${v.label}`;
+    return li;
+  }));
+  setText("cat-distance", describeCat(s.perception.cat_status, s.perception.cat_distance_m, s.perception.closing_speed_mps));
+
+  setText("behavior-state", describeState(String(s.behavior.state)));
+  setText("behavior-mode", s.behavior.mode ?? "—");
+  setText("proposed", s.behavior.proposed ? `${s.behavior.proposed.speed_mps.toFixed(2)} m/s (${s.behavior.proposed.reason})` : "—");
+  setText("allowed", s.behavior.allowed ? `${s.behavior.allowed.speed_mps.toFixed(2)} m/s` : "—");
+  setText("obs-age", s.perception.observation_age_s === null ? "—" : `${Math.round(s.perception.observation_age_s * 1000)} ms`);
+  ($("rearm") as HTMLButtonElement).hidden = !s.behavior.can_rearm;
+
+  const pre = s.session.preflight_deadline_s;
+  setText("elapsed", pre !== null ? `hold within ${pre.toFixed(0)} s` : fmtDuration(s.session.elapsed_s));
+  setText("limit", fmtDuration(s.session.limit_s));
+  setText("session-id", s.session.id ?? "—");
+  setText("session-seed", s.session.seed === null ? "—" : String(s.session.seed));
+
+  const level = batteryLevel(s.robot.battery_pct);
+  $("battery").dataset["level"] = level;
+  ($("battery-fill") as HTMLElement).style.width = `${Math.max(0, Math.min(100, s.robot.battery_pct ?? 0))}%`;
+  setText("battery-text", s.robot.battery_pct === null ? "Battery unknown" : `${s.robot.battery_pct.toFixed(0)} %`);
+  setText("robot-link", s.robot.connected ? "connected" : "lost");
+  setText("cmd-speed", fmtNumber(s.robot.commanded_speed_mps, 2, "m/s"));
+  setText("meas-speed", fmtNumber(s.robot.measured_speed_mps, 2, "m/s"));
+
+  for (const input of faultBox.querySelectorAll<HTMLInputElement>("input")) {
+    input.checked = s.faults.includes(input.dataset["kind"] ?? "");
+    input.disabled = !token;
+  }
+  ($("faults-card") as HTMLElement).hidden = s.source !== "simulator";
+
+  renderVideo(s);
+
+  setText("sound-state", s.sound.muted ? "Muted" : "On");
+  setText("sound-backend", describeSoundBackend(s.sound.backend));
+  setText("sound-toggle", s.sound.muted ? "Unmute sounds" : "Mute sounds");
+  ($("sound-toggle") as HTMLButtonElement).disabled = !token;
+  ($("local-sound-row") as HTMLElement).hidden = s.sound.backend !== "browser";
+  const cue = s.sound.last_cue;
+  setText("sound-last", cue ? (cue.action === "play" ? `${cue.clip} (${cue.state})` : `${cue.action} (${cue.reason})`) : "—");
+
+  const list = $("events");
+  if (list.dataset["seq"] !== String(lastSeq)) {
+    list.dataset["seq"] = String(lastSeq);
+    list.replaceChildren(...events.map((e) => {
+      const li = document.createElement("li");
+      if (e.kind === "stop") li.className = "ev-stop";
+      const time = document.createElement("time");
+      time.textContent = new Date(e.t * 1000).toLocaleTimeString();
+      li.append(time, document.createTextNode(describeEvent(e)));
+      return li;
+    }));
+  }
+}
+
+async function loadInitialEvents(): Promise<void> {
+  try {
+    const res = await fetch("/api/v1/events?limit=50", { cache: "no-store" });
+    const data = (await res.json()) as { events: AppEvent[] };
+    for (const e of data.events) pushEvent(e);
+    render();
+  } catch {
+    // the WebSocket will deliver new events anyway
+  }
+}
+
+if (!token) showBanner("Read-only view. STOP still works.");
+client.connect();
+void loadInitialEvents().finally(() => { live = true; });
+setInterval(render, 250); // keeps the staleness indicator honest when frames stop

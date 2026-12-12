@@ -22,8 +22,12 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## Implementation and evidence
 
-Main through PR #12 (`b899ac9`) contains the deterministic simulator, read-only state and settings diagnostics, Windows wrapper, offline firmware inventory, and PCM listing summarizer. Tests cover latched safety stops, protocol parsing, request acknowledgments, partial responses, adapter checks and interrupted reports. Raw bench files live in ignored `local/`; older synthetic reports carry a fixture marker.
+The bench foundation through PR #12 (`b899ac9`) contains the deterministic simulator, read-only state and settings diagnostics, Windows wrapper, offline firmware inventory, and PCM listing summarizer. Tests cover latched safety stops, protocol parsing, request acknowledgments, partial responses, adapter checks and interrupted reports. Raw bench files live in ignored `local/`; older synthetic reports carry a fixture marker.
 
-Branch `codex/firmware-version-evidence` adds the archive cross-check at `a9a3b30`. The mirrored PLF header, extracted version.txt and build properties agree on 1.99.0. The extraction contains 83 theme WAVs and an ALSA/PortAudio speaker route. See [AUDIO.md](AUDIO.md) for provenance, checksums and reproduction commands. The local extraction is in WSL at `/tmp/tiri-a0-199/out/jpsumo_update/filesystem`.
+PR #13 merged the archive cross-check at `a9a3b30`. The mirrored PLF header, extracted version.txt and build properties agree on 1.99.0. The extraction contains 83 theme WAVs and an ALSA/PortAudio speaker route. See [AUDIO.md](AUDIO.md) for provenance, checksums and reproduction commands. The local extraction is in WSL at `/tmp/tiri-a0-199/out/jpsumo_update/filesystem`.
 
-Latest offline validation on Windows Python 3.13.1: 28 Python tests passed, one symlink test skipped, PowerShell wrapper checks passed, and the demo ended latched at zero speed. No live query was run during this handoff update. Simulator results do not certify hardware safety.
+Validation of the earlier bench-only checkout on Windows Python 3.13.1: 28 Python tests passed, one symlink test skipped, PowerShell wrapper checks passed, and the demo ended latched at zero speed. No live query was run during this handoff update. Simulator results do not certify hardware safety.
+
+## Later merged work
+
+Main through PR #23 (`685da53`) also includes offline CI, bench-driver and stop-harness simulations, seeded prey scenarios, a camera pipeline tested on synthetic data, a local simulation control app, host/browser sound, Home Assistant deployment packaging and Linux network preflight. See [PLAY.md](PLAY.md), [VIDEO.md](VIDEO.md), [CONTROL-APP.md](CONTROL-APP.md), [SOUND-PLAN.md](SOUND-PLAN.md), [DEPLOY-HA.md](DEPLOY-HA.md) and [BENCH-DAY.md](BENCH-DAY.md). Those broader runbooks include future experiments. The current Windows session is authorized for read-only diagnostics only. Deployment and physical motion, video delivery and audio playback remain unverified here. Historical validation and implementation details are in [JOURNAL.md](JOURNAL.md).

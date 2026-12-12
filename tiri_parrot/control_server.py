@@ -1,0 +1,933 @@
+"""M3 control app server: local REST + WebSocket over the prey play logic in simulation.
+
+`python -m tiri_parrot.control_server` serves the TypeScript UI from ui/ and the
+API described in docs/CONTROL-APP.md on 127.0.0.1. Each session is a
+play.PlaySession (seeded prey behavior behind play.PlayGate, which wraps
+core.SafetyArbiter) fed by a simulated world. There is no code path to a real
+robot, no velocity or raw command endpoint, and no jump/posture/animation call.
+Stop needs no token and always latches. Arming needs the token; the owner
+deadman is a WebSocket heartbeat and its release latches a stop. `--video demo`
+loops a synthetic clip through video_hub.VideoHub for the video panel; it is
+display only and does not feed the behavior. Standard library only. This is a
+supervision console prototype, not a safety certification.
+"""
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import math
+import mimetypes
+import os
+import random
+import secrets
+import signal
+import socket
+import struct
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .perception import CatObservation
+from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
+from .sounds import make_library
+from .video_hub import CONTENT_TYPE as MJPEG_CONTENT_TYPE, VideoHub
+
+SCHEMA = 1
+TICK_SECONDS = 0.05
+STATUS_PERIOD = 0.1
+DEADMAN_MAX_AGE = 0.3  # seconds since the last held heartbeat
+PREFLIGHT_SECONDS = 10.0  # time allowed to engage the deadman (and pass play preflight) after arming
+REARM_SECONDS = 10.0  # a rearm request waits this long for the deadman and a clear cat
+MIN_BATTERY_PERCENT = 30
+EVENT_LIMIT = 200
+FAULT_KINDS = ("link-loss", "stale-camera", "cat-near", "cat-hidden", "blocked-path", "low-battery")
+LIMITS = GateLimits()
+UI_DIR = Path(__file__).resolve().parent.parent / "ui"
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MJPEG_PATH = "/api/v1/video.mjpeg"
+SOUND_PATH = "/api/v1/sounds/"  # + <clip>.wav, allowlisted clips only
+SOUND_BACKENDS = ("browser", "aplay", "none")
+
+
+# --------------------------------------------------------------------------- world
+
+class SimWorld:
+    """Seeded stand-in for robot telemetry and perception. Values are illustrative."""
+
+    def __init__(self, seed=0, battery_pct=90.0):
+        self.rng = random.Random(seed)
+        self.battery_pct = float(battery_pct)
+        self.cat_distance_m = 2.6
+        self.closing_speed_mps = 0.0
+        self.observed_at = None
+        self.measured_speed = 0.0
+        self.faults = set()
+        self._phase = self.rng.uniform(0, 6.28)
+
+    def step(self, now, dt, commanded_speed):
+        drain = 0.01 + 0.2 * abs(commanded_speed)
+        self.battery_pct = max(0.0, self.battery_pct - drain * dt)
+        # first-order lag toward the commanded speed (about 0.1 s)
+        alpha = min(1.0, dt / 0.1) if dt > 0 else 0.0
+        self.measured_speed += (commanded_speed - self.measured_speed) * alpha
+        if dt > 0:
+            # A cat that drifts toward and away from the robot on a slow cycle,
+            # with noise; a retreating robot adds distance. Illustrative only.
+            self._phase += dt * 2 * 3.14159 / 25.0
+            drift = -0.18 * math.sin(self._phase)
+            before = self.cat_distance_m
+            d = before + (drift + self.measured_speed) * dt + self.rng.gauss(0.0, 0.05) * dt ** 0.5
+            self.cat_distance_m = min(3.5, max(0.9, d))
+            closing = (before - self.cat_distance_m) / dt
+            self.closing_speed_mps += (closing - self.closing_speed_mps) * min(1.0, dt / 0.5)
+        if "stale-camera" not in self.faults:
+            self.observed_at = now
+
+    @property
+    def connected(self):
+        return "link-loss" not in self.faults
+
+    @property
+    def reported_battery(self):
+        return min(self.battery_pct, 20.0) if "low-battery" in self.faults else self.battery_pct
+
+    @property
+    def cat_distance(self):
+        return 0.5 if "cat-near" in self.faults else self.cat_distance_m
+
+    @property
+    def retreat_clear(self):
+        return "blocked-path" not in self.faults
+
+
+class SimCatPerception:
+    """perception.CatPerception over SimWorld; source "sim" (a whole-room view)."""
+
+    def __init__(self, world):
+        self.world = world
+
+    def latest(self, now):
+        w = self.world
+        if w.observed_at is None:
+            return None
+        if "cat-hidden" in w.faults:
+            return CatObservation(w.observed_at, None, confidence=0.0, source="sim")
+        return CatObservation(w.observed_at, True, round(w.cat_distance, 3), round(w.closing_speed_mps, 3),
+                              0.0, 0.95, "sim")
+
+
+# --------------------------------------------------------------------------- sound
+
+class BrowserBackend:
+    """sound_cues.AudioBackend that plays nothing on the server: each cue becomes a
+    `sound` event, and UI clients that opted in play the allowlisted WAV themselves."""
+
+    def __init__(self, emit):
+        self.emit = emit
+
+    def play(self, clip, gain):
+        self.emit("sound", {"action": "play", "clip": clip.name, "gain": round(gain, 3),
+                            "url": f"{SOUND_PATH}{clip.name}.wav"})
+
+    def stop(self):
+        self.emit("sound", {"action": "stop"})
+
+
+# ---------------------------------------------------------------------- controller
+
+class Controller:
+    """All session state; thread-safe. `clock` returns monotonic seconds."""
+
+    def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time, video=None,
+                 sound="browser"):
+        self.clock, self.wall = clock, wall
+        self.lock = threading.RLock()
+        self.sound_library = make_library(1)  # the allowlist served at SOUND_PATH
+        if isinstance(sound, AudioBackend):
+            self.sound_backend, self.sound_backend_name = sound, type(sound).__name__
+        elif sound == "browser":
+            self.sound_backend, self.sound_backend_name = BrowserBackend(self._emit), "browser"
+        elif sound == "aplay":
+            self.sound_backend, self.sound_backend_name = AplayBackend(), "aplay"
+        elif sound == "none":
+            self.sound_backend, self.sound_backend_name = NullBackend(), "none"
+        else:
+            raise ValueError("sound must be browser, aplay, none or an AudioBackend")
+        self.sound_muted = True  # owner choice; muted at every server start
+        self.director = None
+        self.last_cue = None
+        self.world = SimWorld(seed, battery_pct)
+        self.perception = SimCatPerception(self.world)
+        self.video = video  # VideoSource or None
+        self.seed = seed
+        self.sessions_started = 0
+        self.events = deque(maxlen=EVENT_LIMIT)
+        self.listeners = set()
+        self.seq = 0
+        self.session_id = None
+        self.session_seed = None
+        self.phase = "idle"  # idle | preflight | running | ended
+        self.preflight_deadline = None
+        self.arm_refusal = None
+        self.rearm_deadline = None
+        self.play = None  # PlaySession
+        self.decision = None  # latest play.Decision
+        self.latched = False
+        self.reason = None
+        self.commanded = 0.0
+        self.deadman = {}  # connection id -> monotonic time of last held heartbeat
+        self.last_tick = None
+        self._last_state = None
+        self._emit("server-start", {"source": "simulator"})
+
+    # -- events
+    def _emit(self, kind, detail=None):
+        self.seq += 1
+        event = {"schema": SCHEMA, "seq": self.seq, "t": round(self.wall(), 3),
+                 "mono": round(self.clock(), 3), "session": self.session_id,
+                 "kind": kind, "detail": detail or {}}
+        self.events.append(event)
+        for listener in list(self.listeners):
+            listener(event)
+        return event
+
+    def recent_events(self, limit=50):
+        with self.lock:
+            return list(self.events)[-max(0, min(limit, EVENT_LIMIT)):]
+
+    # -- interlocks
+    def owner_held(self, now):
+        return any(now - t <= DEADMAN_MAX_AGE for t in self.deadman.values())
+
+    def interlocks(self, now):
+        w = self.world
+        return Interlocks(connected=w.connected, owner_held=self.owner_held(now),
+                          battery_ok=w.reported_battery >= MIN_BATTERY_PERCENT, retreat_clear=w.retreat_clear)
+
+    def set_deadman(self, conn_id, held):
+        with self.lock:
+            now = self.clock()
+            if held:
+                self.deadman[conn_id] = now
+            else:
+                self.deadman.pop(conn_id, None)
+            if held and self.phase == "preflight" and not self.latched:
+                self._try_arm(now)
+
+    def _try_arm(self, now):
+        refusal = self.play.arm(now, self.interlocks(now))
+        if refusal is None:
+            self.phase = "running"
+            self.arm_refusal = None
+            self._emit("deadman-engaged", {})
+        elif refusal != self.arm_refusal:
+            self.arm_refusal = refusal
+            self._emit("arm-refused", {"reason": refusal})
+
+    # -- commands
+    @property
+    def active(self):
+        return self.phase in ("preflight", "running") and not self.latched
+
+    @property
+    def caught(self):
+        return self.decision is not None and self.decision.state == PreyState.CAUGHT and self.phase == "running"
+
+    def start(self, mode_name=None):
+        with self.lock:
+            if mode_name not in (None, "prey"):
+                raise ApiError(400, "bad-mode", "mode must be omitted or \"prey\"")
+            if self.active:
+                raise ApiError(409, "session-active", "end or stop the current session first")
+            now = self.clock()
+            stamp = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d-%H%M%S")
+            self.session_id = f"s-{stamp}-{secrets.token_hex(2)}"
+            self.session_seed = self.seed + self.sessions_started
+            self.sessions_started += 1
+            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id)
+            if self.director is not None:
+                self.director.mute()
+            self.director = SoundDirector(self.sound_library, self.sound_backend, self.session_seed)
+            if not self.sound_muted:
+                self.director.unmute()
+            self.decision = None
+            self.phase = "preflight"
+            self.preflight_deadline = now + PREFLIGHT_SECONDS
+            self.arm_refusal = None
+            self.rearm_deadline = None
+            self.latched = False
+            self.reason = None
+            self.commanded = 0.0
+            self.deadman.clear()  # a hold from before arming does not count
+            self._last_state = None
+            self._emit("session-start", {"seed": self.session_seed})
+
+    def stop(self, reason="emergency-stop", source="api"):
+        with self.lock:
+            self.commanded = 0.0
+            if self.play is not None and self.phase in ("preflight", "running"):
+                self.play.emergency_stop()
+            self._silence()
+            if not self.latched or self.reason == "catch-envelope":
+                self.latched = True
+                self.reason = reason
+            self._emit("stop", {"reason": reason, "source": source})
+
+    def end(self):
+        with self.lock:
+            if self.phase in ("preflight", "running"):
+                if self.play is not None:
+                    self.play.end()
+                self._silence()
+                self.commanded = 0.0
+                self.phase = "ended"
+                if not self.latched or self.reason == "catch-envelope":
+                    self.latched = False
+                    self.reason = "owner-ended"
+                self._emit("session-end", {"reason": self.reason})
+
+    def rearm(self):
+        """Owner asks to continue after a catch. The request waits up to REARM_SECONDS
+        for the deadman to be held and the cat to be clear, so a mouse user can click
+        the button and then hold to play."""
+        with self.lock:
+            if not self.caught or self.reason != "catch-envelope":
+                raise ApiError(409, "not-caught", "rearm is only possible after a catch")
+            now = self.clock()
+            self.rearm_deadline = now + REARM_SECONDS
+            self._emit("rearm-requested", {})
+            self._try_rearm(now)
+
+    def _try_rearm(self, now):
+        if self.play.rearm_after_catch(now, self.interlocks(now)):
+            self.rearm_deadline = None
+            self.latched = False
+            self.reason = None
+            self._emit("rearm", {})
+        elif now >= self.rearm_deadline:
+            self.rearm_deadline = None
+            self._emit("rearm-expired", {})
+
+    def set_fault(self, kind, active):
+        with self.lock:
+            if kind not in FAULT_KINDS:
+                raise ApiError(400, "bad-fault", "unknown fault kind")
+            if active is not True and active is not False:
+                raise ApiError(400, "bad-fault", "active must be a boolean")
+            (self.world.faults.add if active else self.world.faults.discard)(kind)
+            self._emit("fault", {"kind": kind, "active": active})
+
+    # -- sound
+    def set_sound(self, muted):
+        with self.lock:
+            if muted is not True and muted is not False:
+                raise ApiError(400, "bad-sound", "muted must be a boolean")
+            self.sound_muted = muted
+            if self.director is not None:
+                (self.director.mute if muted else self.director.unmute)()
+            self._emit("sound-setting", {"muted": muted})
+
+    def _silence(self):
+        if self.director is not None and self.director.playing:
+            self.director._stop()  # stop playback now; the owner's mute choice is unchanged
+
+    def _cue(self, decision):
+        if self.director is None:
+            return
+        cue = self.director.on_decision(decision)
+        if cue.action != "none" or cue.reason.startswith("backend-error"):
+            self.last_cue = {"action": cue.action, "clip": cue.clip, "state": cue.state, "reason": cue.reason}
+        if cue.reason.startswith("backend-error") and not self.sound_muted:
+            self.sound_muted = True  # the director failed quiet; show it as muted
+            self._emit("sound-setting", {"muted": True, "reason": cue.reason})
+
+    def sound_wav(self, name):
+        clip = self.sound_library.get(name)
+        return None if clip is None else clip.wav_bytes()
+
+    # -- control loop
+    def tick(self):
+        with self.lock:
+            now = self.clock()
+            dt = 0.0 if self.last_tick is None else max(0.0, now - self.last_tick)
+            self.last_tick = now
+            if self.phase == "preflight" and not self.latched:
+                if self.owner_held(now):
+                    self._try_arm(now)
+                if self.phase == "preflight" and now >= self.preflight_deadline:
+                    self.latched = True
+                    self.reason = "deadman-not-engaged" if self.arm_refusal is None else self.arm_refusal
+                    self.play.emergency_stop()
+                    self._emit("stop", {"reason": self.reason, "source": "server"})
+            if self.rearm_deadline is not None:
+                if self.caught and self.reason == "catch-envelope":
+                    self._try_rearm(now)
+                else:
+                    self.rearm_deadline = None
+            self.commanded = 0.0
+            if self.phase == "running" and self.play is not None:
+                was_latched = self.latched
+                d = self.play.tick(now, self.interlocks(now))
+                self.decision = d
+                self._cue(d)
+                if d.latched:
+                    if not was_latched or (self.reason == "catch-envelope" and d.stop_cause != "catch-envelope"):
+                        self.latched = True
+                        self.reason = d.stop_cause
+                        self._emit("stop", {"reason": self.reason, "source": "play-gate"})
+                    if d.state == PreyState.ENDED:
+                        self.phase = "ended"
+                        self.latched = False
+                        self._emit("session-end", {"reason": self.reason})
+                else:
+                    self.commanded = d.allowed.speed_mps
+            self.world.step(now, dt, self.commanded)
+            state = self._behavior_state()
+            if state != self._last_state:
+                self._emit("state-change", {"from": self._last_state, "to": state})
+                self._last_state = state
+
+    def _behavior_state(self):
+        if self.phase == "idle":
+            return "idle"
+        if self.phase == "ended":
+            return "ended"
+        if self.phase == "preflight":
+            return "fault" if self.latched else "preflight"
+        if self.decision is None:
+            return "idle"
+        if self.decision.state == PreyState.CAUGHT and self.reason != "catch-envelope":
+            return "fault"  # stopped by the owner or a fault after the catch
+        return self.decision.state.value
+
+    def status(self):
+        with self.lock:
+            now = self.clock()
+            w = self.world
+            d = self.decision
+            age = None if w.observed_at is None else round(now - w.observed_at, 3)
+            locks = self.interlocks(now)
+            battery = w.reported_battery if w.connected else None
+            obs = self.perception.latest(now)
+            cat_known = obs is not None and obs.detected is True
+            preflight_left = None
+            if self.phase == "preflight" and not self.latched:
+                preflight_left = round(max(0.0, self.preflight_deadline - now), 2)
+            if self.latched:
+                safety_state = "latched"
+            elif self.phase in ("preflight", "running"):
+                safety_state = "armed"
+            else:
+                safety_state = "idle"
+            return {
+                "schema": SCHEMA,
+                "server_time": round(self.wall(), 3),
+                "monotonic": round(now, 3),
+                "source": "simulator",
+                "robot": {
+                    "connected": w.connected,
+                    "battery_pct": None if battery is None else round(battery, 1),
+                    "battery_ok": battery is not None and battery >= MIN_BATTERY_PERCENT,
+                    "commanded_speed_mps": round(self.commanded, 3),
+                    "measured_speed_mps": round(w.measured_speed, 3) if w.connected else None,
+                },
+                "safety": {
+                    "state": safety_state,
+                    "latched": self.latched,
+                    "reason": self.reason,
+                    "owner_held": locks.owner_held,
+                    "interlocks": {
+                        "owner": locks.owner_held,
+                        "link": locks.connected,
+                        "battery": locks.battery_ok,
+                        "fresh_observation": age is not None and age <= LIMITS.max_age_s,
+                        "path_clear": locks.retreat_clear,
+                    },
+                },
+                "behavior": {
+                    "mode": "prey" if self.phase != "idle" else None,
+                    "state": self._behavior_state(),
+                    "intent_reason": d.proposed.reason if d else None,
+                    "proposed": {"speed_mps": d.proposed.speed_mps, "reason": d.proposed.reason} if d else None,
+                    "allowed": {"speed_mps": d.allowed.speed_mps, "reason": d.allowed.reason} if d else None,
+                    "can_rearm": self.caught and self.reason == "catch-envelope",
+                    "rearm_pending_s": None if self.rearm_deadline is None else round(max(0.0, self.rearm_deadline - now), 2),
+                },
+                "perception": {
+                    "cat_status": d.cat.status.value if d else ("present" if cat_known else "unknown"),
+                    "cat_distance_m": round(obs.distance_m, 2) if cat_known else None,
+                    "closing_speed_mps": round(obs.closing_speed_mps or 0.0, 2) if cat_known else None,
+                    "observation_age_s": age,
+                    "retreat_clear": w.retreat_clear,
+                    "source": "sim",
+                },
+                "session": {
+                    "id": self.session_id,
+                    "seed": self.session_seed,
+                    "elapsed_s": round(d.t, 2) if d and self.phase != "preflight" else None,
+                    "limit_s": LIMITS.session_s,
+                    "preflight_deadline_s": preflight_left,
+                    "arm_refusal": self.arm_refusal if self.phase == "preflight" else None,
+                },
+                "video": self.video_info(),
+                "sound": {"muted": self.sound_muted, "backend": self.sound_backend_name,
+                          "last_cue": self.last_cue},
+                "faults": sorted(w.faults),
+            }
+
+    def video_info(self):
+        if self.video is None:
+            return {"available": False, "url": None, "format": None, "source": None}
+        return {"available": self.video.hub.latest_frame() is not None, "url": MJPEG_PATH,
+                "format": "mjpeg", "source": self.video.source}
+
+    def run(self, stop_event):
+        while not stop_event.is_set():
+            self.tick()
+            stop_event.wait(TICK_SECONDS)
+
+
+# --------------------------------------------------------------------------- video
+
+class DemoVideo:
+    """Loops a synthetic approach clip into a VideoHub at ~10 fps. Display only:
+    its detections are drawn on the video panel but never reach the behavior."""
+
+    source = "synthetic-demo"
+
+    def __init__(self, hub=None, fps=10.0, frames=36, width=320, height=240):
+        self.hub = hub or VideoHub()
+        self.fps, self.frames, self.width, self.height = fps, frames, width, height
+
+    def run(self, stop_event):
+        from .arstream import Frame
+        from .synthetic import approach_track, render_scene
+        from .vision import CameraModel, Detection
+        track = approach_track(self.frames)
+        clip = []
+        for blob in track:  # pure-Python JPEG encoding: about 20 ms a frame, done once
+            if stop_event.is_set():
+                return
+            dets = [] if blob is None else [Detection("cat", 0.9, (blob.x, blob.y, blob.w, blob.h))]
+            clip.append((render_scene(self.width, self.height, blob), dets))
+        camera = CameraModel(width=self.width, height=self.height)
+        n = 0
+        while not stop_event.is_set():
+            jpeg, dets = clip[n % len(clip)]
+            frame = Frame(jpeg, time.monotonic(), n, None, self.width, self.height)
+            self.hub.publish(frame, dets, None, camera)
+            n += 1
+            stop_event.wait(1.0 / self.fps)
+
+
+class ApiError(Exception):
+    def __init__(self, status, code, detail):
+        super().__init__(detail)
+        self.status, self.code, self.detail = status, code, detail
+
+
+# ----------------------------------------------------------------------- websocket
+
+def ws_accept_key(key):
+    return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+
+
+def ws_encode(payload, opcode=0x1):
+    header = bytearray([0x80 | opcode])
+    n = len(payload)
+    if n < 126:
+        header.append(n)
+    elif n < 65536:
+        header += bytes([126]) + struct.pack("!H", n)
+    else:
+        header += bytes([127]) + struct.pack("!Q", n)
+    return bytes(header) + payload
+
+
+def ws_read_frame(rfile, max_len=65536):
+    """Read one client frame. Returns (opcode, payload) or None on EOF/protocol error."""
+    head = rfile.read(2)
+    if len(head) < 2:
+        return None
+    opcode, masked, n = head[0] & 0x0F, head[1] & 0x80, head[1] & 0x7F
+    if not head[0] & 0x80 or not masked:  # no fragmentation; clients must mask
+        return None
+    if n == 126:
+        n = struct.unpack("!H", rfile.read(2))[0]
+    elif n == 127:
+        n = struct.unpack("!Q", rfile.read(8))[0]
+    if n > max_len:
+        return None
+    mask = rfile.read(4)
+    data = rfile.read(n)
+    if len(mask) < 4 or len(data) < n:
+        return None
+    return opcode, bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+
+
+# -------------------------------------------------------------------------- server
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "tiri-control/1"
+    protocol_version = "HTTP/1.1"
+
+    @property
+    def ctl(self):
+        return self.server.controller
+
+    def log_message(self, fmt, *args):  # keep the console readable
+        if self.server.verbose:
+            super().log_message(fmt, *args)
+
+    # -- helpers
+    def _send_json(self, status, body):
+        data = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _error(self, err):
+        self._send_json(err.status, {"error": err.code, "detail": err.detail})
+
+    def _authorized(self):
+        auth = self.headers.get("Authorization", "")
+        return auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].encode(), self.server.token.encode())
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 4096:
+            raise ApiError(400, "too-large", "body too large")
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            return {}
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            raise ApiError(400, "bad-json", "body is not JSON") from None
+        if not isinstance(body, dict):
+            raise ApiError(400, "bad-json", "body must be an object")
+        return body
+
+    # -- routes
+    def do_GET(self):
+        url = urlsplit(self.path)
+        path = url.path
+        try:
+            if path == "/api/v1/health":
+                return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": "simulator"})
+            if path == "/api/v1/status":
+                return self._send_json(200, self.ctl.status())
+            if path == "/api/v1/events":
+                q = parse_qs(url.query)
+                try:
+                    limit = int(q.get("limit", ["50"])[0])
+                except ValueError:
+                    raise ApiError(400, "bad-limit", "limit must be an integer") from None
+                return self._send_json(200, {"events": self.ctl.recent_events(limit)})
+            if path == "/api/v1/video":
+                return self._send_json(200, self.ctl.video_info())
+            if path == MJPEG_PATH:
+                return self._mjpeg()
+            if path.startswith(SOUND_PATH) and path.endswith(".wav"):
+                data = self.ctl.sound_wav(path[len(SOUND_PATH):-4])
+                if data is None:
+                    raise ApiError(404, "not-found", "no such clip")
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            if path == "/api/v1/ws":
+                return self._websocket()
+            if path.startswith("/api/"):
+                raise ApiError(404, "not-found", "no such endpoint")
+            return self._static(path)
+        except ApiError as err:
+            self._error(err)
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        try:
+            body = self._body()
+            if path == "/api/v1/stop":  # always allowed: it can only make things safer
+                source = body.get("source") if isinstance(body.get("source"), str) else "api"
+                self.ctl.stop("emergency-stop", source[:32])
+                return self._send_json(200, self.ctl.status())
+            if path in ("/api/v1/session", "/api/v1/session/end", "/api/v1/session/rearm", "/api/v1/sim/fault",
+                        "/api/v1/sound"):
+                if not self._authorized():
+                    raise ApiError(401, "unauthorized", "missing or wrong token")
+                if path == "/api/v1/session":
+                    self.ctl.start(body.get("mode"))  # optional; only "prey" exists
+                elif path == "/api/v1/session/end":
+                    self.ctl.end()
+                elif path == "/api/v1/session/rearm":
+                    self.ctl.rearm()
+                elif path == "/api/v1/sound":
+                    self.ctl.set_sound(body.get("muted"))
+                else:
+                    self.ctl.set_fault(body.get("kind"), body.get("active"))
+                return self._send_json(200, self.ctl.status())
+            raise ApiError(404, "not-found", "no such endpoint")
+        except ApiError as err:
+            self._error(err)
+
+    def _mjpeg(self):
+        video = self.ctl.video
+        if video is None:
+            raise ApiError(404, "no-video", "no video source; start the server with --video demo")
+        self.send_response(200)
+        self.send_header("Content-Type", MJPEG_CONTENT_TYPE)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for chunk in video.hub.mjpeg_chunks(timeout=2.0, stop=self.server.stopping.is_set):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except OSError:
+            pass  # viewer went away
+
+    def _static(self, path):
+        if path in ("", "/"):
+            path = "/index.html"
+        root = self.server.ui_dir.resolve()
+        target = (root / path.lstrip("/")).resolve()
+        if root not in target.parents or not target.is_file() or "node_modules" in target.parts:
+            raise ApiError(404, "not-found", "no such file")
+        if target.name == "index.html" and not (root / "dist" / "main.js").is_file():
+            data = (b"<!doctype html><meta charset=utf-8><title>Tiri control</title>"
+                    b"<p>UI not built. Run <code>cd ui &amp;&amp; npm ci &amp;&amp; npm run build</code>."
+                    b"<form method=post action=/api/v1/stop><button>STOP</button></form>")
+            ctype = "text/html; charset=utf-8"
+        else:
+            data = target.read_bytes()
+            ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            if target.suffix == ".js":
+                ctype = "text/javascript"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _websocket(self):
+        key = self.headers.get("Sec-WebSocket-Key")
+        if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
+            raise ApiError(400, "not-websocket", "expected a WebSocket upgrade")
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host")
+        if origin and host and urlsplit(origin).netloc != host:
+            raise ApiError(403, "bad-origin", "cross-origin WebSocket refused")
+        self.send_response(HTTPStatus.SWITCHING_PROTOCOLS)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", ws_accept_key(key))
+        self.end_headers()
+        self.wfile.flush()
+        self.close_connection = True
+        WsSession(self).run()
+
+
+class WsSession:
+    def __init__(self, handler):
+        self.handler = handler
+        self.ctl = handler.ctl
+        self.sock = handler.connection
+        self.send_lock = threading.Lock()
+        self.closed = threading.Event()
+        self.authenticated = False
+        self.conn_id = id(self)
+
+    def send(self, obj, opcode=0x1):
+        payload = obj if isinstance(obj, bytes) else json.dumps(obj).encode("utf-8")
+        with self.send_lock:
+            try:
+                self.sock.sendall(ws_encode(payload, opcode))
+            except OSError:
+                self.closed.set()
+
+    def on_event(self, event):
+        self.send({"type": "event", "event": event})
+
+    def reader(self):
+        try:
+            while not self.closed.is_set():
+                frame = ws_read_frame(self.handler.rfile)
+                if frame is None:
+                    break
+                opcode, payload = frame
+                if opcode == 0x8:
+                    self.send(payload[:2], 0x8)
+                    break
+                if opcode == 0x9:
+                    self.send(payload, 0xA)
+                    continue
+                if opcode != 0x1:
+                    continue
+                self.on_message(payload)
+        except (OSError, ValueError, struct.error):
+            pass
+        finally:
+            self.closed.set()
+
+    def on_message(self, payload):
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            return
+        if not isinstance(msg, dict):
+            return
+        kind = msg.get("type")
+        if kind == "stop":
+            self.ctl.stop("emergency-stop", "ui-ws")
+        elif kind == "hello":
+            token = msg.get("token")
+            self.authenticated = isinstance(token, str) and hmac.compare_digest(
+                token.encode(), self.handler.server.token.encode())
+            self.send({"type": "hello-ack", "authenticated": self.authenticated})
+        elif kind == "deadman" and self.authenticated:
+            self.ctl.set_deadman(self.conn_id, msg.get("held") is True)
+
+    def run(self):
+        with self.ctl.lock:
+            self.ctl.listeners.add(self.on_event)
+        thread = threading.Thread(target=self.reader, daemon=True)
+        thread.start()
+        try:
+            last_detection_t = None
+            while not self.closed.is_set():
+                self.send({"type": "status", "status": self.ctl.status()})
+                video = self.ctl.video
+                if video is not None:
+                    msg = video.hub.latest_detection_message()
+                    if msg is not None and msg.get("frame_t") != last_detection_t:
+                        last_detection_t = msg.get("frame_t")
+                        self.send(msg)
+                self.closed.wait(STATUS_PERIOD)
+        finally:
+            with self.ctl.lock:
+                self.ctl.listeners.discard(self.on_event)
+            self.ctl.set_deadman(self.conn_id, False)  # a closed socket is a released deadman
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+class ControlServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, controller, token, verbose=False, ui_dir=UI_DIR):
+        super().__init__(address, Handler)
+        self.controller, self.token, self.verbose = controller, token, verbose
+        self.ui_dir = Path(ui_dir)
+        self.stopping = threading.Event()
+        self._workers = [threading.Thread(target=controller.run, args=(self.stopping,), daemon=True)]
+        if controller.video is not None:
+            self._workers.append(threading.Thread(target=controller.video.run, args=(self.stopping,), daemon=True))
+
+    def start_loop(self):
+        for thread in self._workers:
+            thread.start()
+
+    def server_close(self):
+        self.stopping.set()
+        super().server_close()
+
+
+def load_token(path):
+    """Read the command token from `path`, creating it (mode 0600) on first run.
+
+    A persistent token lets a bookmarked URL keep working across restarts. The
+    file lives outside the repository (for example /var/lib/tiri-control/token).
+    """
+    path = Path(path)
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 16:
+            return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(18)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
+    return token
+
+
+def _env(name, default):
+    return os.environ.get(f"TIRI_{name}", default)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description="Tiri control app server (simulation only). Options can also be set "
+                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE and TIRI_UI_DIR.")
+    parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(_env("PORT", "8765")))
+    parser.add_argument("--seed", type=int, default=int(_env("SEED", "0")))
+    parser.add_argument("--battery", type=float, default=90.0, help="starting simulated battery percent")
+    token = parser.add_mutually_exclusive_group()
+    token.add_argument("--token", default=None, help="fixed command token (tests); random by default")
+    token.add_argument("--token-file", default=_env("TOKEN_FILE", None),
+                       help="read the token from this file, creating it (0600) if missing")
+    parser.add_argument("--video", choices=("none", "demo"), default=_env("VIDEO", "none"),
+                        help="demo: loop a synthetic clip in the video panel (display only)")
+    parser.add_argument("--sound", choices=SOUND_BACKENDS, default=_env("SOUND", "browser"),
+                        help="browser: cues go to UI clients that opt in; aplay: play on this host; none")
+    parser.add_argument("--ui-dir", default=_env("UI_DIR", str(UI_DIR)), help="directory holding index.html and dist/")
+    parser.add_argument("--verbose", action="store_true")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"WARNING: listening on {args.host}; the app has no TLS and the token travels in clear text. "
+              "Keep it on a trusted LAN.")
+    if args.token:
+        token = args.token
+    elif args.token_file:
+        token = load_token(args.token_file)
+    else:
+        token = secrets.token_urlsafe(18)
+    video = DemoVideo() if args.video == "demo" else None
+    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound)
+    server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir)
+    server.start_loop()
+
+    def _terminate(signum, frame):  # systemd and docker stop send SIGTERM
+        raise KeyboardInterrupt
+
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _terminate)
+    host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
+    print(f"Simulation only. Open http://{host}:{server.server_address[1]}/#token={token}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        controller.stop("emergency-stop", "server-shutdown")
+        server.server_close()
+        print("Stopped (latched emergency-stop).", flush=True)
+
+
+if __name__ == "__main__":
+    main()
