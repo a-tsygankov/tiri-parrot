@@ -60,3 +60,22 @@ The lookup returns two rows. The address row identifies the source Windows selec
 After discovery succeeds, `peer_datagrams_received` counts UDP datagrams received from the selected robot IP during the observation window, including malformed or unrecognized traffic. Zero means the host observed no UDP reply from that IP during the window. A positive count with null battery, camera or settings fields means traffic arrived but those readings were unavailable. Neither outcome establishes pack condition or camera operation.
 
 The live report also records `request_ack_observed`. True means a matching ARNetwork acknowledgment for this query arrived from the selected IP. Settings or state values are reported only when their events arrive. False means the host did not observe that acknowledgment within the window; delivery remains uncertain.
+
+## M2 bench driver (simulation-verified only)
+
+`tiri_parrot/bench.py` is the only motor path. It encodes one command, Jumping Sumo `Piloting.PCMD` (project 3, class 0, command 0: flag u8, speed i8, turn i8), as an ARNetwork DATA frame on controller buffer 10. The encoder refuses values beyond ±10 percent speed and turn. No jump, posture, animation or raw-command encoder exists. Every tick passes through `BenchGate`, which calls the same `core.SafetyArbiter` used by the gameplay simulator: invalid or regressing clock, 60 s session timeout, owner/connection/battery interlocks (battery must be reported and at least 30 %), and robot silence over 1 s all latch zero until a new session. The gate also latches on any out-of-bounds command, on a nonzero request in an unarmed session, when wheels-off-floor is not confirmed, and when a nonzero pulse exceeds 0.5 s. One PCMD frame is sent per 50 ms tick; an explicit stop sends three zero frames because the buffer is not acknowledged. The driver answers ARNetwork pings, acknowledges event buffer 126 and reads battery and `PilotingState.SpeedChanged` (motor command percent and real speed in cm/s, -32768 when unavailable). These limits are illustrative bench values, not measured or approved.
+
+`python -m tiri_parrot.bench` runs a fake robot in virtual time and opens no socket. `--allow-tiny-motion --wheels-off-floor` (both required) runs the pulse script in simulation: 1 s zero, a forward pulse, 1 s zero, a turn pulse of the same size, 1 s zero, then stop. The live form below sends zero commands only, unless both motion flags are present and the operator types `WHEELS OFF FLOOR`:
+
+```sh
+python -m tiri_parrot.bench --live --bind <adapter-ipv4> --robot <robot-ipv4>
+python -m tiri_parrot.bench --live --bind <adapter-ipv4> --robot <robot-ipv4> --allow-tiny-motion --wheels-off-floor --speed 5 --pulse 0.3
+```
+
+Live mode waits up to 3 s for a battery report before sending anything. If none arrives it sends no PCMD and reports `ready: false`.
+
+### Stop-latency harness
+
+`python -m tiri_parrot.stop_harness` measures three faults while a tiny forward command is active: explicit stop, total link loss in both directions, and a killed driving process. The fault-free default uses `tiri_parrot/fake_robot.py` in virtual time under two firmware hypotheses: a 0.3 s command watchdog and no watchdog. `--loopback` repeats the cases with real TCP discovery, real UDP and a real child process killed with `Process.kill()`. `--live-process-kill --robot ... --bind ... --wheels-off-floor` kills a real driving process on the bench, waits `--observe-seconds`, then opens a zero-only session, reports the robot's `SpeedChanged` motor speed before and after sending one second of zero commands. Whether the stock firmware has a PCMD watchdog is unknown. If it has none, a killed process or lost link leaves the wheels running until the recovery session or power-off, so the robot must be on a stand with the power switch reachable. A link-drop live case is not automated: a later step may disconnect the bench adapter by hand during a pulse and use the same recovery reading. The illustrative 0.5 s budget is not a pet-safety threshold.
+
+Protocol identifiers were checked against [arsdk-xml jpsumo.xml at legacy-branch 6faa468, BSD-3-Clause, Parrot 2014](https://github.com/Parrot-Developers/arsdk-xml/blob/6faa46898d94fa207fd1b039643d356d14b7db42/xml/jpsumo.xml) and buffer numbers and ping handling against node-sumo at c619bd6 (MIT, linked above). node-sumo writes `flag || 1`, so its stop frames carry flag 1; this driver sends flag 0 with zero values. No upstream code is vendored.
