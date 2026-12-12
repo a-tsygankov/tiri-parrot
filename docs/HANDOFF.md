@@ -55,3 +55,7 @@ The read-only diagnostic report counts UDP datagrams from the selected IP. A moc
 The owner reports the charging LED is green. The [Windows bench guide](BENCH-WINDOWS.md) and scripts/bench-wifi.ps1 are ready locally on codex/single-wifi-bench. The user can run two supervised read-only probes while this chat is offline. Actual charge percentage, firmware, camera state and audio settings await those results.
 
 The single-adapter wrapper accepts a custom robot Wi-Fi name. The first user attempt stopped at the former factory-prefix check, before discovery. Next: repeat the supervised command using the exact robot network name.
+
+## First supervised bench result — 2026-12-12 02:20 UTC
+
+Discovery succeeded on both reads. The state read received 12 peer UDP datagrams and reported 8% battery and camera streaming state enabled. It saw zero camera fragments and zero malformed datagrams. The settings read received zero UDP datagrams, so firmware version, stock volume and theme remain unknown. No live ALSA evidence was collected. The earlier green charging indicator and this one low reading do not establish pack capacity. Pause live checks at this charge level. Next offline task: examine the settings request/session sequence before a future supervised retry.

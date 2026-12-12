@@ -122,3 +122,9 @@
 
 - The owner reported successful dry-run and a prefix check failure before discovery. Removed the factory naming assumption from the wrapper and Windows guide. The entered name must be nonempty and match the connected SSID case-sensitively. The actual network name stays out of the repository.
 - Windows: `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` passed with mocked network and Python commands. Blank and mismatched names produced zero queries; a matching custom name issued the two expected read-only queries. `python -m unittest discover -s tests -v` ran 27 in 1.697s, OK (one symlink skip). `python -m tiri_parrot.demo` returned 0.15/0/0.15/0/0 m/s, ending latched at 5.0s. No hardware probe during this fix. Next: supervised retry.
+
+## 2026-12-12 02:20 UTC — first supervised robot diagnostics
+
+- Windows laptop, built-in Wi-Fi, bench wrapper at d1bdea7. Owner ran `powershell.exe -NoProfile -File .\scripts\bench-wifi.ps1 -Live`. Read the resulting local JSONL after completion, excluding earlier fixture reports. The raw file stays under ignored local/.
+- State: discovery accepted, 12 peer datagrams, battery 8%, camera enabled, 0 fragments and 0 malformed datagrams. Settings: discovery accepted, 0 peer datagrams, all requested values null. No robot-reported firmware, audio settings, live PCM inventory or image verified. No additional hardware probe during analysis. Advised ending the session at the reported charge; cause of the low reading unresolved.
+- Offline Windows regression: `python -m unittest discover -s tests -v` ran 27 in 1.699s, OK (one symlink skip). `python -m tiri_parrot.demo` returned 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s and ended latched. Next: inspect settings-session behavior offline and address battery readiness before another supervised read.
