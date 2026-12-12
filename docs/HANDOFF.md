@@ -83,3 +83,7 @@ PR #11 merged at a408d9a. On local branch codex/bench-partial-reports, mock Wind
 ## Verified offline image metadata
 
 PR #12 merged at b899ac9. Local branch codex/firmware-version-evidence records two extracted files that agree with the 1.99.0 PLF header. The first hardware session supplied no firmware reading. A fresh supervised settings-only read remains the next hardware step after battery readiness is established.
+
+## M2 bench driver in simulation
+
+Branch claude/project-thread-1pq5kq adds `tiri_parrot/bench.py`, `fake_robot.py` and `stop_harness.py`. `core.SafetyArbiter` now holds the latched interlock, clock, timeout and freshness checks. The gameplay simulator and the bench gate both use it, and simulator behavior is unchanged. The motor path encodes PCMD only, at most ±10 percent, in pulses of up to 0.5 s. It sends zero unless motion is armed with both flags, and live motion also needs a typed confirmation. All motion evidence so far comes from the fake robot: virtual time and loopback sockets with a real killed process. No frame has been sent to the physical robot. Next hardware step, after charging and a successful settings-only read: put the robot on a stand with the wheels clear and the cat absent. Run the zero-only live bench session, then one tiny pulse script, then `--live-process-kill`. Record whether the firmware stops on command silence and its latency in JOURNAL.md. If it does not stop, cat operation stays prohibited until an independent hardware stop exists.
