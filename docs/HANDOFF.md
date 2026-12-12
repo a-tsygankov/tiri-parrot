@@ -71,3 +71,7 @@ PR #8 merged at 70683c3. Local branch codex/diagnostic-request-ack adds a passiv
 
 ## Latest offline settings work
 PR #9 merged at daff468. Local branch codex/settings-end-event tracks the settings end event independently of the request acknowledgment and individual values. Loopback verification passed. Firmware and native audio availability on the owned robot remain unverified.
+
+## Latest merge and bench report isolation
+
+PR #10 merged at 56b6ddc. Local branch codex/isolate-bench-test-reports keeps wrapper-test JSON lines in memory. Older local/bench-*.jsonl files include synthetic reports; check the result mode or fixture marker before interpreting them. The physical robot was last observed at 8% charge.
