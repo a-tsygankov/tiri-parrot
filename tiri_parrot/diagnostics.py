@@ -54,7 +54,7 @@ def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
     report = {"mode": "live", "discovery": "accepted", "battery_percent": None,
               "request_ack_observed": False, "peer_datagrams_received": 0, "camera_state": None, "camera_fragments_received": 0, "malformed_datagrams": 0}
     if settings:
-        report.update(firmware_version=None, audio_volume_percent=None, audio_theme=None)
+        report.update(settings_end_observed=False, firmware_version=None, audio_volume_percent=None, audio_theme=None)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.bind((bind, 0))
         with socket.create_connection((robot, discovery_port), timeout=3,
@@ -113,6 +113,9 @@ def record(kind, channel, data, report):
 
 
 def record_settings(data, report):
+    if data == bytes.fromhex("00 03 00 00"):  # common.SettingsState.AllSettingsChanged
+        report["settings_end_observed"] = True
+        return
     event, value = data[:4], data[4:]
     if event == b"\x00\x03\x03\x00":
         # Two NUL-terminated strings. Only the software version is published.
