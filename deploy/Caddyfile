@@ -1,0 +1,29 @@
+# HTTPS front for the Tiri control app on the Home Assistant box.
+#
+# Phones only install the app (and run its service worker) on an HTTPS page.
+# Caddy terminates TLS with its own local certificate authority and forwards
+# everything, including the WebSocket, to the app on 127.0.0.1:8765.
+# Install the root certificate on each phone once (docs/DEPLOY-HA.md).
+#
+# Edit the two addresses if the box's IP or name changes.
+{
+	# Running as the unprivileged caddy user: do not try to touch the host trust store.
+	skip_install_trust
+}
+
+https://192.168.1.110:8443, https://homeassistant.local:8443 {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:8765
+}
+
+# Plain-HTTP download of the local CA's root certificate, so a phone can fetch
+# and install it before it trusts the HTTPS site. A root certificate is public;
+# its private key never leaves /var/lib/caddy. Serves nothing else.
+http://192.168.1.110:8081 {
+	handle /root.crt {
+		root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
+		file_server
+	}
+	respond 404
+}

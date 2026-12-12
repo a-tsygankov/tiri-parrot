@@ -13,9 +13,25 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  /* no pull-to-refresh or rubber-band scrolling under a held thumb */
+  overscroll-behavior: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+}
 body.stale { box-shadow: inset 0 0 0 4px var(--warn); }
-button { font: inherit; color: inherit; }
+button { font: inherit; color: inherit; touch-action: manipulation; }
+input[type="password"], input[type="text"] {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: #232733; color: var(--text); font: inherit; font-size: 16px;
+}
+input[type="checkbox"] { width: 22px; height: 22px; }
+.unlock { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.unlock .row { margin: 8px 0; }
+.unlock button { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: #2a3550; cursor: pointer; }
+.link-button { margin-top: 10px; padding: 8px 0; border: 0; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; }
 
 .top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; }
@@ -40,7 +56,7 @@ button { font: inherit; color: inherit; }
 .banner.error { background: #4a1717; color: #ffc4c4; }
 
 .grid { display: grid; gap: 12px; padding: 0 16px 24px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.card { min-width: 0; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .card h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .big { font-size: 30px; font-weight: 700; }
 .reason { min-height: 1.3em; color: var(--muted); margin-top: 4px; }
@@ -98,7 +114,36 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .fault-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .fault-list label { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
 
-@media (max-width: 520px) {
-  .stop { font-size: 32px; min-height: 76px; }
+/* Phones: one column, the controls first, STOP pinned to the bottom edge where
+   a thumb reaches it, above the home indicator. */
+@media (max-width: 720px) {
+  .top { padding: 8px 12px; gap: 8px; }
+  .brand { font-size: 15px; }
+  .grid { grid-template-columns: minmax(0, 1fr); padding: 0 10px calc(112px + env(safe-area-inset-bottom)); gap: 10px; }
+  .banner { margin: 8px 10px; }
+  .card { padding: 12px 14px; }
+  .safety { order: 1; }
+  .session { order: 2; }
+  .video { order: 3; }
+  .behavior { order: 4; }
+  .robot { order: 5; }
+  .sound { order: 6; }
+  .events { order: 7; }
+  .faults { order: 8; }
+  .stop-bar {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(18, 20, 26, .94); border-top: 1px solid var(--line);
+  }
+  .stop { font-size: 34px; min-height: 84px; }
   .big { font-size: 24px; }
+  .deadman { min-height: 120px; font-size: 24px; }
+  .row.buttons { flex-wrap: wrap; }
+  .row.buttons button { flex: 1 1 40%; }
+  .events-list { max-height: 200px; }
+}
+/* Phone held sideways: keep STOP big enough but leave room for the video. */
+@media (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
+  .stop { min-height: 60px; font-size: 28px; }
+  .deadman { min-height: 84px; }
 }
