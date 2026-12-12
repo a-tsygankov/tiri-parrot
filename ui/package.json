@@ -1,0 +1,16 @@
+{
+  "name": "tiri-control-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tiri Parrot control app UI (M3, simulation only)",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \"build-test/test/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tiri control</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dist/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Tiri control</div>
+    <div class="link" id="link" data-state="connecting">
+      <span class="dot"></span><span id="link-text">connecting…</span>
+      <span class="age" id="age"></span>
+    </div>
+    <span class="badge" id="source">SIMULATION</span>
+  </header>
+
+  <div class="stop-bar">
+    <button id="stop" class="stop" type="button" aria-keyshortcuts="Space Escape">STOP</button>
+  </div>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main class="grid">
+    <section class="card safety" id="safety-card" data-state="idle">
+      <h2>Safety</h2>
+      <div class="big" id="safety-state">—</div>
+      <div class="reason" id="safety-reason"></div>
+      <ul class="pills" id="interlocks"></ul>
+      <div class="pill-row">
+        <span class="kv">Cat distance <b id="cat-distance">—</b></span>
+      </div>
+    </section>
+
+    <section class="card session">
+      <h2>Session</h2>
+      <div class="row">
+        <label for="mode">Game</label>
+        <select id="mode">
+          <option value="nervous">Nervous creature</option>
+          <option value="runaway">Runaway mouse</option>
+        </select>
+      </div>
+      <div class="row buttons">
+        <button id="arm" type="button">Arm session</button>
+        <button id="rearm" type="button" hidden>Rearm after catch</button>
+        <button id="end" type="button" class="secondary">End session</button>
+      </div>
+      <button id="deadman" class="deadman" type="button" aria-pressed="false">Hold to play</button>
+      <div class="hint" id="deadman-hint">Press and hold while the robot may move. Letting go stops it.</div>
+      <div class="kv-list">
+        <span class="kv">Elapsed <b id="elapsed">—</b> / <span id="limit">—</span></span>
+        <span class="kv">Session <b id="session-id">—</b></span>
+      </div>
+    </section>
+
+    <section class="card behavior">
+      <h2>Behavior</h2>
+      <div class="big" id="behavior-state">—</div>
+      <div class="kv-list">
+        <span class="kv">Mode <b id="behavior-mode">—</b></span>
+        <span class="kv">Wanted <b id="proposed">—</b></span>
+        <span class="kv">Allowed <b id="allowed">—</b></span>
+        <span class="kv">Camera age <b id="obs-age">—</b></span>
+      </div>
+    </section>
+
+    <section class="card robot">
+      <h2>Robot</h2>
+      <div class="battery" id="battery" data-level="unknown">
+        <div class="battery-fill" id="battery-fill"></div>
+        <span class="battery-text" id="battery-text">—</span>
+      </div>
+      <div class="kv-list">
+        <span class="kv">Link <b id="robot-link">—</b></span>
+        <span class="kv">Commanded <b id="cmd-speed">—</b></span>
+        <span class="kv">Measured <b id="meas-speed">—</b></span>
+      </div>
+    </section>
+
+    <section class="card video">
+      <h2>Video</h2>
+      <div class="video-frame" id="video-frame">
+        <img id="video-img" alt="Robot camera" hidden>
+        <svg id="video-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="video-empty" id="video-empty">No video source yet</div>
+      </div>
+    </section>
+
+    <section class="card events">
+      <h2>Events</h2>
+      <ol id="events" class="events-list"></ol>
+    </section>
+
+    <details class="card faults" id="faults-card">
+      <summary>Simulator faults</summary>
+      <p class="hint">Inject faults to watch the safety logic react. Simulation only.</p>
+      <div id="faults" class="fault-list"></div>
+    </details>
+  </main>
+</body>
+</html>

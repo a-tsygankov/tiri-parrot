@@ -1,0 +1,109 @@
+// Wire types for the control app API, schema 1. Source of truth: docs/CONTROL-APP.md.
+
+export type SafetyState = "idle" | "armed" | "latched";
+
+/** Known behavior states; any other string from the server is shown verbatim. */
+export type BehaviorState =
+  | "idle" | "preflight" | "invite" | "observe" | "retreat" | "pause"
+  | "freeze" | "caught" | "cooldown" | "ended" | "fault";
+
+export type Mode = "nervous" | "runaway";
+
+export type FaultKind = "link-loss" | "stale-camera" | "cat-near" | "blocked-path" | "low-battery";
+
+export const FAULT_KINDS: readonly FaultKind[] = [
+  "link-loss", "stale-camera", "cat-near", "blocked-path", "low-battery",
+];
+
+export interface Speed {
+  speed_mps: number;
+  reason: string;
+}
+
+export interface Interlocks {
+  owner: boolean;
+  link: boolean;
+  battery: boolean;
+  fresh_observation: boolean;
+  path_clear: boolean;
+}
+
+export interface VideoInfo {
+  available: boolean;
+  url: string | null;
+  format?: "mjpeg" | null;
+}
+
+export interface Status {
+  schema: 1;
+  server_time: number;
+  monotonic: number;
+  source: "simulator" | "bench" | "robot" | string;
+  robot: {
+    connected: boolean;
+    battery_pct: number | null;
+    battery_ok: boolean;
+    commanded_speed_mps: number;
+    measured_speed_mps: number | null;
+  };
+  safety: {
+    state: SafetyState;
+    latched: boolean;
+    reason: string | null;
+    owner_held: boolean;
+    interlocks: Interlocks;
+  };
+  behavior: {
+    mode: Mode | null;
+    state: BehaviorState | string;
+    intent_reason: string | null;
+    proposed: Speed | null;
+    allowed: Speed | null;
+  };
+  perception: {
+    cat_distance_m: number | null;
+    observation_age_s: number | null;
+    retreat_clear: boolean;
+  };
+  session: {
+    id: string | null;
+    elapsed_s: number | null;
+    limit_s: number;
+    preflight_deadline_s: number | null;
+  };
+  video: VideoInfo;
+  faults: string[];
+}
+
+export interface AppEvent {
+  schema: 1;
+  seq: number;
+  t: number;
+  mono: number;
+  session: string | null;
+  kind: string;
+  detail: Record<string, unknown>;
+}
+
+export interface Detection {
+  type: "detection";
+  t: number;
+  frame_t: number;
+  objects: { label: string; confidence: number; bbox: [number, number, number, number]; distance_m: number | null }[];
+}
+
+export type ServerMessage =
+  | { type: "status"; status: Status }
+  | { type: "event"; event: AppEvent }
+  | { type: "hello-ack"; authenticated: boolean }
+  | Detection;
+
+export type ClientMessage =
+  | { type: "hello"; token: string }
+  | { type: "deadman"; held: boolean }
+  | { type: "stop" };
+
+export interface ApiErrorBody {
+  error: string;
+  detail: string;
+}

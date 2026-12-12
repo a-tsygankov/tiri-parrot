@@ -1,0 +1,123 @@
+// Pure presentation helpers. No DOM access, so they run under node --test.
+import type { AppEvent, Interlocks, Status } from "./types.js";
+
+export const STALE_AFTER_MS = 1000;
+export const LOW_BATTERY_PCT = 30;
+
+const REASONS: Record<string, string> = {
+  "emergency-stop": "Stopped by the owner",
+  "interlock": "Interlock: hold released, link lost or battery low",
+  "stale-observation": "Camera data too old",
+  "unknown-cat": "Cat position unknown",
+  "freeze-for-catch": "Cat close: frozen for the catch",
+  "catch-envelope": "Cat inside the catch envelope",
+  "blocked-path": "Retreat path blocked",
+  "intent-out-of-bounds": "Behavior asked for too much speed",
+  "timeout": "Session time limit reached",
+  "clock-regression": "Clock went backwards",
+  "invalid-clock": "Invalid clock reading",
+  "deadman-not-engaged": "Hold-to-play was not pressed in time",
+  "session-ended": "Session ended",
+  "latched": "Stopped (latched)",
+};
+
+/** Plain-words stop reason; unknown codes are returned verbatim. */
+export function describeReason(reason: string | null | undefined): string {
+  if (!reason) return "";
+  return REASONS[reason] ?? reason;
+}
+
+const STATES: Record<string, string> = {
+  idle: "Idle",
+  preflight: "Waiting for hold-to-play",
+  invite: "Inviting",
+  observe: "Watching",
+  retreat: "Retreating",
+  pause: "Pausing",
+  freeze: "Frozen",
+  caught: "Caught!",
+  cooldown: "Cooling down",
+  ended: "Ended",
+  fault: "Stopped",
+};
+
+export function describeState(state: string): string {
+  return STATES[state] ?? state;
+}
+
+export type BatteryLevel = "unknown" | "low" | "mid" | "ok";
+
+export function batteryLevel(pct: number | null): BatteryLevel {
+  if (pct === null || !Number.isFinite(pct)) return "unknown";
+  if (pct < LOW_BATTERY_PCT) return "low";
+  if (pct < 50) return "mid";
+  return "ok";
+}
+
+export function isStale(receivedAtMs: number | null, nowMs: number): boolean {
+  return receivedAtMs === null || nowMs - receivedAtMs > STALE_AFTER_MS;
+}
+
+export interface InterlockView {
+  key: keyof Interlocks;
+  label: string;
+  ok: boolean;
+}
+
+const INTERLOCK_LABELS: [keyof Interlocks, string][] = [
+  ["owner", "Owner hold"],
+  ["link", "Robot link"],
+  ["battery", "Battery"],
+  ["fresh_observation", "Camera fresh"],
+  ["path_clear", "Path clear"],
+];
+
+export function interlockViews(i: Interlocks): InterlockView[] {
+  return INTERLOCK_LABELS.map(([key, label]) => ({ key, label, ok: i[key] === true }));
+}
+
+export function fmtNumber(value: number | null | undefined, digits: number, unit: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(digits)} ${unit}`;
+}
+
+export function fmtDuration(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return "—";
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** ws:// or wss:// URL for the API socket, relative to the page. */
+export function wsUrl(loc: { protocol: string; host: string }): string {
+  return `${loc.protocol === "https:" ? "wss:" : "ws:"}//${loc.host}/api/v1/ws`;
+}
+
+/** Read and remove `token` from a URL fragment like "#token=abc". */
+export function takeTokenFromHash(hash: string): { token: string | null; rest: string } {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const token = params.get("token");
+  params.delete("token");
+  const rest = params.toString();
+  return { token: token && token.length > 0 ? token : null, rest: rest ? `#${rest}` : "" };
+}
+
+export function describeEvent(e: AppEvent): string {
+  const d = e.detail;
+  switch (e.kind) {
+    case "stop": return `STOP: ${describeReason(String(d["reason"] ?? ""))}`;
+    case "session-start": return `Session armed (${String(d["mode"] ?? "")})`;
+    case "session-end": return `Session ended${d["reason"] ? `: ${describeReason(String(d["reason"]))}` : ""}`;
+    case "deadman-engaged": return "Hold-to-play engaged, session running";
+    case "state-change": return `State → ${describeState(String(d["to"] ?? ""))}`;
+    case "fault": return `Sim fault ${String(d["kind"])} ${d["active"] ? "on" : "off"}`;
+    case "rearm": return "Rearmed after catch";
+    case "server-start": return "Server started";
+    default: return e.kind;
+  }
+}
+
+/** True when the arm button should be enabled. */
+export function canArm(s: Status | null, authenticated: boolean): boolean {
+  if (!s || !authenticated) return false;
+  return s.safety.state !== "armed";
+}
