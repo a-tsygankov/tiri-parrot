@@ -21,6 +21,8 @@ GitHub Actions runs both commands on Linux and Windows for every pull request (s
 
 M2 bench tooling: `python -m tiri_parrot.bench` and `python -m tiri_parrot.stop_harness` run against a simulated robot by default. Live use is opt-in and limited to tiny pulses with the robot on a stand; see [Architecture](docs/ARCHITECTURE.md#m2-bench-driver-simulation-verified-only).
 
+Prey play logic (simulation only): `python -m tiri_parrot.play_sim --all --check` runs the seeded behavior state machine behind the safety gate through every scripted scenario. See [PLAY.md](docs/PLAY.md) for states, the cat-perception input contract and the decision JSON.
+
 M3 control app (simulation only): `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.control_server` and open the printed URL. A big STOP, hold-to-play deadman, live safety, behavior, battery and a video placeholder. Spec and API contract: [CONTROL-APP.md](docs/CONTROL-APP.md).
 
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).

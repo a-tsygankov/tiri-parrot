@@ -50,6 +50,9 @@ jobs:
           print("Demo ended latched at 0 m/s")
           PY
 
+      - name: Prey play scenarios respect gate invariants
+        run: python -m tiri_parrot.play_sim --all --check
+
       - name: Bench wrapper test (mocked, Windows only)
         if: runner.os == 'Windows'
         shell: powershell
