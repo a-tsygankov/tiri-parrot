@@ -1,6 +1,6 @@
 # Current handoff
 
-Updated 2026-12-11 UTC. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
+Updated 2026-12-12 UTC. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
 
 ## Firmware and audio
 
@@ -82,4 +82,8 @@ PR #11 merged at a408d9a. On local branch codex/bench-partial-reports, mock Wind
 
 ## Verified offline image metadata
 
-PR #12 merged at b899ac9. Local branch codex/firmware-version-evidence records two extracted files that agree with the 1.99.0 PLF header. The first hardware session supplied no firmware reading. A fresh supervised settings-only read remains the next hardware step after battery readiness is established.
+PR #12 merged at b899ac9. PR #13 (codex/firmware-version-evidence) merged at 63aa62f; it records two extracted files that agree with the 1.99.0 PLF header. The first hardware session supplied no firmware reading. A fresh supervised settings-only read remains the next hardware step after battery readiness is established.
+
+## Continuous integration
+
+Branch claude/project-thread-jrkteb adds .github/workflows/ci.yml. On pushes to main, pull requests and manual dispatch it runs the unit tests and the simulator demo on ubuntu-latest and windows-latest with Python 3.11 and 3.13. The demo step fails unless the last line is latched at 0.00 m/s. Windows jobs also run the mocked tests/bench-wifi-name.ps1. CI is offline only: no robot contact, no live diagnostics. Hosted runner results are not a substitute for the owner's laptop bench checks.

@@ -1,0 +1,56 @@
+name: CI
+
+# Offline checks only: unit tests, the simulator demo and (on Windows) the
+# mocked bench wrapper test. Nothing here contacts a robot or opens live sockets
+# to one.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Simulator demo ends latched at zero speed
+        run: |
+          python -m tiri_parrot.demo | tee demo.txt
+          python - <<'PY'
+          lines = [l.strip() for l in open("demo.txt", encoding="utf-8") if l.strip()]
+          last = lines[-1] if lines else ""
+          if "speed=0.00m/s" not in last or not last.endswith("latched"):
+              raise SystemExit(f"Demo did not end latched at 0 m/s: {last!r}")
+          print("Demo ended latched at 0 m/s")
+          PY
+
+      - name: Bench wrapper test (mocked, Windows only)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell.exe -NoProfile -File tests/bench-wifi-name.ps1
