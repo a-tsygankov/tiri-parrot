@@ -20,4 +20,6 @@ GitHub Actions runs both commands on Linux and Windows for every pull request (s
 
 M2 bench tooling: `python -m tiri_parrot.bench` and `python -m tiri_parrot.stop_harness` run against a simulated robot by default. Live use is opt-in and limited to tiny pulses with the robot on a stand; see [Architecture](docs/ARCHITECTURE.md#m2-bench-driver-simulation-verified-only).
 
+Camera stream and cat observations: `python -m tiri_parrot.video` runs an offline synthetic stream through reassembly and the cat estimator. Optional pixel detectors need `requirements-vision.txt`; see [VIDEO.md](docs/VIDEO.md).
+
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).

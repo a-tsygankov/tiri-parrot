@@ -209,3 +209,15 @@
 - `git diff --check` passed. CI is being added in a separate PR, so none is included here. Windows was not run in this session.
 - Limitations: no frame has reached the physical robot. Firmware watchdog, real stop latency, SpeedChanged reporting and whether a second controller session is accepted after a kill are all unknown. Link-drop on hardware is a manual step.
 - Next: Windows run of the suite. After charging and the settings-only read, run the zero-only live session on a stand with the cat absent, then one pulse script, then `--live-process-kill`, and record the results here.
+
+## 2026-12-12 UTC — camera stream and cat observation pipeline (simulation only)
+- Cloud container, Linux, Python 3.13.18, branch claude/project-thread-pc8tea from e85abf5. No robot contact.
+- Protocol checked against libARStream 34a4b21 (ARSTREAM_NetworkHeaders.h, ARSTREAM_Reader.c, BSD-3-Clause), node-sumo c619bd6 lib/sumo.js (MIT) and arsdk-xml 6faa468 jpsumo.xml (MediaStreaming class 18, VideoEnable cmd 0). Nothing vendored.
+- Added arstream.py, recording.py, vision.py, video_hub.py, synthetic.py (stdlib baseline JPEG encoder), fake_camera.py, video.py CLI, optional detectors_cv.py and requirements-vision.txt. LoopbackSumo accepts a prebuilt robot. CI gains an optional ubuntu job that installs OpenCV 4.x, fetches the sha256-pinned YOLOX-Nano weights and runs tests/test_detectors_cv.py; the stdlib jobs are unchanged.
+- Observation output follows the play-logic CatObservation schema 1 (PR 16, docs/PLAY.md), agreed with that thread; source is front-camera. The control-app detection message shape was agreed with that thread.
+- `python -m unittest discover -s tests -v`: 93 tests, OK, 3 skipped (existing platform skip, perception module not merged yet, YOLOX weights absent at the default path). With OpenCV 4.14.0 installed and TIRI_YOLOX_MODEL set, `python -m unittest tests.test_detectors_cv -v` ran 4, OK. With cv2 blocked the same file skipped all 4. A subprocess test confirms the core video modules import neither cv2 nor numpy.
+- `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+- `python -m tiri_parrot.video` (2 % seeded fragment loss): 37 frames sent, 35 completed, 2 incomplete dropped, 0 invalid JPEG, VideoEnable acknowledged on the first send, pcmd_received 0, nearest synthetic cat 0.317 m, final observation detected=false.
+- Local-only check with public sample cat photos (not committed): `video analyze <folder> --detector yolox` detected all three cats, confidence 0.58 to 0.77. The Haar cascade found one frontal face of three. The synthetic empty scene gave no detections with either.
+- Limitations: real resolution, frame rate, fragment size, retransmission, stream start behavior and field of view are unknown. Distance is a pinhole estimate with an assumed 0.25 m cat height. Detector thresholds and absence confidence are unvalidated on robot footage. ARStream v1 has no capture timestamp.
+- Next: supervised bench capture with `video record --live` (robot on a stand, cat absent), then label a few clips and measure detector recall at floor height.
