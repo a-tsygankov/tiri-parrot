@@ -19,6 +19,10 @@ Official SDK https://github.com/Parrot-Developers/arsdk_manifests (ARSDK3_versio
 ## Milestones
 M0 simulator and scenario contracts; M1 read-only robot diagnostics; M2 bench driver and fault injection; M3 manual UI ([CONTROL-APP.md](CONTROL-APP.md), simulator-backed first version) and hardware guard review; M4 external vision plus supervised nervous creature and retreat; M5 mapped games, replay and HA; M6 adaptive profiles and siri-tiri. No unattended operation in current scope.
 
+## Camera pipeline (offline)
+
+The front-camera stream, clip recording and cat observations are documented in [VIDEO.md](VIDEO.md). The core is stdlib-only. Pixel detectors (OpenCV 4.x) are optional and isolated in `tiri_parrot/detectors_cv.py`. Observations follow the play-logic `CatObservation` schema 1 with `source="front-camera"`, which the play logic never trusts as a clear path.
+
 ## M1 read-only diagnostics
 
 The default `python -m tiri_parrot.diagnostics` reports dry-run without touching a socket. During a supervised bench session, confirm the adapter route leads directly to the robot on its isolated AP. Substitute the actual addresses below; this command does not discover interfaces or hosts.

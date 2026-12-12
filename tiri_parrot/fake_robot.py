@@ -132,8 +132,8 @@ class LoopbackSumo:
     timestamps use this process's time.monotonic().
     """
 
-    def __init__(self, **robot_kwargs):
-        self.robot = FakeSumo(**robot_kwargs)
+    def __init__(self, robot=None, **robot_kwargs):
+        self.robot = robot if robot is not None else FakeSumo(**robot_kwargs)
         self.lock = threading.Lock()
         self.drop = threading.Event()
         self.closed = threading.Event()
