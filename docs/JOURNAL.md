@@ -276,6 +276,13 @@
 - Docker: the plain `docker build` failed here only because this sandbox's TLS proxy breaks `npm ci` (SELF_SIGNED_CERT_IN_CHAIN). A local copy of the Dockerfile with the sandbox CA added built. The container served the UI and health, reported healthy, kept the same token across a restart, and stopped with exit code 0 after printing the latched-stop line. The new CI `container` job's smoke script passed locally against that image. `systemd-analyze verify deploy/tiri-control.service` printed no errors.
 - Next: owner installs the service on the HA box (DEPLOY-HA.md, option A) and opens the console from a phone.
 
+## 2026-12-12 06:05 UTC — bench-day runbook and Linux route check
+
+- Owner will bring the USB Wi-Fi adapter tomorrow and asked to keep going unsupervised. Merging PR 21 was blocked by auto mode pending an explicit OK (decision card posted). Branch claude/bench-day-179705459317316 from main at 2241815 (includes sound PR 20; PR 21's branch left untouched). Cloud container, Linux, Python 3.13.18, iproute2 installed for verification. No robot or HA box contact.
+- Added `tiri_parrot/netcheck.py`: parses `ip -j -4 addr show`, `ip -j route get ROBOT`, `ip -j -4 route show default` and optionally `nmcli -g DHCP4.OPTION device show IFACE`; pure `evaluate()` fails on a missing/down adapter, not exactly one private IPv4, robot off-subnet or equal to the adapter, route not on-link through the adapter, a default route through the adapter, or subnet overlap with another interface; notes ip_forward=1. `--export` prints `BIND=... ROBOT=...` or a failing shell line. JSON shapes checked against real `ip -j` output in this container. `python -m tiri_parrot.netcheck --iface eth0 --robot 192.0.2.1` correctly failed here because eth0 carries the default route (exit 1).
+- Added docs/BENCH-DAY.md. Commands and output keys were checked against the current CLIs (`--help` of diagnostics, bench, stop_harness, video record/analyze, sounds; report keys `discovery`, `battery_percent`, `ready`, `nonzero_frames`). Sound steps come from the sound thread (SOUND-PLAN.md).
+- `python -m unittest discover -s tests -v`: 179 tests in 15.655 s, OK (5 skips); 7 new netcheck tests. `python -m tiri_parrot.demo` ends latched at 0.00 m/s. Next: owner runs BENCH-DAY.md; results go to JOURNAL.md with simulator, bench and real evidence kept apart.
+
 ## 2026-12-12 06:20 UTC — sound cues wired into the control app
 
 - Branch claude/sound-ui-1797054785 from PR 21's head (4b50c3b), so the server options from PR 21 are present. Cloud container, Linux, Python 3.13.18, Node 22.23.5. No robot, no HA box, no audio device used.
