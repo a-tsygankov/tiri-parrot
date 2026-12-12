@@ -115,3 +115,7 @@ Branch claude/project-thread-5i3q3a adds procedural prey sounds (`python -m tiri
 ## Control app packaged for the Home Assistant box (simulation only)
 
 PR 19 merged at 3c91008. Branch claude/project-thread-72lfgp adds `deploy/tiri-control.service` (recommended on HA Supervised, which flags unmanaged containers as unsupported), a Dockerfile plus `deploy/compose.yaml`, and [DEPLOY-HA.md](DEPLOY-HA.md). The server gains `--token-file` (persistent, 0600), `--ui-dir`, `TIRI_*` environment defaults, `GET /api/v1/health` and a latched stop on SIGTERM. Nothing has been installed on the HA box; that is the owner's step. Next: owner installs the service and checks it from a phone; later the USB Wi-Fi adapter and the bench-backed bridge.
+
+## Sound cues in the control app (simulation only)
+
+Branch claude/sound-ui-1797054785 (stacked on PR 21) feeds each play Decision to `sound_cues.SoundDirector`. Muted at every server start; Sound card unmutes. `--sound browser` (default) sends cues as events and an opted-in browser tab plays the allowlisted WAV; `--sound aplay` plays on the host speaker; `--sound none` records only. STOP and End stop playback. The robot speaker is never used. Next: on bench day, calibrate the chosen speaker (BENCH-DAY.md step 9) before unmuting near the cat, which still needs the owner's approval and the hardware gates.

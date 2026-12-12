@@ -42,7 +42,8 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(s["schema"], 1)
         self.assertEqual(s["source"], "simulator")
         self.assertEqual(set(s), {"schema", "server_time", "monotonic", "source", "robot", "safety",
-                                  "behavior", "perception", "session", "video", "faults"})
+                                  "behavior", "perception", "session", "video", "sound", "faults"})
+        self.assertEqual(s["sound"], {"muted": True, "backend": "browser", "last_cue": None})
         self.assertEqual(s["safety"]["state"], "idle")
         self.assertEqual(s["behavior"]["state"], "idle")
         self.assertEqual(set(s["safety"]["interlocks"]), {"owner", "link", "battery", "fresh_observation", "path_clear"})
@@ -553,3 +554,90 @@ class DeploymentTests(unittest.TestCase):
         finally:
             if proc.poll() is None:
                 proc.kill()
+
+
+class SoundTests(unittest.TestCase):
+    """Sound cues follow play decisions; muted by default; never affect motion."""
+
+    def play_session(self, backend, seconds=60.0, unmute=True, seed=5):
+        clock = FakeClock()
+        ctl = cs.Controller(seed=seed, clock=clock, sound=backend)
+        ctl.tick()
+        if unmute:
+            ctl.set_sound(False)
+        ctl.start()
+        run_for(ctl, clock, seconds, hold="a")
+        return ctl, clock
+
+    def test_muted_by_default_plays_nothing(self):
+        from tiri_parrot.sound_cues import MemoryBackend
+        backend = MemoryBackend()
+        ctl, _ = self.play_session(backend, unmute=False)
+        self.assertEqual([c for c in backend.calls if c[0] == "play"], [])
+        self.assertTrue(ctl.status()["sound"]["muted"])
+
+    def test_unmuted_plays_allowlisted_clips_and_stop_silences(self):
+        from tiri_parrot.sound_cues import MemoryBackend
+        backend = MemoryBackend()
+        ctl, clock = self.play_session(backend)
+        plays = [c for c in backend.calls if c[0] == "play"]
+        self.assertTrue(plays, "a minute of unmuted play produced no sound")
+        self.assertTrue(all(c[1] in ctl.sound_library and c[2] <= 1.0 for c in plays))
+        self.assertLessEqual(len(plays), 6)  # sparse: at most 6 a minute
+        before = len(backend.calls)
+        ctl.director.playing = True
+        ctl.stop("emergency-stop", "test")
+        self.assertIn(("stop",), backend.calls[before:])
+        self.assertFalse(ctl.status()["sound"]["muted"])  # owner choice unchanged
+
+    def test_sound_never_changes_motion(self):
+        from tiri_parrot.sound_cues import MemoryBackend
+        a, _ = self.play_session(MemoryBackend(), unmute=True, seconds=30, seed=9)
+        b, _ = self.play_session(MemoryBackend(), unmute=False, seconds=30, seed=9)
+        self.assertEqual(a.status()["robot"], b.status()["robot"])
+        self.assertEqual(a.status()["behavior"], b.status()["behavior"])
+
+    def test_backend_error_fails_quiet(self):
+        from tiri_parrot.sound_cues import MemoryBackend
+        ctl, _ = self.play_session(MemoryBackend(fail=True))
+        s = ctl.status()["sound"]
+        self.assertTrue(s["muted"])
+        self.assertTrue(s["last_cue"]["reason"].startswith("backend-error"))
+
+    def test_browser_backend_emits_sound_events(self):
+        ctl, _ = self.play_session("browser")
+        events = [e for e in ctl.recent_events(200) if e["kind"] == "sound"]
+        plays = [e["detail"] for e in events if e["detail"]["action"] == "play"]
+        self.assertTrue(plays)
+        self.assertTrue(all(p["url"] == f"{cs.SOUND_PATH}{p['clip']}.wav" for p in plays))
+
+    def test_set_sound_validates(self):
+        ctl = cs.Controller()
+        with self.assertRaises(cs.ApiError):
+            ctl.set_sound("off")
+
+    def test_wav_endpoint_and_auth(self):
+        server = cs.ControlServer(("127.0.0.1", 0), cs.Controller(), "secret-token")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        port = server.server_address[1]
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", cs.SOUND_PATH + "rustle-1.wav")
+            res = conn.getresponse()
+            body = res.read()
+            self.assertEqual((res.status, res.getheader("Content-Type")), (200, "audio/wav"))
+            self.assertEqual(body[:4], b"RIFF")
+            conn.request("GET", cs.SOUND_PATH + "../core.py.wav")
+            r = conn.getresponse(); r.read()
+            self.assertEqual(r.status, 404)
+            conn.request("POST", "/api/v1/sound", json.dumps({"muted": False}), {"Content-Type": "application/json"})
+            r = conn.getresponse(); r.read()
+            self.assertEqual(r.status, 401)
+            conn.request("POST", "/api/v1/sound", json.dumps({"muted": False}),
+                         {"Content-Type": "application/json", "Authorization": "Bearer secret-token"})
+            r = conn.getresponse()
+            self.assertFalse(json.loads(r.read())["sound"]["muted"])
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
