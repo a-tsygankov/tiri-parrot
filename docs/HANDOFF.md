@@ -111,3 +111,7 @@ PR 17 merged at fade7ad. Branch claude/project-thread-72lfgp (restarted from tha
 ## Cat-tuned sounds (2026-12-12)
 
 Branch claude/project-thread-5i3q3a adds procedural prey sounds (`python -m tiri_parrot.sounds`), a state-driven cue director (`python -m tiri_parrot.sound_cues`) and [SOUND-PLAN.md](SOUND-PLAN.md). Recommended route: a small wired/USB speaker on the HA box at the play area; an existing HA smart speaker for owner listening tests. Nothing has played near the cat. Robot custom playback remains unverified.
+
+## Control app packaged for the Home Assistant box (simulation only)
+
+PR 19 merged at 3c91008. Branch claude/project-thread-72lfgp adds `deploy/tiri-control.service` (recommended on HA Supervised, which flags unmanaged containers as unsupported), a Dockerfile plus `deploy/compose.yaml`, and [DEPLOY-HA.md](DEPLOY-HA.md). The server gains `--token-file` (persistent, 0600), `--ui-dir`, `TIRI_*` environment defaults, `GET /api/v1/health` and a latched stop on SIGTERM. Nothing has been installed on the HA box; that is the owner's step. Next: owner installs the service and checks it from a phone; later the USB Wi-Fi adapter and the bench-backed bridge.

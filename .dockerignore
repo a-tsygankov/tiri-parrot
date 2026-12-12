@@ -1,0 +1,13 @@
+.git
+.github
+local
+captures
+recordings
+**/__pycache__
+**/*.pyc
+ui/node_modules
+ui/dist
+ui/build-test
+docs
+tests
+scripts

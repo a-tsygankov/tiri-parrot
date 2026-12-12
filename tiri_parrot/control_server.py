@@ -18,8 +18,10 @@ import hmac
 import json
 import math
 import mimetypes
+import os
 import random
 import secrets
+import signal
 import socket
 import struct
 import threading
@@ -547,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         try:
+            if path == "/api/v1/health":
+                return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": "simulator"})
             if path == "/api/v1/status":
                 return self._send_json(200, self.ctl.status())
             if path == "/api/v1/events":
@@ -612,7 +616,7 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path):
         if path in ("", "/"):
             path = "/index.html"
-        root = UI_DIR.resolve()
+        root = self.server.ui_dir.resolve()
         target = (root / path.lstrip("/")).resolve()
         if root not in target.parents or not target.is_file() or "node_modules" in target.parts:
             raise ApiError(404, "not-found", "no such file")
@@ -740,9 +744,10 @@ class WsSession:
 class ControlServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, controller, token, verbose=False):
+    def __init__(self, address, controller, token, verbose=False, ui_dir=UI_DIR):
         super().__init__(address, Handler)
         self.controller, self.token, self.verbose = controller, token, verbose
+        self.ui_dir = Path(ui_dir)
         self.stopping = threading.Event()
         self._workers = [threading.Thread(target=controller.run, args=(self.stopping,), daemon=True)]
         if controller.video is not None:
@@ -757,26 +762,73 @@ class ControlServer(ThreadingHTTPServer):
         super().server_close()
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Tiri control app server (simulation only)")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--seed", type=int, default=0)
+def load_token(path):
+    """Read the command token from `path`, creating it (mode 0600) on first run.
+
+    A persistent token lets a bookmarked URL keep working across restarts. The
+    file lives outside the repository (for example /var/lib/tiri-control/token).
+    """
+    path = Path(path)
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 16:
+            return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(18)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
+    return token
+
+
+def _env(name, default):
+    return os.environ.get(f"TIRI_{name}", default)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description="Tiri control app server (simulation only). Options can also be set "
+                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_TOKEN_FILE and TIRI_UI_DIR.")
+    parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(_env("PORT", "8765")))
+    parser.add_argument("--seed", type=int, default=int(_env("SEED", "0")))
     parser.add_argument("--battery", type=float, default=90.0, help="starting simulated battery percent")
-    parser.add_argument("--token", default=None, help="fixed command token (tests); random by default")
-    parser.add_argument("--video", choices=("none", "demo"), default="none",
+    token = parser.add_mutually_exclusive_group()
+    token.add_argument("--token", default=None, help="fixed command token (tests); random by default")
+    token.add_argument("--token-file", default=_env("TOKEN_FILE", None),
+                       help="read the token from this file, creating it (0600) if missing")
+    parser.add_argument("--video", choices=("none", "demo"), default=_env("VIDEO", "none"),
                         help="demo: loop a synthetic clip in the video panel (display only)")
+    parser.add_argument("--ui-dir", default=_env("UI_DIR", str(UI_DIR)), help="directory holding index.html and dist/")
     parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"WARNING: listening on {args.host}; the app has no TLS and the token travels in clear text.")
-    token = args.token or secrets.token_urlsafe(18)
+        print(f"WARNING: listening on {args.host}; the app has no TLS and the token travels in clear text. "
+              "Keep it on a trusted LAN.")
+    if args.token:
+        token = args.token
+    elif args.token_file:
+        token = load_token(args.token_file)
+    else:
+        token = secrets.token_urlsafe(18)
     video = DemoVideo() if args.video == "demo" else None
     controller = Controller(seed=args.seed, battery_pct=args.battery, video=video)
-    server = ControlServer((args.host, args.port), controller, token, args.verbose)
+    server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir)
     server.start_loop()
+
+    def _terminate(signum, frame):  # systemd and docker stop send SIGTERM
+        raise KeyboardInterrupt
+
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _terminate)
     host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
-    print(f"Simulation only. Open http://{host}:{server.server_address[1]}/#token={token}")
+    print(f"Simulation only. Open http://{host}:{server.server_address[1]}/#token={token}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -784,6 +836,7 @@ def main(argv=None):
     finally:
         controller.stop("emergency-stop", "server-shutdown")
         server.server_close()
+        print("Stopped (latched emergency-stop).", flush=True)
 
 
 if __name__ == "__main__":

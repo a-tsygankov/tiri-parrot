@@ -1,0 +1,40 @@
+# Tiri control app (SIMULATION ONLY) as a systemd service on the Home Assistant box.
+# Install: see docs/DEPLOY-HA.md. Runs as a dedicated unprivileged user, no robot contact.
+[Unit]
+Description=Tiri Parrot control app (simulation only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tiri
+Group=tiri
+WorkingDirectory=/opt/tiri-parrot
+Environment=TIRI_HOST=0.0.0.0
+Environment=TIRI_PORT=8765
+Environment=TIRI_TOKEN_FILE=/var/lib/tiri-control/token
+Environment=TIRI_VIDEO=demo
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m tiri_parrot.control_server
+Restart=on-failure
+RestartSec=3
+# SIGTERM latches an emergency stop before exit.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+StateDirectory=tiri-control
+StateDirectoryMode=0700
+# Hardening: read-only system, no new privileges, private /tmp.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target
