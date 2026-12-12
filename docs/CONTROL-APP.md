@@ -17,7 +17,7 @@ The server prints a URL with a one-time token in the fragment (`/#token=...`). O
 
 Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
 
-Options (each also settable as `TIRI_<NAME>` in the environment): `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
+Options (each also settable as `TIRI_<NAME>` in the environment): `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--access-team` / `--access-aud` (require a valid Cloudflare Access token, checked by `tiri_parrot.cf_access`, on every request except `/api/v1/health`; 403 otherwise), `--access-emails` (optional extra allowlist), `--public-url` (the address printed with the token), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
 
 ## Screen
 
@@ -41,7 +41,7 @@ One page, phone and laptop widths, dark theme, large touch targets.
 - `ui/sw/sw.ts` → `/sw.js` (served from the root with `Service-Worker-Allowed: /`). It caches the static shell only, network first with a 3 s fallback to the cache. Nothing under `/api/` passes through it: status, events, STOP, arming, the WebSocket, video and sounds always hit the server. Launched offline, the shell shows "offline", a red banner, and every control is disabled. Registered only in a secure context.
 - Token in an installed app: the app starts at `/` without the fragment, so the Session card shows an Unlock box that accepts the printed link or the bare token. "Remember on this device" (on by default when installed) keeps it in local storage; otherwise it stays in session storage. A token the server rejects is forgotten.
 - Screen wake lock while the session is armed, in preflight or waiting for a rearm; released otherwise. Browsers drop it when the page is hidden, and it is requested again on return. Short vibration on hold and release where supported.
-- Installing needs HTTPS. On the HA box `deploy/Caddyfile` puts Caddy with a local CA in front on port 8443 and the app moves to 127.0.0.1 ([DEPLOY-HA.md](DEPLOY-HA.md#https-and-installing-the-app-on-a-phone)). `http://` keeps working for a browser tab.
+- Installing needs HTTPS. Recommended: Cloudflare Tunnel with Cloudflare Access in front (real certificate, works away from home, only the owner's email can sign in; [DEPLOY-HA.md](DEPLOY-HA.md#remote-access-with-cloudflare-tunnel-and-access-recommended-for-the-phone-app)). LAN-only alternative: `deploy/Caddyfile` with a local CA on port 8443 ([DEPLOY-HA.md](DEPLOY-HA.md#lan-only-https-with-caddy)). `http://` keeps working for a browser tab. The manifest link uses `crossorigin="use-credentials"` so it loads behind Access.
 
 ## Safety rules the server enforces
 

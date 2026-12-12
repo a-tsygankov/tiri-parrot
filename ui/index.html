@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Tiri">
   <meta name="format-detection" content="telephone=no">
   <title>Tiri control</title>
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css">
@@ -31,7 +31,7 @@
     <button id="stop" class="stop" type="button" aria-keyshortcuts="Space Escape">STOP</button>
   </div>
 
-  <div class="banner error" id="offline" role="alert" hidden>No connection to the control server. Controls are off and STOP may not reach the robot. If it is moving, switch it off.</div>
+  <div class="banner error" id="offline" role="alert" hidden>No connection to the control server. Controls are off and STOP may not reach the robot. If it is moving, switch it off. Behind a sign-in, reload to sign in again.</div>
   <div class="banner" id="banner" hidden></div>
 
   <main class="grid">
