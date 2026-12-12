@@ -35,6 +35,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from .perception import CatObservation
 from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
+from .sounds import make_library
 from .video_hub import CONTENT_TYPE as MJPEG_CONTENT_TYPE, VideoHub
 
 SCHEMA = 1
@@ -50,6 +52,8 @@ LIMITS = GateLimits()
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MJPEG_PATH = "/api/v1/video.mjpeg"
+SOUND_PATH = "/api/v1/sounds/"  # + <clip>.wav, allowlisted clips only
+SOUND_BACKENDS = ("browser", "aplay", "none")
 
 
 # --------------------------------------------------------------------------- world
@@ -119,14 +123,46 @@ class SimCatPerception:
                               0.0, 0.95, "sim")
 
 
+# --------------------------------------------------------------------------- sound
+
+class BrowserBackend:
+    """sound_cues.AudioBackend that plays nothing on the server: each cue becomes a
+    `sound` event, and UI clients that opted in play the allowlisted WAV themselves."""
+
+    def __init__(self, emit):
+        self.emit = emit
+
+    def play(self, clip, gain):
+        self.emit("sound", {"action": "play", "clip": clip.name, "gain": round(gain, 3),
+                            "url": f"{SOUND_PATH}{clip.name}.wav"})
+
+    def stop(self):
+        self.emit("sound", {"action": "stop"})
+
+
 # ---------------------------------------------------------------------- controller
 
 class Controller:
     """All session state; thread-safe. `clock` returns monotonic seconds."""
 
-    def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time, video=None):
+    def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time, video=None,
+                 sound="browser"):
         self.clock, self.wall = clock, wall
         self.lock = threading.RLock()
+        self.sound_library = make_library(1)  # the allowlist served at SOUND_PATH
+        if isinstance(sound, AudioBackend):
+            self.sound_backend, self.sound_backend_name = sound, type(sound).__name__
+        elif sound == "browser":
+            self.sound_backend, self.sound_backend_name = BrowserBackend(self._emit), "browser"
+        elif sound == "aplay":
+            self.sound_backend, self.sound_backend_name = AplayBackend(), "aplay"
+        elif sound == "none":
+            self.sound_backend, self.sound_backend_name = NullBackend(), "none"
+        else:
+            raise ValueError("sound must be browser, aplay, none or an AudioBackend")
+        self.sound_muted = True  # owner choice; muted at every server start
+        self.director = None
+        self.last_cue = None
         self.world = SimWorld(seed, battery_pct)
         self.perception = SimCatPerception(self.world)
         self.video = video  # VideoSource or None
@@ -216,6 +252,11 @@ class Controller:
             self.session_seed = self.seed + self.sessions_started
             self.sessions_started += 1
             self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id)
+            if self.director is not None:
+                self.director.mute()
+            self.director = SoundDirector(self.sound_library, self.sound_backend, self.session_seed)
+            if not self.sound_muted:
+                self.director.unmute()
             self.decision = None
             self.phase = "preflight"
             self.preflight_deadline = now + PREFLIGHT_SECONDS
@@ -233,6 +274,7 @@ class Controller:
             self.commanded = 0.0
             if self.play is not None and self.phase in ("preflight", "running"):
                 self.play.emergency_stop()
+            self._silence()
             if not self.latched or self.reason == "catch-envelope":
                 self.latched = True
                 self.reason = reason
@@ -243,6 +285,7 @@ class Controller:
             if self.phase in ("preflight", "running"):
                 if self.play is not None:
                     self.play.end()
+                self._silence()
                 self.commanded = 0.0
                 self.phase = "ended"
                 if not self.latched or self.reason == "catch-envelope":
@@ -281,6 +324,34 @@ class Controller:
             (self.world.faults.add if active else self.world.faults.discard)(kind)
             self._emit("fault", {"kind": kind, "active": active})
 
+    # -- sound
+    def set_sound(self, muted):
+        with self.lock:
+            if muted is not True and muted is not False:
+                raise ApiError(400, "bad-sound", "muted must be a boolean")
+            self.sound_muted = muted
+            if self.director is not None:
+                (self.director.mute if muted else self.director.unmute)()
+            self._emit("sound-setting", {"muted": muted})
+
+    def _silence(self):
+        if self.director is not None and self.director.playing:
+            self.director._stop()  # stop playback now; the owner's mute choice is unchanged
+
+    def _cue(self, decision):
+        if self.director is None:
+            return
+        cue = self.director.on_decision(decision)
+        if cue.action != "none" or cue.reason.startswith("backend-error"):
+            self.last_cue = {"action": cue.action, "clip": cue.clip, "state": cue.state, "reason": cue.reason}
+        if cue.reason.startswith("backend-error") and not self.sound_muted:
+            self.sound_muted = True  # the director failed quiet; show it as muted
+            self._emit("sound-setting", {"muted": True, "reason": cue.reason})
+
+    def sound_wav(self, name):
+        clip = self.sound_library.get(name)
+        return None if clip is None else clip.wav_bytes()
+
     # -- control loop
     def tick(self):
         with self.lock:
@@ -305,6 +376,7 @@ class Controller:
                 was_latched = self.latched
                 d = self.play.tick(now, self.interlocks(now))
                 self.decision = d
+                self._cue(d)
                 if d.latched:
                     if not was_latched or (self.reason == "catch-envelope" and d.stop_cause != "catch-envelope"):
                         self.latched = True
@@ -405,6 +477,8 @@ class Controller:
                     "arm_refusal": self.arm_refusal if self.phase == "preflight" else None,
                 },
                 "video": self.video_info(),
+                "sound": {"muted": self.sound_muted, "backend": self.sound_backend_name,
+                          "last_cue": self.last_cue},
                 "faults": sorted(w.faults),
             }
 
@@ -564,6 +638,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, self.ctl.video_info())
             if path == MJPEG_PATH:
                 return self._mjpeg()
+            if path.startswith(SOUND_PATH) and path.endswith(".wav"):
+                data = self.ctl.sound_wav(path[len(SOUND_PATH):-4])
+                if data is None:
+                    raise ApiError(404, "not-found", "no such clip")
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
+                return None
             if path == "/api/v1/ws":
                 return self._websocket()
             if path.startswith("/api/"):
@@ -580,7 +665,8 @@ class Handler(BaseHTTPRequestHandler):
                 source = body.get("source") if isinstance(body.get("source"), str) else "api"
                 self.ctl.stop("emergency-stop", source[:32])
                 return self._send_json(200, self.ctl.status())
-            if path in ("/api/v1/session", "/api/v1/session/end", "/api/v1/session/rearm", "/api/v1/sim/fault"):
+            if path in ("/api/v1/session", "/api/v1/session/end", "/api/v1/session/rearm", "/api/v1/sim/fault",
+                        "/api/v1/sound"):
                 if not self._authorized():
                     raise ApiError(401, "unauthorized", "missing or wrong token")
                 if path == "/api/v1/session":
@@ -589,6 +675,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.ctl.end()
                 elif path == "/api/v1/session/rearm":
                     self.ctl.rearm()
+                elif path == "/api/v1/sound":
+                    self.ctl.set_sound(body.get("muted"))
                 else:
                     self.ctl.set_fault(body.get("kind"), body.get("active"))
                 return self._send_json(200, self.ctl.status())
@@ -790,7 +878,7 @@ def _env(name, default):
 def build_parser():
     parser = argparse.ArgumentParser(
         description="Tiri control app server (simulation only). Options can also be set "
-                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_TOKEN_FILE and TIRI_UI_DIR.")
+                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE and TIRI_UI_DIR.")
     parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(_env("PORT", "8765")))
     parser.add_argument("--seed", type=int, default=int(_env("SEED", "0")))
@@ -801,6 +889,8 @@ def build_parser():
                        help="read the token from this file, creating it (0600) if missing")
     parser.add_argument("--video", choices=("none", "demo"), default=_env("VIDEO", "none"),
                         help="demo: loop a synthetic clip in the video panel (display only)")
+    parser.add_argument("--sound", choices=SOUND_BACKENDS, default=_env("SOUND", "browser"),
+                        help="browser: cues go to UI clients that opt in; aplay: play on this host; none")
     parser.add_argument("--ui-dir", default=_env("UI_DIR", str(UI_DIR)), help="directory holding index.html and dist/")
     parser.add_argument("--verbose", action="store_true")
     return parser
@@ -818,7 +908,7 @@ def main(argv=None):
     else:
         token = secrets.token_urlsafe(18)
     video = DemoVideo() if args.video == "demo" else None
-    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video)
+    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound)
     server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir)
     server.start_loop()
 

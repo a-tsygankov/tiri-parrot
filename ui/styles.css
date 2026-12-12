@@ -75,6 +75,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .deadman[aria-pressed="true"] { background: var(--accent); border-style: solid; color: #fff; }
 .row.game { color: var(--muted); }
 .video-source { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--warn); }
+.local-sound { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
 
 .battery { position: relative; height: 34px; border-radius: 8px; background: #262a34; overflow: hidden; }

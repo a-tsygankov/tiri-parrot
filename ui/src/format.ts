@@ -116,6 +116,8 @@ export function describeEvent(e: AppEvent): string {
     case "state-change": return `State → ${describeState(String(d["to"] ?? ""))}`;
     case "fault": return `Sim fault ${String(d["kind"])} ${d["active"] ? "on" : "off"}`;
     case "rearm": return "Rearmed after catch";
+    case "sound": return d["action"] === "play" ? `Sound: ${String(d["clip"])}` : "Sound stopped";
+    case "sound-setting": return `Sound ${d["muted"] ? "muted" : "on"}${d["reason"] ? ` (${String(d["reason"])})` : ""}`;
     case "arm-refused": return `Preflight refused: ${describeReason(String(d["reason"] ?? ""))}`;
     case "server-start": return "Server started";
     default: return e.kind;
@@ -134,6 +136,20 @@ export function describeCat(status: string, distance: number | null, closing: nu
     return `${distance.toFixed(2)} m${trend}`;
   }
   return status === "absent" ? "not in view" : "unknown";
+}
+
+export function describeSoundBackend(backend: string): string {
+  switch (backend) {
+    case "browser": return "plays on devices that opt in below";
+    case "aplay": return "plays on the server's speaker";
+    case "none": return "no output (cues only)";
+    default: return backend;
+  }
+}
+
+/** Clip URLs come from the server's sound events; only same-origin allowlist paths are played. */
+export function isAllowedSoundUrl(url: unknown): url is string {
+  return typeof url === "string" && /^\/api\/v1\/sounds\/[a-z]+-\d+\.wav$/.test(url);
 }
 
 export function canArm(s: Status | null, authenticated: boolean): boolean {

@@ -80,6 +80,11 @@ export interface Status {
     preflight_deadline_s: number | null;
   };
   video: VideoInfo;
+  sound: {
+    muted: boolean;
+    backend: "browser" | "aplay" | "none" | string;
+    last_cue: { action: string; clip: string | null; state: string; reason: string } | null;
+  };
   faults: string[];
 }
 

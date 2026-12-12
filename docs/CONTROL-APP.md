@@ -17,7 +17,7 @@ The server prints a URL with a one-time token in the fragment (`/#token=...`). O
 
 Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
 
-Options (each also settable as `TIRI_<NAME>` in the environment): `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
+Options (each also settable as `TIRI_<NAME>` in the environment): `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
 
 ## Screen
 
@@ -55,6 +55,8 @@ Base path `/api/v1`. JSON in and out. Commands carry `Authorization: Bearer <tok
 | POST | `/session` | yes | `{"mode"?: "prey"}` | `Status`; 409 `session-active` if one is running |
 | POST | `/session/end` | yes | | `Status` |
 | POST | `/session/rearm` | yes | | `Status` with `behavior.rearm_pending_s` set; 409 `not-caught` unless the session is in `caught` |
+| POST | `/sound` | yes | `{"muted": bool}` | `Status` (owner mute; muted at every server start) |
+| GET | `/sounds/<clip>.wav` | no | | allowlisted clip from `sounds.make_library(1)`; 404 otherwise |
 | POST | `/sim/fault` | yes | `{"kind": FaultKind, "active": bool}` | `Status`; 404 when not simulating |
 | GET | `/video` | no | | `VideoInfo` |
 | GET | `/video.mjpeg` | no | | `multipart/x-mixed-replace; boundary=tiriframe` JPEG stream; 404 when there is no source |
@@ -125,6 +127,8 @@ Client to server:
     "arm_refusal": null             // play preflight refusal while in preflight
   },
   "video": {"available": true, "url": "/api/v1/video.mjpeg", "format": "mjpeg", "source": "synthetic-demo"},
+  "sound": {"muted": true, "backend": "browser",  // "browser" | "aplay" | "none"
+            "last_cue": {"action": "play", "clip": "rustle-1", "state": "retreat", "reason": "entered"}},
   "faults": ["cat-near"]            // simulation only, active injected faults
 }
 ```
@@ -139,7 +143,7 @@ Stop reasons shown with plain words in the UI: `emergency-stop` (owner pressed S
 {"schema": 1, "seq": 42, "t": 1765515138.2, "mono": 1234.56, "session": "s-...", "kind": "stop", "detail": {"reason": "operator-stop", "source": "ui"}}
 ```
 
-Kinds: `server-start`, `session-start`, `arm-refused`, `deadman-engaged`, `state-change`, `stop`, `rearm-requested`, `rearm`, `rearm-expired`, `session-end`, `fault`. This matches the JSONL event shape in ARCHITECTURE.md (schema version, session ID, UTC plus monotonic). Persisting it to disk is a later step.
+Kinds: `sound` (`{"action": "play", "clip", "gain", "url"}` or `{"action": "stop"}`), `sound-setting`, `server-start`, `session-start`, `arm-refused`, `deadman-engaged`, `state-change`, `stop`, `rearm-requested`, `rearm`, `rearm-expired`, `session-end`, `fault`. This matches the JSONL event shape in ARCHITECTURE.md (schema version, session ID, UTC plus monotonic). Persisting it to disk is a later step.
 
 ## Integration points for parallel work
 
@@ -148,6 +152,8 @@ Kinds: `server-start`, `session-start`, `arm-refused`, `deadman-engaged`, `state
 **Perception.** The simulated world implements `perception.CatPerception` with source `sim` (whole-room view). A real source will be a room camera (`room-camera`) or `vision.VideoPerception` on the robot's front camera (`front-camera`). A front-camera "no cat" counts as unknown and stops play, per PLAY.md.
 
 **Video.** `GET /api/v1/video` returns `{"available", "url", "format", "source"}`. `/api/v1/video.mjpeg` serves `VideoHub.mjpeg_chunks()`. Detections are `VideoHub.latest_detection_message()` relayed on the WebSocket: `{"type":"detection","t":..., "frame_t":..., "objects":[{"label":"cat","confidence":0.9,"bbox":[x,y,w,h], "distance_m": number|null}]}` with bbox in 0..1 image fractions. With `--video demo` the clip is synthetic and display only; the behavior keeps using the simulated world. Feeding `VideoPerception` into the session is a later step that needs real footage and calibration first.
+
+**Sound.** Each session has a `sound_cues.SoundDirector` (seeded with the session seed) fed every Decision after the gate, so sound follows the prey state and can never change motion (a test compares motion with sound on and off). It is muted at every server start; the owner unmutes from the Sound card. STOP and End stop playback at once without changing the mute choice; a backend error mutes and shows the reason. `--sound browser` (default) plays nothing on the server: cues become `sound` events and a browser tab that ticked "Play on this device" plays the allowlisted WAV at the cue gain (the UI accepts only `/api/v1/sounds/<kind>-<n>.wav` URLs). `--sound aplay` plays on the server's speaker (the HA box), `--sound none` only records cues. The robot's own speaker is never used (AUDIO.md, SOUND-PLAN.md).
 
 **HA bridge.** The bridge serves this same contract from the Home Assistant box. The UI uses relative URLs, so it can be served by either host. Home Assistant itself gets telemetry and request-to-play only, never start or motion (ARCHITECTURE.md layer 6).
 

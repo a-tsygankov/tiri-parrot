@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  batteryLevel, canArm, canEnd, describeCat, describeEvent, describeRefusal, describeReason, describeState, fmtDuration, fmtNumber,
+  batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeRefusal, describeReason, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "../src/format.js";
 import type { Status } from "../src/types.js";
@@ -92,4 +92,13 @@ test("end is offered while armed or caught, not after a fault", () => {
   assert.equal(canEnd(mk("caught", "latched", true)), true);
   assert.equal(canEnd(mk("fault", "latched", false)), false);
   assert.equal(canEnd(mk("ended", "idle", false)), false);
+});
+
+test("only allowlisted same-origin clip URLs are playable", () => {
+  assert.equal(isAllowedSoundUrl("/api/v1/sounds/rustle-1.wav"), true);
+  assert.equal(isAllowedSoundUrl("https://evil.example/x.wav"), false);
+  assert.equal(isAllowedSoundUrl("/api/v1/sounds/../x.wav"), false);
+  assert.equal(isAllowedSoundUrl(42), false);
+  assert.match(describeSoundBackend("browser"), /opt in/);
+  assert.equal(describeSoundBackend("custom"), "custom");
 });

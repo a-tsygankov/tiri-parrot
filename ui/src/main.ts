@@ -2,7 +2,7 @@
 import { ApiError, ControlClient, type LinkState } from "./api.js";
 import { Deadman } from "./deadman.js";
 import {
-  batteryLevel, canArm, canEnd, describeCat, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
+  batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
 import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
@@ -35,6 +35,7 @@ let authenticated = false;
 let link: LinkState = "connecting";
 const events: AppEvent[] = [];
 let lastSeq = 0;
+let live = false; // events from the initial history load are not played
 
 const client = new ControlClient(wsUrl(location), { onMessage, onLink }, token);
 const deadman = new Deadman(
@@ -76,9 +77,28 @@ function onMessage(msg: ServerMessage): void {
   render();
 }
 
+// --- sound on this device (browser backend): opt-in per tab, never above the cue gain
+let localAudio: HTMLAudioElement | null = null;
+function handleSoundEvent(e: AppEvent): void {
+  if (e.kind !== "sound" || !($("local-sound") as HTMLInputElement).checked) return;
+  const d = e.detail;
+  if (d["action"] === "stop") {
+    localAudio?.pause();
+    return;
+  }
+  const url = d["url"];
+  const gain = Number(d["gain"]);
+  if (d["action"] !== "play" || !isAllowedSoundUrl(url) || !(gain >= 0 && gain <= 1)) return;
+  localAudio?.pause();
+  localAudio = new Audio(url);
+  localAudio.volume = gain;
+  void localAudio.play().catch(() => showBanner("This browser blocked sound. Tap the page, then try again."));
+}
+
 function pushEvent(e: AppEvent): void {
   if (e.seq <= lastSeq) return;
   lastSeq = e.seq;
+  if (live) handleSoundEvent(e);
   events.unshift(e);
   events.length = Math.min(events.length, MAX_EVENTS);
 }
@@ -130,6 +150,10 @@ async function command(fn: () => Promise<Status>): Promise<void> {
 $("arm").addEventListener("click", () => void command(() => client.arm()));
 $("end").addEventListener("click", () => { deadman.release(); void command(() => client.end()); });
 $("rearm").addEventListener("click", () => void command(() => client.rearm()));
+$("sound-toggle").addEventListener("click", () => void command(() => client.setSound(!(status?.sound.muted ?? true))));
+$("local-sound").addEventListener("change", (ev) => {
+  if (!(ev.target as HTMLInputElement).checked) localAudio?.pause();
+});
 
 // --- simulator faults
 const faultBox = $("faults");
@@ -256,6 +280,14 @@ function render(): void {
 
   renderVideo(s);
 
+  setText("sound-state", s.sound.muted ? "Muted" : "On");
+  setText("sound-backend", describeSoundBackend(s.sound.backend));
+  setText("sound-toggle", s.sound.muted ? "Unmute sounds" : "Mute sounds");
+  ($("sound-toggle") as HTMLButtonElement).disabled = !token;
+  ($("local-sound-row") as HTMLElement).hidden = s.sound.backend !== "browser";
+  const cue = s.sound.last_cue;
+  setText("sound-last", cue ? (cue.action === "play" ? `${cue.clip} (${cue.state})` : `${cue.action} (${cue.reason})`) : "—");
+
   const list = $("events");
   if (list.dataset["seq"] !== String(lastSeq)) {
     list.dataset["seq"] = String(lastSeq);
@@ -283,5 +315,5 @@ async function loadInitialEvents(): Promise<void> {
 
 if (!token) showBanner("Read-only view. STOP still works.");
 client.connect();
-void loadInitialEvents();
+void loadInitialEvents().finally(() => { live = true; });
 setInterval(render, 250); // keeps the staleness indicator honest when frames stop

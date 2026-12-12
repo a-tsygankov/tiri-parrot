@@ -96,6 +96,10 @@ export class ControlClient {
     return this.post("/session/rearm", {}, true);
   }
 
+  setSound(muted: boolean): Promise<Status> {
+    return this.post("/sound", { muted }, true);
+  }
+
   setFault(kind: FaultKind, active: boolean): Promise<Status> {
     return this.post("/sim/fault", { kind, active }, true);
   }
