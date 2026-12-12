@@ -68,3 +68,6 @@ PR #8 review added a fail-closed check for ambiguous Windows adapter output. The
 ## Single Wi-Fi bench merge and acknowledgment reporting
 
 PR #8 merged at 70683c3. Local branch codex/diagnostic-request-ack adds a passive request acknowledgment field. A loopback peer acknowledged a settings query without sending any values; the fields remained unknown. Live settings, firmware, and native PCM remain unverified.
+
+## Latest offline settings work
+PR #9 merged at daff468. Local branch codex/settings-end-event tracks the settings end event independently of the request acknowledgment and individual values. Loopback verification passed. Firmware and native audio availability on the owned robot remain unverified.

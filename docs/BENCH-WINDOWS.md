@@ -31,3 +31,5 @@ powershell.exe -NoProfile -File .\scripts\bench-wifi.ps1 -Live -ProbeMode settin
 ```
 
 This runs one discovery and one settings observation, with the same adapter and route checks. It produces one settings line. Use it as the first query in a new supervised session. A successful read would demonstrate that settings can be obtained in that condition. It would not establish the cause of an earlier silent read.
+
+In settings mode, `settings_end_observed` reports receipt of the ARCommands AllSettingsChanged end event during the observation window. Read it alongside the individual fields. For example, a reported volume of 0 and a null firmware version mean the host received the volume and still lacks the firmware reading, even if the end event arrived. Older reports omit this field.

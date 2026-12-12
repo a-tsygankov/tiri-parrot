@@ -55,6 +55,18 @@ class DiagnosticsTests(unittest.TestCase):
             diag.record(4, 126, packet, report)
         self.assertTrue(all(value is None for value in report.values()))
 
+    def test_settings_end_keeps_missing_readings_unknown(self):
+        report = {"settings_end_observed": False, "firmware_version": None, "audio_theme": None}
+        for packet in ("00050000", "0003000001"):
+            diag.record(4, 126, bytes.fromhex(packet), report)
+        self.assertFalse(report["settings_end_observed"])
+        diag.record(4, 126, bytes.fromhex("030d000000"), report)
+        diag.record(4, 126, bytes.fromhex("00030000"), report)
+        self.assertTrue(report["settings_end_observed"])
+        self.assertEqual(report["audio_volume_percent"], 0)
+        self.assertIsNone(report["firmware_version"])
+        self.assertIsNone(report["audio_theme"])
+
     def test_silent_peer_leaves_readings_unknown(self):
         for settings in (False, True):
             with self.subTest(settings=settings):
@@ -120,7 +132,8 @@ class DiagnosticsTests(unittest.TestCase):
                 if settings:
                     udp.sendto(bytes.fromhex("027f001500000000030300312e39392e3000485700"
                                              "027f010c000000030d000022"
-                                             "027f020f000000030d010002000000"), address)
+                                             "027f020f000000030d010002000000"
+                                             "027f030b00000000030000"), address)
                 # Two events and one synthetic ARStream fragment share a datagram.
                 udp.sendto(bytes.fromhex("047e070c000000000501004a"
                                          "047e080f0000000313000001000000"
@@ -137,6 +150,7 @@ class DiagnosticsTests(unittest.TestCase):
                 done.result()
         missing = silent or ack_only
         if settings:
+            self.assertEqual(result.pop("settings_end_observed"), not missing)
             self.assertEqual(result.pop("firmware_version"), None if missing else "1.99.0")
             self.assertEqual(result.pop("audio_theme"), None if missing else "insect")
             self.assertEqual(result.pop("audio_volume_percent"), None if missing else 34)
