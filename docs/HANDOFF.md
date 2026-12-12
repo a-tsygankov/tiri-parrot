@@ -50,3 +50,17 @@ PR #6 merged at 5f28f0e. Branch codex/diagnostic-silence adds a received UDP dat
 ## PR #7 review
 
 The read-only diagnostic report counts UDP datagrams from the selected IP. A mock transport verified unknown data, a short datagram, and an unrelated sender in the same observation. Battery and camera remained unknown. The next bench milestone is still supervised route and device verification.
+
+## Built-in Wi-Fi bench procedure
+The owner reports the charging LED is green. The [Windows bench guide](BENCH-WINDOWS.md) and scripts/bench-wifi.ps1 are ready locally on codex/single-wifi-bench. The user can run two supervised read-only probes while this chat is offline. Actual charge percentage, firmware, camera state and audio settings await those results.
+
+The single-adapter wrapper accepts a custom robot Wi-Fi name. The first user attempt stopped at the former factory-prefix check, before discovery. Next: repeat the supervised command using the exact robot network name.
+
+## First supervised bench result — 2026-12-12 02:20 UTC
+
+Discovery succeeded on both reads. The state read received 12 peer UDP datagrams and reported 8% battery and camera streaming state enabled. It saw zero camera fragments and zero malformed datagrams. The settings read received zero UDP datagrams, so firmware version, stock volume and theme remain unknown. No live ALSA evidence was collected. The earlier green charging indicator and this one low reading do not establish pack capacity. Pause live checks at this charge level. Next offline task: examine the settings request/session sequence before a future supervised retry.
+
+## Settings silence investigation
+The default wrapper opens two discovery sessions with independently bound UDP sockets. A synthetic peer retaining the first receive port reproduced a silent second session; this behavior has not been observed directly on the robot. A first-query settings-only option is documented in BENCH-WINDOWS.md. Battery readiness and operator supervision remain prerequisites for another live session.
+
+PR #8 review added a fail-closed check for ambiguous Windows adapter output. The single-adapter wrapper and route checks passed offline verification.
