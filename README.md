@@ -16,6 +16,6 @@ python -m unittest discover -s tests -v
 python -m tiri_parrot.demo
 ```
 
-The simulator produces intentions only. For read-only connectivity, telemetry and camera checks, run `python -m tiri_parrot.diagnostics` (offline by default). The explicit bench options are documented in [Architecture](docs/ARCHITECTURE.md). No pet-facing safety certification is implied.
+GitHub Actions runs both commands on Linux and Windows for every pull request (see `.github/workflows/ci.yml`). The simulator produces intentions only. For read-only connectivity, telemetry and camera checks, run `python -m tiri_parrot.diagnostics` (offline by default). The explicit bench options are documented in [Architecture](docs/ARCHITECTURE.md). No pet-facing safety certification is implied.
 
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).

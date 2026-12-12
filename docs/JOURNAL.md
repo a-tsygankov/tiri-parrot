@@ -190,3 +190,9 @@
 ## 2026-12-12 04:05 UTC — version evidence PR
 
 - Owner asked to finish and merge codex/firmware-version-evidence. Windows Python: `python -m unittest discover -s tests` ran 29 in 2.187s, OK (one symlink skip). `python -m tiri_parrot.demo` reproduced 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. `git diff --check origin/main...HEAD` passed. Docs-only change; no robot contact. Next: `git push -u origin codex/firmware-version-evidence`, open PR, merge with `--match-head-commit`, fast-forward main.
+
+## 2026-12-12 04:40 UTC — offline CI workflow
+
+- Owner asked for CI. Branch claude/project-thread-jrkteb adds .github/workflows/ci.yml: matrix ubuntu-latest and windows-latest × Python 3.11 and 3.13, read-only token, 10 minute timeout. Steps: `python -m unittest discover -s tests -v`; `python -m tiri_parrot.demo` with a check that the last line is `speed=0.00m/s ... latched`; on Windows only, `powershell.exe -NoProfile -File tests/bench-wifi-name.ps1` (all network, adapter and python calls mocked in the test). No live diagnostics, no robot contact.
+- Linux cloud container, Python 3.13.18: `python3 -m unittest discover -s tests` ran 29 in 2.021s, OK (skipped=1, Windows junction). `python3 -m tiri_parrot.demo` returned 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0s, ending latched. Ran the workflow's demo-check script locally with bash -eo pipefail; it passed. Windows and Python 3.11 results come from the first hosted CI run (recorded in the PR).
+- Fixed the HANDOFF line that still called codex/firmware-version-evidence a local branch; it merged as PR #13 at 63aa62f. Next: confirm all four CI jobs pass, then rely on them as a pre-merge check.
