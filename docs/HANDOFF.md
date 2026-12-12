@@ -75,3 +75,7 @@ PR #9 merged at daff468. Local branch codex/settings-end-event tracks the settin
 ## Latest merge and bench report isolation
 
 PR #10 merged at 56b6ddc. Local branch codex/isolate-bench-test-reports keeps wrapper-test JSON lines in memory. Older local/bench-*.jsonl files include synthetic reports; check the result mode or fixture marker before interpreting them. The physical robot was last observed at 8% charge.
+
+## Interrupted bench observations
+
+PR #11 merged at a408d9a. On local branch codex/bench-partial-reports, mock Windows runs verify that a route change between reads preserves the state record and prevents the settings query. A settings process returning an error report preserves both lines. These are offline test observations only.

@@ -9,11 +9,16 @@ function Read-Host { $enteredName }
 function Get-CimInstance { [pscustomobject]@{DHCPEnabled=$true; DHCPServer='192.168.2.1'} }
 function Find-NetRoute {
     [pscustomobject]@{InterfaceIndex=7; IPAddress='192.168.2.8'; AddressState='Preferred'}
-    [pscustomobject]@{InterfaceIndex=7; NextHop='0.0.0.0'; DestinationPrefix='192.168.2.0/24'}
+    $routeIndex = if ($fault -eq 'route-change' -and $queries.Count -gt 0) { 8 } else { 7 }
+    [pscustomobject]@{InterfaceIndex=$routeIndex; NextHop='0.0.0.0'; DestinationPrefix='192.168.2.0/24'}
 }
 function python {
     $global:LASTEXITCODE = 0
     $queries.Add(($args -join ' '))
+    if ($fault -eq 'settings-error' -and $args -contains '--settings') {
+        $global:LASTEXITCODE = 1
+        return '{"fixture":true,"error":"TimeoutError"}'
+    }
     '{"fixture":true}'
 }
 # Capture fixture reports in memory so they cannot enter the operator's report directory.
@@ -24,8 +29,12 @@ function Add-Content {
     }
     $row = ConvertFrom-Json $Value
     if ($row.result.fixture -ne $true) { throw 'Missing fixture result' }
+    if ($fault -eq 'settings-error' -and $row.probe -eq 'settings' -and $row.result.error -ne 'TimeoutError') {
+        throw 'Settings error missing from saved fixture'
+    }
     $reports[$LiteralPath].Add($row.probe)
 }
+$fault = 'none'
 $reports = @{}
 $ErrorActionPreference = 'Stop'
 $queries = New-Object 'System.Collections.Generic.List[string]'
@@ -63,3 +72,18 @@ if (($sequences -join ';') -ne 'settings;state;state,settings') {
     throw 'Unexpected fixture report grouping'
 }
 'Fixture report isolation checks passed'
+
+foreach ($fault in 'route-change', 'settings-error') {
+    $queries.Clear()
+    $reports.Clear()
+    $expectedError = if ($fault -eq 'route-change') { 'direct route' } else { 'settings failed' }
+    $expectedProbes = if ($fault -eq 'route-change') { 'state' } else { 'state,settings' }
+    try { & $wrapper -Live; throw 'Expected supervised run to stop' }
+    catch { if ($_.Exception.Message -notmatch $expectedError) { throw } }
+    $savedProbes = $reports.Values | ForEach-Object { $_ -join ',' }
+    if ($reports.Count -ne 1 -or $savedProbes -ne $expectedProbes -or
+        $queries.Count -ne $expectedProbes.Split(',').Length) {
+        throw "Unexpected report or query count after $fault"
+    }
+}
+'Interrupted bench report checks passed'
