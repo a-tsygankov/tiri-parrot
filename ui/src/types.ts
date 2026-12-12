@@ -7,12 +7,12 @@ export type BehaviorState =
   | "idle" | "preflight" | "invite" | "observe" | "retreat" | "pause"
   | "freeze" | "caught" | "cooldown" | "ended" | "fault";
 
-export type Mode = "nervous" | "runaway";
+export type Mode = "prey";
 
-export type FaultKind = "link-loss" | "stale-camera" | "cat-near" | "blocked-path" | "low-battery";
+export type FaultKind = "link-loss" | "stale-camera" | "cat-near" | "cat-hidden" | "blocked-path" | "low-battery";
 
 export const FAULT_KINDS: readonly FaultKind[] = [
-  "link-loss", "stale-camera", "cat-near", "blocked-path", "low-battery",
+  "link-loss", "stale-camera", "cat-near", "cat-hidden", "blocked-path", "low-battery",
 ];
 
 export interface Speed {
@@ -32,6 +32,7 @@ export interface VideoInfo {
   available: boolean;
   url: string | null;
   format?: "mjpeg" | null;
+  source?: string | null;
 }
 
 export interface Status {
@@ -59,14 +60,21 @@ export interface Status {
     intent_reason: string | null;
     proposed: Speed | null;
     allowed: Speed | null;
+    can_rearm: boolean;
+    rearm_pending_s: number | null;
   };
   perception: {
+    cat_status: "present" | "absent" | "unknown" | string;
     cat_distance_m: number | null;
+    closing_speed_mps: number | null;
+    source: string;
     observation_age_s: number | null;
     retreat_clear: boolean;
   };
   session: {
     id: string | null;
+    seed: number | null;
+    arm_refusal: string | null;
     elapsed_s: number | null;
     limit_s: number;
     preflight_deadline_s: number | null;

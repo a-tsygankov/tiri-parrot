@@ -46,37 +46,60 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(s["safety"]["state"], "idle")
         self.assertEqual(s["behavior"]["state"], "idle")
         self.assertEqual(set(s["safety"]["interlocks"]), {"owner", "link", "battery", "fresh_observation", "path_clear"})
-        self.assertEqual(s["video"], {"available": False, "url": None, "format": None})
+        self.assertEqual(s["video"], {"available": False, "url": None, "format": None, "source": None})
+        self.assertEqual(s["perception"]["cat_status"], "present")
         json.dumps(s)  # serialisable
 
     def test_arm_waits_for_deadman_then_times_out(self):
         ctl, clock = make()
-        ctl.start("runaway")
+        ctl.start()
         s = ctl.status()
         self.assertEqual((s["safety"]["state"], s["behavior"]["state"]), ("armed", "preflight"))
         self.assertEqual(s["session"]["preflight_deadline_s"], cs.PREFLIGHT_SECONDS)
+        self.assertEqual(s["session"]["seed"], 1)
         run_for(ctl, clock, cs.PREFLIGHT_SECONDS + 0.1)
         s = ctl.status()
         self.assertTrue(s["safety"]["latched"])
         self.assertEqual(s["safety"]["reason"], "deadman-not-engaged")
         self.assertEqual(s["robot"]["commanded_speed_mps"], 0.0)
 
+    def test_play_preflight_refusal_is_shown_and_retried(self):
+        ctl, clock = make()
+        ctl.set_fault("cat-hidden", True)
+        ctl.start()
+        run_for(ctl, clock, 0.5, hold="a")
+        s = ctl.status()
+        self.assertEqual(s["behavior"]["state"], "preflight")
+        self.assertEqual(s["session"]["arm_refusal"], "unknown-cat")
+        self.assertFalse(s["safety"]["latched"])
+        ctl.set_fault("cat-hidden", False)
+        run_for(ctl, clock, 0.2, hold="a")
+        self.assertNotEqual(ctl.status()["behavior"]["state"], "preflight")
+        # a refusal that persists to the deadline becomes the latched reason
+        ctl2, clock2 = make()
+        ctl2.set_fault("cat-hidden", True)
+        ctl2.start()
+        run_for(ctl2, clock2, cs.PREFLIGHT_SECONDS + 0.1, hold="a")
+        self.assertEqual(ctl2.status()["safety"]["reason"], "unknown-cat")
+
     def test_second_arm_is_refused_while_active(self):
         ctl, _ = make()
-        ctl.start("nervous")
+        ctl.start()
         with self.assertRaises(cs.ApiError) as err:
-            ctl.start("nervous")
+            ctl.start()
         self.assertEqual(err.exception.status, 409)
+        ctl2, _ = make()
         with self.assertRaises(cs.ApiError):
-            ctl.start("chase")  # unknown modes are rejected even when idle
+            ctl2.start("chase")  # unknown modes are rejected
 
     def test_deadman_runs_session_and_release_latches_interlock(self):
         ctl, clock = make()
-        ctl.start("runaway")
+        ctl.start("prey")
         run_for(ctl, clock, 1.0, hold="a")
         s = ctl.status()
         self.assertFalse(s["safety"]["latched"], s["safety"])
-        self.assertIn(s["behavior"]["state"], {"observe", "retreat"})
+        self.assertIn(s["behavior"]["state"], {"invite", "observe", "retreat", "pause", "freeze"})
+        self.assertIsNotNone(s["behavior"]["allowed"])
         self.assertTrue(s["safety"]["owner_held"])
         ctl.set_deadman("a", False)
         run_for(ctl, clock, 0.1)
@@ -87,7 +110,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_missed_heartbeat_counts_as_release(self):
         ctl, clock = make()
-        ctl.start("nervous")
+        ctl.start()
         run_for(ctl, clock, 0.5, hold="a")
         run_for(ctl, clock, cs.DEADMAN_MAX_AGE + 0.1)  # no heartbeats
         self.assertEqual(ctl.status()["safety"]["reason"], "interlock")
@@ -95,7 +118,7 @@ class ControllerTests(unittest.TestCase):
     def test_hold_before_arming_does_not_count(self):
         ctl, clock = make()
         ctl.set_deadman("a", True)
-        ctl.start("nervous")
+        ctl.start()
         run_for(ctl, clock, 0.1)
         self.assertEqual(ctl.status()["behavior"]["state"], "preflight")
 
@@ -107,32 +130,101 @@ class ControllerTests(unittest.TestCase):
 
     def test_stop_during_session_latches_until_new_session(self):
         ctl, clock = make()
-        ctl.start("runaway")
+        ctl.start()
         run_for(ctl, clock, 0.5, hold="a")
         ctl.stop("emergency-stop", "test")
         run_for(ctl, clock, 1.0, hold="a")
         s = ctl.status()
         self.assertEqual(s["safety"]["reason"], "emergency-stop")
+        self.assertEqual(s["behavior"]["state"], "fault")
         self.assertEqual(s["robot"]["commanded_speed_mps"], 0.0)
-        ctl.start("runaway")  # a new session is the only way out
+        ctl.start()  # a new session is the only way out
         self.assertFalse(ctl.status()["safety"]["latched"])
 
     def test_injected_faults_latch_with_their_reason(self):
-        cases = {"link-loss": "interlock", "low-battery": "interlock",
-                 "stale-camera": "stale-observation", "cat-near": "freeze-for-catch",
-                 "blocked-path": "blocked-path"}
-        for kind, reason in cases.items():
+        cases = {"link-loss": ("interlock", "fault"), "low-battery": ("interlock", "fault"),
+                 "stale-camera": ("stale-observation", "fault"), "cat-hidden": ("unknown-cat", "fault"),
+                 "cat-near": ("catch-envelope", "caught")}
+        for kind, (reason, state) in cases.items():
             with self.subTest(kind=kind):
                 ctl, clock = make()
-                ctl.start("runaway")
+                ctl.start()
                 run_for(ctl, clock, 0.5, hold="a")
                 self.assertFalse(ctl.status()["safety"]["latched"])
                 ctl.set_fault(kind, True)
                 run_for(ctl, clock, 0.6, hold="a")
                 s = ctl.status()
-                self.assertEqual(s["safety"]["reason"], reason)
+                self.assertEqual((s["safety"]["reason"], s["behavior"]["state"]), (reason, state))
                 self.assertEqual(s["robot"]["commanded_speed_mps"], 0.0)
                 self.assertIn(kind, s["faults"])
+
+    def test_blocked_path_freezes_without_motion(self):
+        ctl, clock = make()
+        ctl.start()
+        run_for(ctl, clock, 0.5, hold="a")
+        ctl.set_fault("blocked-path", True)
+        for _ in range(40):
+            run_for(ctl, clock, cs.TICK_SECONDS, hold="a")
+            self.assertEqual(ctl.commanded, 0.0)
+        self.assertFalse(ctl.status()["safety"]["interlocks"]["path_clear"])
+
+    def test_catch_and_rearm(self):
+        ctl, clock = make()
+        ctl.start()
+        run_for(ctl, clock, 0.5, hold="a")
+        with self.assertRaises(cs.ApiError) as err:
+            ctl.rearm()
+        self.assertEqual(err.exception.code, "not-caught")
+        ctl.set_fault("cat-near", True)
+        run_for(ctl, clock, 0.2, hold="a")
+        s = ctl.status()
+        self.assertTrue(s["behavior"]["can_rearm"])
+        self.assertEqual((s["behavior"]["state"], s["safety"]["reason"]), ("caught", "catch-envelope"))
+        ctl.set_deadman("a", False)  # letting go while caught keeps the catch
+        run_for(ctl, clock, 0.5)
+        self.assertEqual(ctl.status()["safety"]["reason"], "catch-envelope")
+        ctl.rearm()  # cat still close and no hold: the request waits
+        run_for(ctl, clock, 0.5)
+        s = ctl.status()
+        self.assertTrue(s["safety"]["latched"])
+        self.assertIsNotNone(s["behavior"]["rearm_pending_s"])
+        ctl.set_fault("cat-near", False)
+        ctl.world.cat_distance_m = 2.5
+        run_for(ctl, clock, 0.3)
+        self.assertTrue(ctl.status()["safety"]["latched"])  # still needs the deadman
+        run_for(ctl, clock, 0.3, hold="a")
+        s = ctl.status()
+        self.assertFalse(s["safety"]["latched"], s["safety"])
+        self.assertIsNone(s["behavior"]["rearm_pending_s"])
+        self.assertNotIn(s["behavior"]["state"], {"caught", "fault"})
+
+    def test_rearm_request_expires(self):
+        ctl, clock = make()
+        ctl.start()
+        run_for(ctl, clock, 0.5, hold="a")
+        ctl.set_fault("cat-near", True)
+        run_for(ctl, clock, 0.2, hold="a")
+        ctl.rearm()
+        run_for(ctl, clock, cs.REARM_SECONDS + 0.2, hold="a")  # cat never leaves
+        s = ctl.status()
+        self.assertEqual(s["safety"]["reason"], "catch-envelope")
+        self.assertIsNone(s["behavior"]["rearm_pending_s"])
+        self.assertIn("rearm-expired", [e["kind"] for e in ctl.recent_events(200)])
+
+    def test_stop_while_caught_is_a_fault(self):
+        ctl, clock = make()
+        ctl.start()
+        run_for(ctl, clock, 0.5, hold="a")
+        ctl.set_fault("cat-near", True)
+        run_for(ctl, clock, 0.2, hold="a")
+        ctl.stop("emergency-stop", "test")
+        run_for(ctl, clock, 0.2, hold="a")
+        s = ctl.status()
+        self.assertEqual(s["safety"]["reason"], "emergency-stop")
+        self.assertFalse(s["behavior"]["can_rearm"])
+        self.assertEqual(s["behavior"]["state"], "fault")
+        with self.assertRaises(cs.ApiError):
+            ctl.rearm()
 
     def test_bad_fault_arguments(self):
         ctl, _ = make()
@@ -140,46 +232,58 @@ class ControllerTests(unittest.TestCase):
             with self.assertRaises(cs.ApiError):
                 ctl.set_fault(kind, active)
 
-    def test_never_moves_while_latched_or_unarmed(self):
+    def test_never_moves_while_latched_or_unarmed_and_respects_cap(self):
         ctl, clock = make(seed=7)
         for _ in range(200):
             clock.t += cs.TICK_SECONDS
             ctl.set_deadman("a", True)
             ctl.tick()
             self.assertEqual(ctl.commanded, 0.0)
-        ctl.start("runaway")
+        ctl.start()
         moved = False
-        for _ in range(400):
+        for _ in range(int(60 / cs.TICK_SECONDS)):
             clock.t += cs.TICK_SECONDS
             ctl.set_deadman("a", True)
             ctl.tick()
             if ctl.latched:
                 self.assertEqual(ctl.commanded, 0.0)
             moved |= ctl.commanded > 0
-            self.assertLessEqual(ctl.commanded, cs.Simulator.MAX_SPEED)
-        self.assertTrue(moved, "runaway session never produced a retreat")
+            self.assertLessEqual(ctl.commanded, cs.LIMITS.max_speed_mps)
+        self.assertTrue(moved, "a minute of play never produced a retreat")
 
-    def test_session_timeout(self):
+    def test_session_ends_by_itself(self):
         ctl, clock = make()
-        ctl.start("nervous")
-        ctl.world.cat_distance_m = 3.0
-        ctl.world.rng.gauss = lambda *_: 0.0  # keep the cat far away
-        run_for(ctl, clock, cs.Simulator.SESSION_SECONDS + 0.2, hold="a")
-        self.assertEqual(ctl.status()["safety"]["reason"], "timeout")
-
-    def test_end_and_rearm(self):
-        ctl, clock = make()
-        ctl.start("nervous")
-        run_for(ctl, clock, 0.3, hold="a")
-        with self.assertRaises(cs.ApiError) as err:
-            ctl.rearm()
-        self.assertEqual(err.exception.code, "not-caught")
-        ctl.end()
+        ctl.start()
+        run_for(ctl, clock, cs.LIMITS.session_s + 0.5, hold="a")
         s = ctl.status()
         self.assertEqual(s["behavior"]["state"], "ended")
-        self.assertEqual(s["safety"]["reason"], "session-ended")
         self.assertEqual(s["safety"]["state"], "idle")
-        ctl.start("nervous")
+        self.assertEqual(s["robot"]["commanded_speed_mps"], 0.0)
+        ctl.start()
+
+    def test_owner_end(self):
+        ctl, clock = make()
+        ctl.start()
+        run_for(ctl, clock, 0.3, hold="a")
+        ctl.end()
+        run_for(ctl, clock, 0.2, hold="a")
+        s = ctl.status()
+        self.assertEqual(s["behavior"]["state"], "ended")
+        self.assertEqual(s["safety"]["reason"], "owner-ended")
+        self.assertEqual(s["safety"]["state"], "idle")
+        ctl.start()
+
+    def test_same_seed_same_decisions(self):
+        runs = []
+        for _ in range(2):
+            ctl, clock = make(seed=11)
+            ctl.start()
+            trace = []
+            for _ in range(400):
+                run_for(ctl, clock, cs.TICK_SECONDS, hold="a")
+                trace.append((ctl.status()["behavior"]["state"], ctl.commanded))
+            runs.append(trace)
+        self.assertEqual(runs[0], runs[1])
 
     def test_events_are_ordered_and_bounded(self):
         ctl, clock = make()
@@ -267,11 +371,11 @@ class ServerTests(unittest.TestCase):
     def test_rest_contract(self):
         status, body = self.request("GET", "/api/v1/status")
         self.assertEqual((status, body["schema"]), (200, 1))
-        self.assertEqual(self.request("POST", "/api/v1/session", {"mode": "nervous"})[0], 401)
-        self.assertEqual(self.request("POST", "/api/v1/session", {"mode": "nervous"}, token="wrong")[0], 401)
-        status, body = self.request("POST", "/api/v1/session", {"mode": "nervous"}, token="secret-token")
+        self.assertEqual(self.request("POST", "/api/v1/session", {})[0], 401)
+        self.assertEqual(self.request("POST", "/api/v1/session", {}, token="wrong")[0], 401)
+        status, body = self.request("POST", "/api/v1/session", {}, token="secret-token")
         self.assertEqual((status, body["behavior"]["state"]), (200, "preflight"))
-        status, body = self.request("POST", "/api/v1/session", {"mode": "nervous"}, token="secret-token")
+        status, body = self.request("POST", "/api/v1/session", {}, token="secret-token")
         self.assertEqual((status, body["error"]), (409, "session-active"))
         status, body = self.request("POST", "/api/v1/stop", {})  # no token needed
         self.assertEqual((status, body["safety"]["reason"]), (200, "emergency-stop"))
@@ -289,7 +393,7 @@ class ServerTests(unittest.TestCase):
             first = ws_recv_until(rfile, lambda m: m["type"] == "status")
             self.assertEqual(first["status"]["schema"], 1)
             # unauthenticated deadman is ignored
-            self.request("POST", "/api/v1/session", {"mode": "runaway"}, token="secret-token")
+            self.request("POST", "/api/v1/session", {"mode": "prey"}, token="secret-token")
             ws_send(sock, {"type": "deadman", "held": True})
             time.sleep(0.2)
             self.assertEqual(self.controller.status()["behavior"]["state"], "preflight")
@@ -310,7 +414,7 @@ class ServerTests(unittest.TestCase):
         sock, rfile, *_ = ws_connect(self.port)
         ws_send(sock, {"type": "hello", "token": "secret-token"})
         ws_recv_until(rfile, lambda m: m["type"] == "hello-ack")
-        self.request("POST", "/api/v1/session", {"mode": "nervous"}, token="secret-token")
+        self.request("POST", "/api/v1/session", {}, token="secret-token")
         for _ in range(4):
             ws_send(sock, {"type": "deadman", "held": True})
             time.sleep(0.05)
@@ -328,3 +432,56 @@ class ServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VideoServerTests(unittest.TestCase):
+    """--video demo: synthetic clip through VideoHub, served as MJPEG; display only."""
+
+    def setUp(self):
+        self.controller = cs.Controller(seed=3, video=cs.DemoVideo(fps=30, frames=3, width=64, height=48))
+        self.server = cs.ControlServer(("127.0.0.1", 0), self.controller, "secret-token")
+        self.server.start_loop()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.port = self.server.server_address[1]
+        deadline = time.monotonic() + 10
+        while self.controller.video.hub.latest_frame() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_status_mjpeg_and_detections(self):
+        info = self.controller.status()["video"]
+        self.assertEqual(info, {"available": True, "url": cs.MJPEG_PATH, "format": "mjpeg", "source": "synthetic-demo"})
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", cs.MJPEG_PATH)
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertTrue(res.getheader("Content-Type").startswith("multipart/x-mixed-replace"))
+        head = res.read(200)
+        self.assertIn(b"--tiriframe\r\nContent-Type: image/jpeg", head)
+        self.assertIn(b"\xff\xd8", head)  # JPEG start of image
+        conn.close()
+        sock, rfile, *_ = ws_connect(self.port)
+        try:
+            msg = ws_recv_until(rfile, lambda m: m["type"] == "detection")
+            self.assertEqual(set(msg), {"type", "t", "frame_t", "objects"})
+        finally:
+            sock.close()
+        # the clip never drives behavior: perception stays the simulated world
+        self.assertEqual(self.controller.status()["perception"]["source"], "sim")
+
+    def test_no_video_source_is_404(self):
+        controller = cs.Controller(seed=1)
+        self.assertEqual(controller.status()["video"]["available"], False)
+        server = cs.ControlServer(("127.0.0.1", 0), controller, "t")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+            conn.request("GET", cs.MJPEG_PATH)
+            self.assertEqual(conn.getresponse().status, 404)
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()

@@ -18,6 +18,11 @@ const REASONS: Record<string, string> = {
   "invalid-clock": "Invalid clock reading",
   "deadman-not-engaged": "Hold-to-play was not pressed in time",
   "session-ended": "Session ended",
+  "owner-ended": "Ended by the owner",
+  "motion-without-cat": "Behavior tried to move with no cat in view",
+  "burst-too-long": "Behavior asked for too long a burst",
+  "cat-too-close": "Cat too close to start",
+  "already-armed": "Session already armed",
   "latched": "Stopped (latched)",
 };
 
@@ -105,19 +110,39 @@ export function describeEvent(e: AppEvent): string {
   const d = e.detail;
   switch (e.kind) {
     case "stop": return `STOP: ${describeReason(String(d["reason"] ?? ""))}`;
-    case "session-start": return `Session armed (${String(d["mode"] ?? "")})`;
+    case "session-start": return `Session armed (seed ${String(d["seed"] ?? "?")})`;
     case "session-end": return `Session ended${d["reason"] ? `: ${describeReason(String(d["reason"]))}` : ""}`;
     case "deadman-engaged": return "Hold-to-play engaged, session running";
     case "state-change": return `State → ${describeState(String(d["to"] ?? ""))}`;
     case "fault": return `Sim fault ${String(d["kind"])} ${d["active"] ? "on" : "off"}`;
     case "rearm": return "Rearmed after catch";
+    case "arm-refused": return `Preflight refused: ${describeReason(String(d["reason"] ?? ""))}`;
     case "server-start": return "Server started";
     default: return e.kind;
   }
 }
 
 /** True when the arm button should be enabled. */
+/** Why play preflight refused to start, for the hold-to-play hint. */
+export function describeRefusal(reason: string | null): string {
+  return reason ? `Can't start yet: ${describeReason(reason).toLowerCase()}. Keep holding.` : "";
+}
+
+export function describeCat(status: string, distance: number | null, closing: number | null): string {
+  if (status === "present" && distance !== null) {
+    const trend = closing === null || Math.abs(closing) < 0.05 ? "" : closing > 0 ? ", approaching" : ", moving away";
+    return `${distance.toFixed(2)} m${trend}`;
+  }
+  return status === "absent" ? "not in view" : "unknown";
+}
+
 export function canArm(s: Status | null, authenticated: boolean): boolean {
   if (!s || !authenticated) return false;
   return s.safety.state !== "armed";
+}
+
+/** End is possible while a session exists and has not ended (including after a catch). */
+export function canEnd(s: Status): boolean {
+  return s.session.id !== null && !["idle", "ended"].includes(String(s.behavior.state)) &&
+    (s.safety.state === "armed" || s.behavior.can_rearm);
 }

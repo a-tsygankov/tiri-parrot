@@ -1,12 +1,14 @@
-"""M3 control app server: local REST + WebSocket over the in-process simulator.
+"""M3 control app server: local REST + WebSocket over the prey play logic in simulation.
 
 `python -m tiri_parrot.control_server` serves the TypeScript UI from ui/ and the
-API described in docs/CONTROL-APP.md on 127.0.0.1. It drives core.Simulator and
-a simulated world only. There is no code path to a real robot, no velocity or
-raw command endpoint, and no jump/posture/animation call. Stop needs no token
-and always latches. Arming needs the token; the owner deadman is a WebSocket
-heartbeat and its release latches a stop. Every tick passes through
-core.SafetyArbiter (inside core.Simulator). Standard library only. This is a
+API described in docs/CONTROL-APP.md on 127.0.0.1. Each session is a
+play.PlaySession (seeded prey behavior behind play.PlayGate, which wraps
+core.SafetyArbiter) fed by a simulated world. There is no code path to a real
+robot, no velocity or raw command endpoint, and no jump/posture/animation call.
+Stop needs no token and always latches. Arming needs the token; the owner
+deadman is a WebSocket heartbeat and its release latches a stop. `--video demo`
+loops a synthetic clip through video_hub.VideoHub for the video panel; it is
+display only and does not feed the behavior. Standard library only. This is a
 supervision console prototype, not a safety certification.
 """
 import argparse
@@ -14,8 +16,8 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import mimetypes
-import os
 import random
 import secrets
 import socket
@@ -29,19 +31,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .core import Mode, Observation, Simulator
+from .perception import CatObservation
+from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .video_hub import CONTENT_TYPE as MJPEG_CONTENT_TYPE, VideoHub
 
 SCHEMA = 1
 TICK_SECONDS = 0.05
 STATUS_PERIOD = 0.1
 DEADMAN_MAX_AGE = 0.3  # seconds since the last held heartbeat
-PREFLIGHT_SECONDS = 10.0  # time allowed to engage the deadman after arming
+PREFLIGHT_SECONDS = 10.0  # time allowed to engage the deadman (and pass play preflight) after arming
+REARM_SECONDS = 10.0  # a rearm request waits this long for the deadman and a clear cat
 MIN_BATTERY_PERCENT = 30
 EVENT_LIMIT = 200
-FAULT_KINDS = ("link-loss", "stale-camera", "cat-near", "blocked-path", "low-battery")
-MODES = {"nervous": Mode.NERVOUS, "runaway": Mode.RUNAWAY}
+FAULT_KINDS = ("link-loss", "stale-camera", "cat-near", "cat-hidden", "blocked-path", "low-battery")
+LIMITS = GateLimits()
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MJPEG_PATH = "/api/v1/video.mjpeg"
 
 
 # --------------------------------------------------------------------------- world
@@ -52,10 +58,12 @@ class SimWorld:
     def __init__(self, seed=0, battery_pct=90.0):
         self.rng = random.Random(seed)
         self.battery_pct = float(battery_pct)
-        self.cat_distance_m = 2.0
+        self.cat_distance_m = 2.6
+        self.closing_speed_mps = 0.0
         self.observed_at = None
         self.measured_speed = 0.0
         self.faults = set()
+        self._phase = self.rng.uniform(0, 6.28)
 
     def step(self, now, dt, commanded_speed):
         drain = 0.01 + 0.2 * abs(commanded_speed)
@@ -63,10 +71,16 @@ class SimWorld:
         # first-order lag toward the commanded speed (about 0.1 s)
         alpha = min(1.0, dt / 0.1) if dt > 0 else 0.0
         self.measured_speed += (commanded_speed - self.measured_speed) * alpha
-        # bounded random walk with a pull toward 1.6 m
-        d = self.cat_distance_m + (1.6 - self.cat_distance_m) * 0.05 * dt
-        d += self.rng.gauss(0.0, 0.35) * dt ** 0.5
-        self.cat_distance_m = min(3.5, max(0.3, d))
+        if dt > 0:
+            # A cat that drifts toward and away from the robot on a slow cycle,
+            # with noise; a retreating robot adds distance. Illustrative only.
+            self._phase += dt * 2 * 3.14159 / 25.0
+            drift = -0.18 * math.sin(self._phase)
+            before = self.cat_distance_m
+            d = before + (drift + self.measured_speed) * dt + self.rng.gauss(0.0, 0.05) * dt ** 0.5
+            self.cat_distance_m = min(3.5, max(0.9, d))
+            closing = (before - self.cat_distance_m) / dt
+            self.closing_speed_mps += (closing - self.closing_speed_mps) * min(1.0, dt / 0.5)
         if "stale-camera" not in self.faults:
             self.observed_at = now
 
@@ -87,55 +101,20 @@ class SimWorld:
         return "blocked-path" not in self.faults
 
 
-# ------------------------------------------------------------------------ behavior
+class SimCatPerception:
+    """perception.CatPerception over SimWorld; source "sim" (a whole-room view)."""
 
-_REASON_STATE = {
-    "observe": "observe",
-    "retreat-burst": "retreat",
-    "tiny-retreat": "retreat",
-    "freeze-for-catch": "freeze",
-}
+    def __init__(self, world):
+        self.world = world
 
-
-class Behavior:
-    """Adapter between the server and a behavior engine (today core.Simulator).
-
-    The play.py engine from the prey behavior work replaces this adapter; the
-    Status fields it fills are listed in docs/CONTROL-APP.md.
-    """
-
-    def __init__(self, mode, now):
-        self.mode = mode
-        self.sim = Simulator(mode, now)
-        self.state = "invite"
-        self.proposed = {"speed_mps": 0.0, "reason": "idle"}
-        self.allowed = dict(self.proposed)
-
-    @property
-    def latched(self):
-        return self.sim.latched
-
-    @property
-    def stop_cause(self):
-        return self.sim.arbiter.reason
-
-    def tick(self, obs):
-        intent = self.sim.tick(obs)
-        self.proposed = {"speed_mps": intent.speed_mps, "reason": intent.reason}
-        self.allowed = dict(self.proposed) if not self.sim.latched else {"speed_mps": 0.0, "reason": intent.reason}
-        if self.sim.latched:
-            self.state = "freeze" if self.sim.arbiter.reason == "freeze-for-catch" else "fault"
-        else:
-            self.state = _REASON_STATE.get(intent.reason, intent.reason)
-        return self.allowed["speed_mps"]
-
-    def emergency_stop(self):
-        self.sim.stop("emergency-stop")
-        self.allowed = {"speed_mps": 0.0, "reason": "emergency-stop"}
-        self.state = "fault"
-
-    def rearm_after_catch(self, now):
-        return False  # core.Simulator has no caught state; play.py adds it
+    def latest(self, now):
+        w = self.world
+        if w.observed_at is None:
+            return None
+        if "cat-hidden" in w.faults:
+            return CatObservation(w.observed_at, None, confidence=0.0, source="sim")
+        return CatObservation(w.observed_at, True, round(w.cat_distance, 3), round(w.closing_speed_mps, 3),
+                              0.0, 0.95, "sim")
 
 
 # ---------------------------------------------------------------------- controller
@@ -143,18 +122,25 @@ class Behavior:
 class Controller:
     """All session state; thread-safe. `clock` returns monotonic seconds."""
 
-    def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time):
+    def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time, video=None):
         self.clock, self.wall = clock, wall
         self.lock = threading.RLock()
         self.world = SimWorld(seed, battery_pct)
+        self.perception = SimCatPerception(self.world)
+        self.video = video  # VideoSource or None
+        self.seed = seed
+        self.sessions_started = 0
         self.events = deque(maxlen=EVENT_LIMIT)
         self.listeners = set()
         self.seq = 0
         self.session_id = None
-        self.session_mode = None
+        self.session_seed = None
         self.phase = "idle"  # idle | preflight | running | ended
         self.preflight_deadline = None
-        self.behavior = None
+        self.arm_refusal = None
+        self.rearm_deadline = None
+        self.play = None  # PlaySession
+        self.decision = None  # latest play.Decision
         self.latched = False
         self.reason = None
         self.commanded = 0.0
@@ -178,9 +164,14 @@ class Controller:
         with self.lock:
             return list(self.events)[-max(0, min(limit, EVENT_LIMIT)):]
 
-    # -- deadman
+    # -- interlocks
     def owner_held(self, now):
         return any(now - t <= DEADMAN_MAX_AGE for t in self.deadman.values())
+
+    def interlocks(self, now):
+        w = self.world
+        return Interlocks(connected=w.connected, owner_held=self.owner_held(now),
+                          battery_ok=w.reported_battery >= MIN_BATTERY_PERCENT, retreat_clear=w.retreat_clear)
 
     def set_deadman(self, conn_id, held):
         with self.lock:
@@ -190,41 +181,57 @@ class Controller:
             else:
                 self.deadman.pop(conn_id, None)
             if held and self.phase == "preflight" and not self.latched:
-                self.phase = "running"
-                self.behavior = Behavior(self.session_mode, now)
-                self._emit("deadman-engaged", {})
+                self._try_arm(now)
+
+    def _try_arm(self, now):
+        refusal = self.play.arm(now, self.interlocks(now))
+        if refusal is None:
+            self.phase = "running"
+            self.arm_refusal = None
+            self._emit("deadman-engaged", {})
+        elif refusal != self.arm_refusal:
+            self.arm_refusal = refusal
+            self._emit("arm-refused", {"reason": refusal})
 
     # -- commands
     @property
     def active(self):
         return self.phase in ("preflight", "running") and not self.latched
 
-    def start(self, mode_name):
+    @property
+    def caught(self):
+        return self.decision is not None and self.decision.state == PreyState.CAUGHT and self.phase == "running"
+
+    def start(self, mode_name=None):
         with self.lock:
-            if mode_name not in MODES:
-                raise ApiError(400, "bad-mode", "mode must be nervous or runaway")
+            if mode_name not in (None, "prey"):
+                raise ApiError(400, "bad-mode", "mode must be omitted or \"prey\"")
             if self.active:
                 raise ApiError(409, "session-active", "end or stop the current session first")
             now = self.clock()
             stamp = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y%m%d-%H%M%S")
             self.session_id = f"s-{stamp}-{secrets.token_hex(2)}"
-            self.session_mode = MODES[mode_name]
+            self.session_seed = self.seed + self.sessions_started
+            self.sessions_started += 1
+            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id)
+            self.decision = None
             self.phase = "preflight"
             self.preflight_deadline = now + PREFLIGHT_SECONDS
-            self.behavior = None
+            self.arm_refusal = None
+            self.rearm_deadline = None
             self.latched = False
             self.reason = None
             self.commanded = 0.0
             self.deadman.clear()  # a hold from before arming does not count
             self._last_state = None
-            self._emit("session-start", {"mode": mode_name})
+            self._emit("session-start", {"seed": self.session_seed})
 
     def stop(self, reason="emergency-stop", source="api"):
         with self.lock:
             self.commanded = 0.0
-            if self.behavior is not None:
-                self.behavior.emergency_stop()
-            if not self.latched:
+            if self.play is not None and self.phase in ("preflight", "running"):
+                self.play.emergency_stop()
+            if not self.latched or self.reason == "catch-envelope":
                 self.latched = True
                 self.reason = reason
             self._emit("stop", {"reason": reason, "source": source})
@@ -232,22 +239,36 @@ class Controller:
     def end(self):
         with self.lock:
             if self.phase in ("preflight", "running"):
-                if self.behavior is not None and not self.behavior.latched:
-                    self.behavior.sim.stop("session-ended")
+                if self.play is not None:
+                    self.play.end()
                 self.commanded = 0.0
                 self.phase = "ended"
-                if not self.latched:
-                    self.reason = "session-ended"
+                if not self.latched or self.reason == "catch-envelope":
+                    self.latched = False
+                    self.reason = "owner-ended"
                 self._emit("session-end", {"reason": self.reason})
 
     def rearm(self):
+        """Owner asks to continue after a catch. The request waits up to REARM_SECONDS
+        for the deadman to be held and the cat to be clear, so a mouse user can click
+        the button and then hold to play."""
         with self.lock:
+            if not self.caught or self.reason != "catch-envelope":
+                raise ApiError(409, "not-caught", "rearm is only possible after a catch")
             now = self.clock()
-            ok = (self.behavior is not None and self.behavior.state == "caught"
-                  and self.owner_held(now) and self.behavior.rearm_after_catch(now))
-            if not ok:
-                raise ApiError(409, "not-caught", "rearm is only possible in the caught state with the cat clear and the deadman held")
+            self.rearm_deadline = now + REARM_SECONDS
+            self._emit("rearm-requested", {})
+            self._try_rearm(now)
+
+    def _try_rearm(self, now):
+        if self.play.rearm_after_catch(now, self.interlocks(now)):
+            self.rearm_deadline = None
+            self.latched = False
+            self.reason = None
             self._emit("rearm", {})
+        elif now >= self.rearm_deadline:
+            self.rearm_deadline = None
+            self._emit("rearm-expired", {})
 
     def set_fault(self, kind, active):
         with self.lock:
@@ -264,24 +285,35 @@ class Controller:
             now = self.clock()
             dt = 0.0 if self.last_tick is None else max(0.0, now - self.last_tick)
             self.last_tick = now
-            if self.phase == "preflight" and not self.latched and now >= self.preflight_deadline:
-                self.latched = True
-                self.reason = "deadman-not-engaged"
-                self._emit("stop", {"reason": self.reason, "source": "server"})
-            if self.phase == "running" and not self.latched and self.behavior is not None:
-                w = self.world
-                obs = Observation(now=now, observed_at=w.observed_at if w.observed_at is not None else float("nan"),
-                                  cat_distance_m=w.cat_distance, retreat_clear=w.retreat_clear,
-                                  connected=w.connected, owner_held=self.owner_held(now),
-                                  battery_ok=w.reported_battery >= MIN_BATTERY_PERCENT)
-                self.commanded = self.behavior.tick(obs)
-                if self.behavior.latched:
+            if self.phase == "preflight" and not self.latched:
+                if self.owner_held(now):
+                    self._try_arm(now)
+                if self.phase == "preflight" and now >= self.preflight_deadline:
                     self.latched = True
-                    self.reason = self.behavior.stop_cause
-                    self.commanded = 0.0
-                    self._emit("stop", {"reason": self.reason, "source": "arbiter"})
-            else:
-                self.commanded = 0.0
+                    self.reason = "deadman-not-engaged" if self.arm_refusal is None else self.arm_refusal
+                    self.play.emergency_stop()
+                    self._emit("stop", {"reason": self.reason, "source": "server"})
+            if self.rearm_deadline is not None:
+                if self.caught and self.reason == "catch-envelope":
+                    self._try_rearm(now)
+                else:
+                    self.rearm_deadline = None
+            self.commanded = 0.0
+            if self.phase == "running" and self.play is not None:
+                was_latched = self.latched
+                d = self.play.tick(now, self.interlocks(now))
+                self.decision = d
+                if d.latched:
+                    if not was_latched or (self.reason == "catch-envelope" and d.stop_cause != "catch-envelope"):
+                        self.latched = True
+                        self.reason = d.stop_cause
+                        self._emit("stop", {"reason": self.reason, "source": "play-gate"})
+                    if d.state == PreyState.ENDED:
+                        self.phase = "ended"
+                        self.latched = False
+                        self._emit("session-end", {"reason": self.reason})
+                else:
+                    self.commanded = d.allowed.speed_mps
             self.world.step(now, dt, self.commanded)
             state = self._behavior_state()
             if state != self._last_state:
@@ -293,24 +325,33 @@ class Controller:
             return "idle"
         if self.phase == "ended":
             return "ended"
-        if self.behavior is None:
+        if self.phase == "preflight":
             return "fault" if self.latched else "preflight"
-        return self.behavior.state
+        if self.decision is None:
+            return "idle"
+        if self.decision.state == PreyState.CAUGHT and self.reason != "catch-envelope":
+            return "fault"  # stopped by the owner or a fault after the catch
+        return self.decision.state.value
 
     def status(self):
         with self.lock:
             now = self.clock()
             w = self.world
+            d = self.decision
             age = None if w.observed_at is None else round(now - w.observed_at, 3)
-            held = self.owner_held(now)
+            locks = self.interlocks(now)
             battery = w.reported_battery if w.connected else None
-            b = self.behavior
-            elapsed = None
-            if b is not None:
-                elapsed = round(now - b.sim.started_at, 2)
+            obs = self.perception.latest(now)
+            cat_known = obs is not None and obs.detected is True
             preflight_left = None
             if self.phase == "preflight" and not self.latched:
                 preflight_left = round(max(0.0, self.preflight_deadline - now), 2)
+            if self.latched:
+                safety_state = "latched"
+            elif self.phase in ("preflight", "running"):
+                safety_state = "armed"
+            else:
+                safety_state = "idle"
             return {
                 "schema": SCHEMA,
                 "server_time": round(self.wall(), 3),
@@ -324,39 +365,52 @@ class Controller:
                     "measured_speed_mps": round(w.measured_speed, 3) if w.connected else None,
                 },
                 "safety": {
-                    "state": "latched" if self.latched else ("armed" if self.active else "idle"),
+                    "state": safety_state,
                     "latched": self.latched,
                     "reason": self.reason,
-                    "owner_held": held,
+                    "owner_held": locks.owner_held,
                     "interlocks": {
-                        "owner": held,
-                        "link": w.connected,
-                        "battery": battery is not None and battery >= MIN_BATTERY_PERCENT,
-                        "fresh_observation": age is not None and age <= Simulator.MAX_AGE,
-                        "path_clear": w.retreat_clear,
+                        "owner": locks.owner_held,
+                        "link": locks.connected,
+                        "battery": locks.battery_ok,
+                        "fresh_observation": age is not None and age <= LIMITS.max_age_s,
+                        "path_clear": locks.retreat_clear,
                     },
                 },
                 "behavior": {
-                    "mode": self.session_mode.value if self.session_mode and self.phase != "idle" else None,
+                    "mode": "prey" if self.phase != "idle" else None,
                     "state": self._behavior_state(),
-                    "intent_reason": b.proposed["reason"] if b else None,
-                    "proposed": dict(b.proposed) if b else None,
-                    "allowed": dict(b.allowed) if b else None,
+                    "intent_reason": d.proposed.reason if d else None,
+                    "proposed": {"speed_mps": d.proposed.speed_mps, "reason": d.proposed.reason} if d else None,
+                    "allowed": {"speed_mps": d.allowed.speed_mps, "reason": d.allowed.reason} if d else None,
+                    "can_rearm": self.caught and self.reason == "catch-envelope",
+                    "rearm_pending_s": None if self.rearm_deadline is None else round(max(0.0, self.rearm_deadline - now), 2),
                 },
                 "perception": {
-                    "cat_distance_m": None if age is None else round(w.cat_distance, 2),
+                    "cat_status": d.cat.status.value if d else ("present" if cat_known else "unknown"),
+                    "cat_distance_m": round(obs.distance_m, 2) if cat_known else None,
+                    "closing_speed_mps": round(obs.closing_speed_mps or 0.0, 2) if cat_known else None,
                     "observation_age_s": age,
                     "retreat_clear": w.retreat_clear,
+                    "source": "sim",
                 },
                 "session": {
                     "id": self.session_id,
-                    "elapsed_s": elapsed,
-                    "limit_s": Simulator.SESSION_SECONDS,
+                    "seed": self.session_seed,
+                    "elapsed_s": round(d.t, 2) if d and self.phase != "preflight" else None,
+                    "limit_s": LIMITS.session_s,
                     "preflight_deadline_s": preflight_left,
+                    "arm_refusal": self.arm_refusal if self.phase == "preflight" else None,
                 },
-                "video": video_info(),
+                "video": self.video_info(),
                 "faults": sorted(w.faults),
             }
+
+    def video_info(self):
+        if self.video is None:
+            return {"available": False, "url": None, "format": None, "source": None}
+        return {"available": self.video.hub.latest_frame() is not None, "url": MJPEG_PATH,
+                "format": "mjpeg", "source": self.video.source}
 
     def run(self, stop_event):
         while not stop_event.is_set():
@@ -364,8 +418,37 @@ class Controller:
             stop_event.wait(TICK_SECONDS)
 
 
-def video_info():
-    return {"available": False, "url": None, "format": None}
+# --------------------------------------------------------------------------- video
+
+class DemoVideo:
+    """Loops a synthetic approach clip into a VideoHub at ~10 fps. Display only:
+    its detections are drawn on the video panel but never reach the behavior."""
+
+    source = "synthetic-demo"
+
+    def __init__(self, hub=None, fps=10.0, frames=36, width=320, height=240):
+        self.hub = hub or VideoHub()
+        self.fps, self.frames, self.width, self.height = fps, frames, width, height
+
+    def run(self, stop_event):
+        from .arstream import Frame
+        from .synthetic import approach_track, render_scene
+        from .vision import CameraModel, Detection
+        track = approach_track(self.frames)
+        clip = []
+        for blob in track:  # pure-Python JPEG encoding: about 20 ms a frame, done once
+            if stop_event.is_set():
+                return
+            dets = [] if blob is None else [Detection("cat", 0.9, (blob.x, blob.y, blob.w, blob.h))]
+            clip.append((render_scene(self.width, self.height, blob), dets))
+        camera = CameraModel(width=self.width, height=self.height)
+        n = 0
+        while not stop_event.is_set():
+            jpeg, dets = clip[n % len(clip)]
+            frame = Frame(jpeg, time.monotonic(), n, None, self.width, self.height)
+            self.hub.publish(frame, dets, None, camera)
+            n += 1
+            stop_event.wait(1.0 / self.fps)
 
 
 class ApiError(Exception):
@@ -474,7 +557,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "bad-limit", "limit must be an integer") from None
                 return self._send_json(200, {"events": self.ctl.recent_events(limit)})
             if path == "/api/v1/video":
-                return self._send_json(200, video_info())
+                return self._send_json(200, self.ctl.video_info())
+            if path == MJPEG_PATH:
+                return self._mjpeg()
             if path == "/api/v1/ws":
                 return self._websocket()
             if path.startswith("/api/"):
@@ -495,7 +580,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._authorized():
                     raise ApiError(401, "unauthorized", "missing or wrong token")
                 if path == "/api/v1/session":
-                    self.ctl.start(body.get("mode"))
+                    self.ctl.start(body.get("mode"))  # optional; only "prey" exists
                 elif path == "/api/v1/session/end":
                     self.ctl.end()
                 elif path == "/api/v1/session/rearm":
@@ -506,6 +591,23 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(404, "not-found", "no such endpoint")
         except ApiError as err:
             self._error(err)
+
+    def _mjpeg(self):
+        video = self.ctl.video
+        if video is None:
+            raise ApiError(404, "no-video", "no video source; start the server with --video demo")
+        self.send_response(200)
+        self.send_header("Content-Type", MJPEG_CONTENT_TYPE)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for chunk in video.hub.mjpeg_chunks(timeout=2.0, stop=self.server.stopping.is_set):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except OSError:
+            pass  # viewer went away
 
     def _static(self, path):
         if path in ("", "/"):
@@ -615,8 +717,15 @@ class WsSession:
         thread = threading.Thread(target=self.reader, daemon=True)
         thread.start()
         try:
+            last_detection_t = None
             while not self.closed.is_set():
                 self.send({"type": "status", "status": self.ctl.status()})
+                video = self.ctl.video
+                if video is not None:
+                    msg = video.hub.latest_detection_message()
+                    if msg is not None and msg.get("frame_t") != last_detection_t:
+                        last_detection_t = msg.get("frame_t")
+                        self.send(msg)
                 self.closed.wait(STATUS_PERIOD)
         finally:
             with self.ctl.lock:
@@ -634,14 +743,17 @@ class ControlServer(ThreadingHTTPServer):
     def __init__(self, address, controller, token, verbose=False):
         super().__init__(address, Handler)
         self.controller, self.token, self.verbose = controller, token, verbose
-        self._stop = threading.Event()
-        self._loop = threading.Thread(target=controller.run, args=(self._stop,), daemon=True)
+        self.stopping = threading.Event()
+        self._workers = [threading.Thread(target=controller.run, args=(self.stopping,), daemon=True)]
+        if controller.video is not None:
+            self._workers.append(threading.Thread(target=controller.video.run, args=(self.stopping,), daemon=True))
 
     def start_loop(self):
-        self._loop.start()
+        for thread in self._workers:
+            thread.start()
 
     def server_close(self):
-        self._stop.set()
+        self.stopping.set()
         super().server_close()
 
 
@@ -652,12 +764,15 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--battery", type=float, default=90.0, help="starting simulated battery percent")
     parser.add_argument("--token", default=None, help="fixed command token (tests); random by default")
+    parser.add_argument("--video", choices=("none", "demo"), default="none",
+                        help="demo: loop a synthetic clip in the video panel (display only)")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"WARNING: listening on {args.host}; the app has no TLS and the token travels in clear text.")
     token = args.token or secrets.token_urlsafe(18)
-    controller = Controller(seed=args.seed, battery_pct=args.battery)
+    video = DemoVideo() if args.video == "demo" else None
+    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video)
     server = ControlServer((args.host, args.port), controller, token, args.verbose)
     server.start_loop()
     host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host

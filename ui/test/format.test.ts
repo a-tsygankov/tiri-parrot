@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  batteryLevel, canArm, describeEvent, describeReason, describeState, fmtDuration, fmtNumber,
+  batteryLevel, canArm, canEnd, describeCat, describeEvent, describeRefusal, describeReason, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "../src/format.js";
 import type { Status } from "../src/types.js";
@@ -69,4 +69,27 @@ test("arming needs auth and no armed session", () => {
   assert.equal(canArm({ safety: { state: "armed" } } as unknown as Status, true), false);
   assert.equal(canArm({ safety: { state: "latched" } } as unknown as Status, true), true);
   assert.equal(canArm(null, true), false);
+});
+
+test("cat description shows distance and trend", () => {
+  assert.equal(describeCat("present", 1.234, 0.2), "1.23 m, approaching");
+  assert.equal(describeCat("present", 2, -0.3), "2.00 m, moving away");
+  assert.equal(describeCat("present", 2, 0.01), "2.00 m");
+  assert.equal(describeCat("absent", null, null), "not in view");
+  assert.equal(describeCat("unknown", null, null), "unknown");
+});
+
+test("preflight refusals explain why play has not started", () => {
+  assert.equal(describeRefusal(null), "");
+  assert.match(describeRefusal("unknown-cat"), /^Can't start yet: cat position unknown/);
+  assert.match(describeRefusal("cat-too-close"), /cat too close to start/);
+});
+
+test("end is offered while armed or caught, not after a fault", () => {
+  const mk = (state: string, safety: string, can_rearm: boolean) =>
+    ({ session: { id: "s" }, behavior: { state, can_rearm }, safety: { state: safety } } as unknown as Status);
+  assert.equal(canEnd(mk("observe", "armed", false)), true);
+  assert.equal(canEnd(mk("caught", "latched", true)), true);
+  assert.equal(canEnd(mk("fault", "latched", false)), false);
+  assert.equal(canEnd(mk("ended", "idle", false)), false);
 });
