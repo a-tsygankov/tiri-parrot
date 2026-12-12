@@ -58,3 +58,5 @@ The lookup returns two rows. The address row identifies the source Windows selec
 ### Interpreting a quiet observation window
 
 After discovery succeeds, `peer_datagrams_received` counts UDP datagrams received from the selected robot IP during the observation window, including malformed or unrecognized traffic. Zero means the host observed no UDP reply from that IP during the window. A positive count with null battery, camera or settings fields means traffic arrived but those readings were unavailable. Neither outcome establishes pack condition or camera operation.
+
+The live report also records `request_ack_observed`. True means a matching ARNetwork acknowledgment for this query arrived from the selected IP. Settings or state values are reported only when their events arrive. False means the host did not observe that acknowledgment within the window; delivery remains uncertain.

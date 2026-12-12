@@ -64,3 +64,7 @@ Discovery succeeded on both reads. The state read received 12 peer UDP datagrams
 The default wrapper opens two discovery sessions with independently bound UDP sockets. A synthetic peer retaining the first receive port reproduced a silent second session; this behavior has not been observed directly on the robot. A first-query settings-only option is documented in BENCH-WINDOWS.md. Battery readiness and operator supervision remain prerequisites for another live session.
 
 PR #8 review added a fail-closed check for ambiguous Windows adapter output. The single-adapter wrapper and route checks passed offline verification.
+
+## Single Wi-Fi bench merge and acknowledgment reporting
+
+PR #8 merged at 70683c3. Local branch codex/diagnostic-request-ack adds a passive request acknowledgment field. A loopback peer acknowledged a settings query without sending any values; the fields remained unknown. Live settings, firmware, and native PCM remain unverified.

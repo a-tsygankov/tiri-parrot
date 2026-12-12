@@ -52,7 +52,7 @@ def discovery(sock, receive_port, deadline):
 
 def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
     report = {"mode": "live", "discovery": "accepted", "battery_percent": None,
-              "peer_datagrams_received": 0, "camera_state": None, "camera_fragments_received": 0, "malformed_datagrams": 0}
+              "request_ack_observed": False, "peer_datagrams_received": 0, "camera_state": None, "camera_fragments_received": 0, "malformed_datagrams": 0}
     if settings:
         report.update(firmware_version=None, audio_volume_percent=None, audio_theme=None)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
@@ -61,7 +61,9 @@ def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
                                       source_address=(bind, 0)) as tcp:
             port = discovery(tcp, udp.getsockname()[1], time.monotonic() + 3)
         target = (robot, port)
-        udp.sendto(SETTINGS_REQUEST if settings else STATE_REQUEST, target)
+        request = SETTINGS_REQUEST if settings else STATE_REQUEST
+        _, request_channel, request_seq, _ = HEADER.unpack_from(request)
+        udp.sendto(request, target)
         ack_seq = 0
         deadline = time.monotonic() + seconds
         while (remaining := deadline - time.monotonic()) > 0:
@@ -74,6 +76,9 @@ def observe(seconds, robot, bind, discovery_port=44444, *, settings=False):
                 continue
             report["peer_datagrams_received"] += 1
             for kind, channel, seq, payload in frames(packet, report):
+                # ARNetwork ACKs use buffer ID + 128 and echo the sequence in their payload.
+                if kind == 1 and channel == request_channel + 128 and payload == bytes([request_seq]):
+                    report["request_ack_observed"] = True
                 if (kind, channel) == (4, 126):
                     udp.sendto(HEADER.pack(1, 254, ack_seq, 8) + bytes([seq]), target)
                     ack_seq = (ack_seq + 1) % 256
