@@ -10,7 +10,7 @@ powershell.exe -NoProfile -File .\scripts\bench-wifi.ps1
 ```
 
 2. With the cat out of the room, inspect the battery for damage or swelling. Disconnect the charging cable and leave USB storage unplugged. Support the chassis with both wheels clear and keep clear of the jump mechanism. When ready, power on and wait for the green **eye LEDs**. The charging LED is separate. Stock firmware controls its own startup behavior.
-3. Close FreeFlight and other controllers. Keep Mobile Hotspot, Internet Connection Sharing and network bridging off. In the Windows Wi-Fi picker on the built-in adapter, join your robot's **JumpingSumo_…** network with **Connect automatically** unchecked. Stay connected if Windows reports no internet. This chat may go offline.
+3. Close FreeFlight and other controllers. Keep Mobile Hotspot, Internet Connection Sharing and network bridging off. In the Windows Wi-Fi picker on the built-in adapter, join your robot's Wi-Fi network using its factory or custom name with **Connect automatically** unchecked. Stay connected if Windows reports no internet. This chat may go offline.
 4. In the same PowerShell window, run the supervised check once. Enter the exact SSID you just selected when prompted. The script checks the adapter GUID, SSID and selected IPv4 route before each probe. It uses the robot AP's DHCP server address as the candidate endpoint. An accepted discovery response establishes protocol connectivity. If you have separately verified the robot IPv4, you can supply it using `-RobotIp`.
 
 ```powershell

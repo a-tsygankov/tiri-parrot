@@ -56,8 +56,8 @@ try {
     }
 
     $expectedSsid = (Read-Host 'Type the exact robot SSID you selected in Windows').Trim()
-    if ($expectedSsid -notmatch '^JumpingSumo_.+$') {
-        throw 'This procedure requires a stock JumpingSumo_ network.'
+    if ([string]::IsNullOrWhiteSpace($expectedSsid)) {
+        throw 'Enter the exact Wi-Fi name of your robot.'
     }
     $folder = New-Item -ItemType Directory -Force -Path local
     $report = Join-Path $folder.FullName ("bench-{0}.jsonl" -f [guid]::NewGuid())

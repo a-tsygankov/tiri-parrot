@@ -53,3 +53,5 @@ The read-only diagnostic report counts UDP datagrams from the selected IP. A moc
 
 ## Built-in Wi-Fi bench procedure
 The owner reports the charging LED is green. The [Windows bench guide](BENCH-WINDOWS.md) and scripts/bench-wifi.ps1 are ready locally on codex/single-wifi-bench. The user can run two supervised read-only probes while this chat is offline. Actual charge percentage, firmware, camera state and audio settings await those results.
+
+The single-adapter wrapper accepts a custom robot Wi-Fi name. The first user attempt stopped at the former factory-prefix check, before discovery. Next: repeat the supervised command using the exact robot network name.
