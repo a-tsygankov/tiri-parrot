@@ -38,7 +38,7 @@ Unknown until a bench session: real resolution (640x480 is the usual figure), fr
 
 ## Observation contract
 
-`vision.CatObservation` mirrors `tiri_parrot/perception.py` (play logic, PR 16, `docs/PLAY.md`) and serializes with `to_dict()` as schema 1. `observed_at` is capture time on the monotonic clock. `latest(now)` never refreshes timestamps.
+The pipeline emits `tiri_parrot.perception.CatObservation` (play logic, `docs/PLAY.md`) with `source="front-camera"`; it serializes with `to_dict()` as schema 1. `observed_at` is capture time on the monotonic clock. `latest(now)` never refreshes timestamps.
 
 Rules the estimator applies:
 

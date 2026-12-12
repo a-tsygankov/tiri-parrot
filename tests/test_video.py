@@ -19,7 +19,7 @@ from tiri_parrot.recording import ClipWriter, read_clip, read_frames, split_mjpe
 from tiri_parrot.synthetic import Blob, approach_track, encode_gray_jpeg, render_scene
 from tiri_parrot.video_hub import BOUNDARY, VideoHub
 from tiri_parrot.vision import (AnnotationDetector, CameraModel, CatEstimator, CatObservation, Detection, Detector,
-                                VideoPerception, analyze)
+                                VideoPerception, analyze, observation)
 
 JPEG = render_scene(64, 48, Blob(0.25, 0.25, 0.5, 0.5))
 FULL = (1 << 128) - 1
@@ -211,16 +211,16 @@ class VisionTests(unittest.TestCase):
         self.assertIsNone(p.latest(99.0).detected)
         self.assertEqual(p.latest(99.0).observed_at, 2.0)
 
-    def test_observation_dict_matches_play_contract(self):
-        obs = CatObservation(1.5, True, 0.8, 0.1, 5.0, 0.9)
+    def test_observations_are_the_play_logic_class_and_never_trusted_absent(self):
+        from tiri_parrot import perception
+        obs = observation(1.5, True, 0.8, 0.1, 5.0, 0.9)
+        self.assertIsInstance(obs, perception.CatObservation)
         self.assertEqual(obs.to_dict(), {"schema": 1, "observed_at": 1.5, "detected": True, "distance_m": 0.8,
                                          "closing_speed_mps": 0.1, "bearing_deg": 5.0, "confidence": 0.9,
                                          "source": "front-camera"})
-        try:
-            from tiri_parrot import perception  # noqa: F401
-        except ImportError:
-            self.skipTest("tiri_parrot.perception not merged yet")
-        self.assertEqual(obs.to_perception().distance_m, 0.8)
+        self.assertEqual(perception.CatObservation.from_dict(obs.to_dict()), obs)
+        absent = observation(2.0, False, confidence=0.99)
+        self.assertNotIn(absent.source, perception.WIDE_VIEW_SOURCES)
 
     def test_annotation_detector_by_index_and_time(self):
         det = AnnotationDetector([{"frame": 0, "objects": [{"bbox": [0.1, 0.1, 0.2, 0.2]}]},

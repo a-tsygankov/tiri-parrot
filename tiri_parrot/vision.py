@@ -2,7 +2,7 @@
 
 Pipeline: Frame -> Detector -> list[Detection] -> CatEstimator -> CatObservation.
 
-CatObservation follows the play-logic contract (tiri_parrot/perception.py,
+Observations are tiri_parrot.perception.CatObservation (play-logic contract,
 schema 1): observed_at is the frame capture time on the monotonic clock,
 detected is True (cat seen), False (confident no cat in view) or None (cannot
 tell), distance_m is floor metres to the cat, closing_speed_mps is positive when
@@ -24,32 +24,19 @@ tiri_parrot.detectors_cv, imported only when selected.
 import json
 import math
 import threading
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .arstream import Frame
+from .perception import CatObservation  # the play-logic contract, schema 1
 
-SCHEMA = 1
 SOURCE = "front-camera"
 
 
-@dataclass(frozen=True)
-class CatObservation:
-    observed_at: float
-    detected: bool | None
-    distance_m: float | None = None
-    closing_speed_mps: float | None = None
-    bearing_deg: float | None = None
-    confidence: float = 0.0
-    source: str = SOURCE
-
-    def to_dict(self):
-        return {"schema": SCHEMA, **asdict(self)}
-
-    def to_perception(self):
-        """The play-logic class, when tiri_parrot.perception is available."""
-        from . import perception  # noqa: PLC0415 - optional until that module lands
-        return perception.CatObservation(**asdict(self))
+def observation(observed_at, detected, distance_m=None, closing_speed_mps=None, bearing_deg=None,
+                confidence=0.0):
+    """A play-logic CatObservation from this front camera (source is always front-camera)."""
+    return CatObservation(observed_at, detected, distance_m, closing_speed_mps, bearing_deg, confidence, SOURCE)
 
 
 @dataclass(frozen=True)
@@ -195,14 +182,14 @@ class CatEstimator:
         if detections is None:
             self._absent = 0
             self._last, self._speed, self._speed_samples = None, None, 0
-            return CatObservation(t, None), None
+            return observation(t, None), None
         cats = [d for d in detections if d.label in self.labels and d.confidence >= self.min_detection_confidence]
         if not cats:
             self._absent += 1
             self._last, self._speed, self._speed_samples = None, None, 0
             if self._absent >= self.absent_frames:
-                return CatObservation(t, False, confidence=absence_confidence), None
-            return CatObservation(t, None), None
+                return observation(t, False, confidence=absence_confidence), None
+            return observation(t, None), None
         self._absent = 0
         scored = [(self.camera.distance_m(d), d) for d in cats]
         (distance, truncated), det = min(scored, key=lambda item: item[0][0])
@@ -216,10 +203,9 @@ class CatEstimator:
             self._speed, self._speed_samples = None, 0
         self._last = (t, distance)
         speed = self._speed if self._speed_samples >= self.min_speed_samples else None
-        observation = CatObservation(t, True, round(distance, 3),
-                                     None if speed is None else round(speed, 3),
-                                     round(self.camera.retreat_bearing_deg(det), 2), round(confidence, 4))
-        return observation, det
+        result = observation(t, True, round(distance, 3), None if speed is None else round(speed, 3),
+                             round(self.camera.retreat_bearing_deg(det), 2), round(confidence, 4))
+        return result, det
 
 
 class VideoPerception:
