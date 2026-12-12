@@ -1,6 +1,7 @@
 name: CI
 
-# Offline checks only: unit tests, the simulator demo, the control UI build and (on Windows) the
+# Offline checks only: unit tests, the simulator demo, the control UI build, the control app
+# container smoke test and (on Windows) the
 # mocked bench wrapper test. Nothing here contacts a robot or opens live sockets
 # to one.
 
@@ -102,3 +103,27 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  container:
+    # Builds the control app image (simulation only) and checks that it serves
+    # the UI and health endpoint, then stops cleanly with a latched stop.
+    name: Control app container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t tiri-control:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name tc -p 8765:8765 --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true tiri-control:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8765/api/v1/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/ | grep -q '/dist/main.js'
+          curl -fsS http://127.0.0.1:8765/dist/main.js > /dev/null
+          docker stop tc
+          docker logs tc 2>&1 | grep -q 'Stopped (latched emergency-stop)'
+          test "$(docker inspect -f '{{.State.ExitCode}}' tc)" = 0
