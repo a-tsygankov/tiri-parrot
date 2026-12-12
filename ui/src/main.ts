@@ -2,10 +2,10 @@
 import { ApiError, ControlClient, type LinkState } from "./api.js";
 import { Deadman } from "./deadman.js";
 import {
-  batteryLevel, canArm, describeEvent, describeReason, describeState, fmtDuration, fmtNumber,
+  batteryLevel, canArm, canEnd, describeCat, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
-import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type Mode, type ServerMessage, type Status } from "./types.js";
+import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
 
 const TOKEN_KEY = "tiri-control-token";
 const MAX_EVENTS = 50;
@@ -127,7 +127,7 @@ async function command(fn: () => Promise<Status>): Promise<void> {
   }
   render();
 }
-$("arm").addEventListener("click", () => void command(() => client.arm(($("mode") as HTMLSelectElement).value as Mode)));
+$("arm").addEventListener("click", () => void command(() => client.arm()));
 $("end").addEventListener("click", () => { deadman.release(); void command(() => client.end()); });
 $("rearm").addEventListener("click", () => void command(() => client.rearm()));
 
@@ -162,10 +162,13 @@ function renderVideo(s: Status): void {
     if (img.getAttribute("src") !== s.video.url) img.src = s.video.url;
     img.hidden = false;
     empty.hidden = true;
+    setText("video-source", s.video.source === "synthetic-demo" ? "synthetic demo clip, display only" : (s.video.source ?? ""));
   } else {
     img.hidden = true;
     img.removeAttribute("src");
     empty.hidden = false;
+    $("video-overlay").replaceChildren();
+    setText("video-source", "");
   }
 }
 
@@ -198,11 +201,15 @@ function render(): void {
 
   const s = status;
   ($("arm") as HTMLButtonElement).disabled = !canArm(s, authenticated && link === "live");
-  ($("end") as HTMLButtonElement).disabled = !s || !token || s.safety.state !== "armed";
+  ($("end") as HTMLButtonElement).disabled = !s || !token || !canEnd(s);
   ($("deadman") as HTMLButtonElement).disabled = !authenticated || link !== "live";
   setText("deadman-hint", !token
     ? "Read-only: open the link with the token that the server printed to arm a session."
-    : "Press and hold while the robot may move. Letting go stops it.");
+    : s?.session.arm_refusal
+      ? describeRefusal(s.session.arm_refusal)
+      : s?.behavior.rearm_pending_s != null
+        ? `Rearm requested: hold to play once the cat has moved away (${s.behavior.rearm_pending_s.toFixed(0)} s left).`
+      : "Press and hold while the robot may move. Letting go stops it.");
   if (!s) return;
 
   setText("source", s.source === "simulator" ? "SIMULATION" : s.source.toUpperCase());
@@ -218,19 +225,20 @@ function render(): void {
     li.textContent = `${v.ok ? "✓" : "✗"} ${v.label}`;
     return li;
   }));
-  setText("cat-distance", fmtNumber(s.perception.cat_distance_m, 2, "m"));
+  setText("cat-distance", describeCat(s.perception.cat_status, s.perception.cat_distance_m, s.perception.closing_speed_mps));
 
   setText("behavior-state", describeState(String(s.behavior.state)));
   setText("behavior-mode", s.behavior.mode ?? "—");
   setText("proposed", s.behavior.proposed ? `${s.behavior.proposed.speed_mps.toFixed(2)} m/s (${s.behavior.proposed.reason})` : "—");
   setText("allowed", s.behavior.allowed ? `${s.behavior.allowed.speed_mps.toFixed(2)} m/s` : "—");
   setText("obs-age", s.perception.observation_age_s === null ? "—" : `${Math.round(s.perception.observation_age_s * 1000)} ms`);
-  ($("rearm") as HTMLButtonElement).hidden = s.behavior.state !== "caught";
+  ($("rearm") as HTMLButtonElement).hidden = !s.behavior.can_rearm;
 
   const pre = s.session.preflight_deadline_s;
   setText("elapsed", pre !== null ? `hold within ${pre.toFixed(0)} s` : fmtDuration(s.session.elapsed_s));
   setText("limit", fmtDuration(s.session.limit_s));
   setText("session-id", s.session.id ?? "—");
+  setText("session-seed", s.session.seed === null ? "—" : String(s.session.seed));
 
   const level = batteryLevel(s.robot.battery_pct);
   $("battery").dataset["level"] = level;
@@ -253,7 +261,7 @@ function render(): void {
     list.dataset["seq"] = String(lastSeq);
     list.replaceChildren(...events.map((e) => {
       const li = document.createElement("li");
-      if (e.kind === "stop") li.className = "stop";
+      if (e.kind === "stop") li.className = "ev-stop";
       const time = document.createElement("time");
       time.textContent = new Date(e.t * 1000).toLocaleTimeString();
       li.append(time, document.createTextNode(describeEvent(e)));

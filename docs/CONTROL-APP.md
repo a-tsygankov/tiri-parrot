@@ -1,10 +1,10 @@
 # Control app (M3): spec and API contract
 
-Status: first version, simulation only. Schema version 1. Updated 2026-12-12 UTC.
+Status: simulation only, wired to the prey play logic (play.py) and the video hub. Schema version 1. Updated 2026-12-12 UTC.
 
 The control app is the owner's local console for a supervised session. It shows what the robot and the safety arbiter are doing and gives the owner one obvious way to stop everything. It is not a remote control: there are no drive, jump, posture or raw-command controls, and there never will be in pet mode.
 
-This version talks only to `tiri_parrot.control_server`, which drives the in-process simulator (`core.Simulator` plus a simulated world). The server has no code path to a real robot. A later bridge on the Home Assistant box (which joins the robot's Wi-Fi) will implement the same contract against `bench.py`; nothing in the UI should need to change.
+This version talks only to `tiri_parrot.control_server`. Each session is a `play.PlaySession` (seeded prey behavior behind `play.PlayGate`, which wraps `core.SafetyArbiter`), fed by a simulated world through the `perception.CatPerception` contract (source `sim`). The server has no code path to a real robot. A later bridge on the Home Assistant box (which joins the robot's Wi-Fi) will implement the same contract against `bench.py`; nothing in the UI should need to change.
 
 ## Run it
 
@@ -15,7 +15,7 @@ python -m tiri_parrot.control_server            # http://127.0.0.1:8765/
 
 The server prints a URL with a one-time token in the fragment (`/#token=...`). Open that URL; the UI keeps the token in session storage and strips it from the address bar. Without the token the page is read-only, but its stop button still works.
 
-Options: `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed`, `--token` (fixed token for tests), `--battery` (starting simulated percent).
+Options: `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
 
 ## Screen
 
@@ -25,17 +25,18 @@ One page, phone and laptop widths, dark theme, large touch targets.
 2. **Connection strip** — WebSocket state (live / reconnecting / offline), data age in ms, server mode badge `SIMULATION`. Status older than 1 s turns the whole page amber and the strip reads "status stale".
 3. **Safety card** — `SAFE (latched)` / `ARMED` / `IDLE`, the stop reason in plain words, and each interlock as a pill: owner hold, link, battery, observation freshness, path clear, cat distance.
 4. **Hold-to-play button** — the owner deadman. Pointer or touch held = held; release, pointer leaving, window blur or tab hide = release. Releasing during a session latches a stop (`interlock`).
-5. **Session controls** — mode select (Nervous creature, Runaway mouse), Arm session, Rearm after catch (only in `caught`), End session. Arm is only enabled when no session is running.
+5. **Session controls** — Arm session, Rearm after catch (only in `caught`), End session. There is one game: play.py covers nervous creature, runaway mouse and catchable prey in one state machine. Arm is only enabled when no session is running.
 6. **Robot card** — battery % with bar (red below 30 %), commanded and measured speed, link state.
 7. **Behavior card** — behavior state (big label), intent reason, cat distance and observation age, session elapsed / limit.
-8. **Video panel** — placeholder until the video thread delivers a stream; shows "No video source" and, when available, overlays detections.
+8. **Video panel** — MJPEG from the video hub with detection boxes drawn on top and the source named in the header ("synthetic demo clip, display only"). "No video source yet" when the server has none.
 9. **Event log** — last 50 events, newest first.
-10. **Simulator faults** (simulation only, collapsed) — toggles to inject link loss, stale camera, cat near, blocked path, low battery. They exist to see the safety logic react.
+10. **Simulator faults** (simulation only, collapsed) — toggles to inject link loss, stale camera, cat near (0.5 m, inside the catch envelope), cat hidden (detector cannot tell), blocked path, low battery. They exist to see the safety logic react.
 
 ## Safety rules the server enforces
 
 - Stop needs no token and always succeeds. It can only make things safer.
-- Arming needs the token. A new session starts in `preflight` and waits up to 10 s for the deadman. If it is not held in time, the session ends with `deadman-not-engaged`.
+- Arming needs the token. A new session starts in `preflight` and waits up to 10 s for the deadman and for play preflight (`PlaySession.arm`: interlocks true, a fresh known cat observation, cat not too close). A refusal is shown in `session.arm_refusal` and retried every tick while the deadman is held. At the deadline the session latches with `deadman-not-engaged` or the last refusal reason.
+- After a catch, Rearm records a request that waits up to 10 s (`behavior.rearm_pending_s`) for the deadman to be held and the cat to be at least 1.5 m away, then calls `PlaySession.rearm_after_catch`. Letting go while caught keeps the catch; it does not become a fault. STOP during a catch turns it into a fault that needs a new session.
 - The deadman is a WebSocket heartbeat: `{"type":"deadman","held":true}` at least every 100 ms from an authenticated socket. `owner_held` is true only while the latest heartbeat is under 300 ms old. A release message, a missed heartbeat, or the socket closing all count as release, and release latches `interlock`.
 - Every tick (50 ms, monotonic clock) passes through `core.SafetyArbiter`; the first fault latches zero until a new session. There is no auto-restart.
 - The server never accepts velocity, turn or raw commands from the client.
@@ -49,13 +50,14 @@ Base path `/api/v1`. JSON in and out. Commands carry `Authorization: Bearer <tok
 | GET | `/status` | no | | `Status` |
 | GET | `/events?limit=N` | no | | `{"events": [Event]}` newest last, N ≤ 200 |
 | POST | `/stop` | no | `{"source"?: string}` | `Status` (latched) |
-| POST | `/session` | yes | `{"mode": "nervous" \| "runaway"}` | `Status`; 409 `session-active` if one is running |
+| POST | `/session` | yes | `{"mode"?: "prey"}` | `Status`; 409 `session-active` if one is running |
 | POST | `/session/end` | yes | | `Status` |
-| POST | `/session/rearm` | yes | | `Status`; 409 `not-caught` unless the behavior is in `caught` with the cat clear and the deadman held |
+| POST | `/session/rearm` | yes | | `Status` with `behavior.rearm_pending_s` set; 409 `not-caught` unless the session is in `caught` |
 | POST | `/sim/fault` | yes | `{"kind": FaultKind, "active": bool}` | `Status`; 404 when not simulating |
 | GET | `/video` | no | | `VideoInfo` |
+| GET | `/video.mjpeg` | no | | `multipart/x-mixed-replace; boundary=tiriframe` JPEG stream; 404 when there is no source |
 
-`FaultKind` = `link-loss` \| `stale-camera` \| `cat-near` \| `blocked-path` \| `low-battery`.
+`FaultKind` = `link-loss` \| `stale-camera` \| `cat-near` \| `cat-hidden` \| `blocked-path` \| `low-battery`.
 
 ## WebSocket `/api/v1/ws`
 
@@ -65,7 +67,7 @@ Server to client:
 - `{"type":"status", "status": Status}` — on connect, then every 100 ms.
 - `{"type":"event", "event": Event}` — as they happen.
 - `{"type":"hello-ack", "authenticated": bool}`
-- `{"type":"detection", ...}` — reserved for the video pipeline (below).
+- `{"type":"detection", ...}` — the video hub's latest detections, once per new frame (below).
 
 Client to server:
 - `{"type":"hello", "token": string}` — authenticates this socket for deadman messages.
@@ -96,31 +98,38 @@ Client to server:
                    "fresh_observation": true, "path_clear": true}
   },
   "behavior": {
-    "mode": "runaway",              // null when no session
+    "mode": "prey",                 // null when no session
     "state": "retreat",             // see BehaviorState
     "intent_reason": "retreat-burst",
     "proposed": {"speed_mps": 0.15, "reason": "retreat-burst"},  // what behavior wanted
-    "allowed": {"speed_mps": 0.15, "reason": "retreat-burst"}    // what the safety gate let through
+    "allowed": {"speed_mps": 0.15, "reason": "retreat-burst"},   // what the safety gate let through
+    "can_rearm": false,             // true in caught (not after a STOP)
+    "rearm_pending_s": null         // seconds left on a rearm request
   },
   "perception": {
+    "cat_status": "present",        // "present" | "absent" | "unknown" (play.py classification)
     "cat_distance_m": 1.8,          // null when unknown
+    "closing_speed_mps": 0.1,       // positive = approaching; null when unknown
     "observation_age_s": 0.05,      // null when no observation
-    "retreat_clear": true
+    "retreat_clear": true,
+    "source": "sim"                 // perception source feeding the behavior
   },
   "session": {
     "id": "s-20261212-0452-1a2b",   // null when none
+    "seed": 0,                      // behavior seed; same seed + same observations = same decisions
     "elapsed_s": 12.3,
     "limit_s": 120.0,
-    "preflight_deadline_s": null    // seconds left to engage the deadman
+    "preflight_deadline_s": null,   // seconds left to engage the deadman
+    "arm_refusal": null             // play preflight refusal while in preflight
   },
-  "video": {"available": false, "url": null},
+  "video": {"available": true, "url": "/api/v1/video.mjpeg", "format": "mjpeg", "source": "synthetic-demo"},
   "faults": ["cat-near"]            // simulation only, active injected faults
 }
 ```
 
-`BehaviorState` is the contract with the prey behavior work (`tiri_parrot/play.py`, docs/PLAY.md, SCENARIOS.md session flow): `idle`, `invite`, `observe`, `retreat`, `pause`, `freeze`, `caught`, `cooldown`, `ended`, `fault`. The server adds `preflight` while it waits for the deadman. The UI shows any unknown string verbatim, so the behavior engine can add states without a UI change. Until play.py lands, the server wraps `core.Simulator` and derives `observe`, `retreat`, `freeze` and `fault` from its intent reason.
+`BehaviorState` is the contract with the prey behavior work (`tiri_parrot/play.py`, docs/PLAY.md, SCENARIOS.md session flow): `idle`, `invite`, `observe`, `retreat`, `pause`, `freeze`, `caught`, `cooldown`, `ended`, `fault`. The server adds `preflight` while it waits for the deadman. The UI shows any unknown string verbatim, so the behavior engine can add states without a UI change.
 
-Stop reasons shown with plain words in the UI: `emergency-stop` (owner pressed STOP), `interlock` (deadman released, link lost or low battery), `stale-observation`, `unknown-cat`, `freeze-for-catch`, `catch-envelope`, `blocked-path`, `intent-out-of-bounds`, `timeout`, `clock-regression`, `invalid-clock`, `deadman-not-engaged`, `session-ended`, `latched`. Unknown reasons are shown verbatim.
+Stop reasons shown with plain words in the UI: `emergency-stop` (owner pressed STOP), `interlock` (deadman released, link lost or low battery), `stale-observation`, `unknown-cat`, `catch-envelope`, `blocked-path`, `motion-without-cat`, `intent-out-of-bounds`, `burst-too-long`, `timeout`, `clock-regression`, `invalid-clock`, `deadman-not-engaged`, `owner-ended`, `session-ended`, plus the preflight refusals `cat-too-close` and `already-armed`. Unknown reasons are shown verbatim.
 
 ## Event
 
@@ -128,13 +137,15 @@ Stop reasons shown with plain words in the UI: `emergency-stop` (owner pressed S
 {"schema": 1, "seq": 42, "t": 1765515138.2, "mono": 1234.56, "session": "s-...", "kind": "stop", "detail": {"reason": "operator-stop", "source": "ui"}}
 ```
 
-Kinds: `server-start`, `session-start`, `deadman-engaged`, `state-change`, `stop`, `session-end`, `fault`. This matches the JSONL event shape in ARCHITECTURE.md (schema version, session ID, UTC plus monotonic). Persisting it to disk is a later step.
+Kinds: `server-start`, `session-start`, `arm-refused`, `deadman-engaged`, `state-change`, `stop`, `rearm-requested`, `rearm`, `rearm-expired`, `session-end`, `fault`. This matches the JSONL event shape in ARCHITECTURE.md (schema version, session ID, UTC plus monotonic). Persisting it to disk is a later step.
 
 ## Integration points for parallel work
 
-**Behavior engine (prey play logic).** `tiri_parrot/play.py` (separate PR) produces a Decision per tick: `state`, `proposed`, `allowed`, `latched`, `stop_cause`, `cat`, `interlocks`; and accepts `arm`, `emergency_stop`, `rearm_after_catch`, `end`. The Status `behavior`, `safety.reason` and `perception` blocks map one-to-one from that Decision, and `/stop`, `/session`, `/session/rearm`, `/session/end` map to those commands. In PR 16, `arm(now, interlocks)` returns None or a refusal reason (`interlock`, `unknown-cat`, `stale-observation`, `cat-too-close`, `already-armed`) and the play session stays idle. The server will call it when the deadman is first engaged in `preflight` and show a refusal as `safety.reason` with the session still in preflight. Today the server wraps `core.Simulator` behind `control_server.Behavior`; swapping in play.py is a change to that adapter only, planned once both PRs merge. The safety arbiter stays the last gate.
+**Behavior engine (prey play logic).** Wired. `control_server.Controller` owns one `PlaySession` per session and calls `tick(now, Interlocks)` every 50 ms; `decision.allowed` is the only speed it reports as commanded. The Status `behavior`, `safety.reason` and `perception.cat_status` blocks come from the Decision. `/stop`, `/session`, `/session/rearm` and `/session/end` map to `emergency_stop`, `arm`, `rearm_after_catch` and `end`.
 
-**Video pipeline.** `GET /api/v1/video` returns `{"available": bool, "url": string|null, "format": "mjpeg"|null}`. When a source exists, the UI shows `url` in an `<img>` (MJPEG, same origin). Detections arrive on the WebSocket as `{"type":"detection","t":..., "frame_t":..., "objects":[{"label":"cat","confidence":0.9,"bbox":[x,y,w,h], "distance_m": number|null}]}` with bbox in 0..1 image fractions. The perception block in Status stays the only input to behavior, and an unknown or stale cat position still means stop.
+**Perception.** The simulated world implements `perception.CatPerception` with source `sim` (whole-room view). A real source will be a room camera (`room-camera`) or `vision.VideoPerception` on the robot's front camera (`front-camera`). A front-camera "no cat" counts as unknown and stops play, per PLAY.md.
+
+**Video.** `GET /api/v1/video` returns `{"available", "url", "format", "source"}`. `/api/v1/video.mjpeg` serves `VideoHub.mjpeg_chunks()`. Detections are `VideoHub.latest_detection_message()` relayed on the WebSocket: `{"type":"detection","t":..., "frame_t":..., "objects":[{"label":"cat","confidence":0.9,"bbox":[x,y,w,h], "distance_m": number|null}]}` with bbox in 0..1 image fractions. With `--video demo` the clip is synthetic and display only; the behavior keeps using the simulated world. Feeding `VideoPerception` into the session is a later step that needs real footage and calibration first.
 
 **HA bridge.** The bridge serves this same contract from the Home Assistant box. The UI uses relative URLs, so it can be served by either host. Home Assistant itself gets telemetry and request-to-play only, never start or motion (ARCHITECTURE.md layer 6).
 

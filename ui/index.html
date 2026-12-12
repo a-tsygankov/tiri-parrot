@@ -36,13 +36,7 @@
 
     <section class="card session">
       <h2>Session</h2>
-      <div class="row">
-        <label for="mode">Game</label>
-        <select id="mode">
-          <option value="nervous">Nervous creature</option>
-          <option value="runaway">Runaway mouse</option>
-        </select>
-      </div>
+      <div class="row game">Prey play: watch, wiggle, retreat, freeze, get caught</div>
       <div class="row buttons">
         <button id="arm" type="button">Arm session</button>
         <button id="rearm" type="button" hidden>Rearm after catch</button>
@@ -53,6 +47,7 @@
       <div class="kv-list">
         <span class="kv">Elapsed <b id="elapsed">—</b> / <span id="limit">—</span></span>
         <span class="kv">Session <b id="session-id">—</b></span>
+        <span class="kv">Seed <b id="session-seed">—</b></span>
       </div>
     </section>
 
@@ -81,7 +76,7 @@
     </section>
 
     <section class="card video">
-      <h2>Video</h2>
+      <h2>Video <span class="video-source" id="video-source"></span></h2>
       <div class="video-frame" id="video-frame">
         <img id="video-img" alt="Robot camera" hidden>
         <svg id="video-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>

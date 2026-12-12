@@ -25,6 +25,6 @@ Prey play logic (simulation only): `python -m tiri_parrot.play_sim --all --check
 
 Camera stream and cat observations: `python -m tiri_parrot.video` runs an offline synthetic stream through reassembly and the cat estimator. Optional pixel detectors need `requirements-vision.txt`; see [VIDEO.md](docs/VIDEO.md).
 
-M3 control app (simulation only): `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.control_server` and open the printed URL. A big STOP, hold-to-play deadman, live safety, behavior, battery and a video placeholder. Spec and API contract: [CONTROL-APP.md](docs/CONTROL-APP.md).
+M3 control app (simulation only): `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.control_server --video demo` and open the printed URL. A big STOP, hold-to-play deadman, live safety, the prey play state with catch and rearm, battery, and a video panel (a synthetic clip with `--video demo`). Spec and API contract: [CONTROL-APP.md](docs/CONTROL-APP.md).
 
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).
