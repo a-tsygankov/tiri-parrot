@@ -4,6 +4,8 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## Last physical observations
 
+- **Windows motion session, 2026-12-12 19:40 UTC (see JOURNAL.md).** Settings read succeeded: firmware 1.0.101 (not the analysed 1.99.0), volume 90 %, theme `robot`. Zero-only, a 5 %/0.3 s pulse and two process-kill runs completed in software, but **the wheels never moved** and no SpeedChanged event arrived, so stopping behaviour is still unknown. Battery fell 58 → 38 % in about four minutes; treat the pack as suspect. Next: explain why PCMD did not move the wheels before any further motion test.
+
 - **Windows host.** The BUFFALO WLI-UC-GN (`Wi-Fi 2`) was connected to the operator-selected robot SSID with the Intel AX211 also connected. The corrected wrapper verified the DHCP-derived target and preferred direct route on the BUFFALO adapter using local Windows state. Retry the supervised settings-only command below.
 - **First robot session, 2026-12-12 02:20 UTC.** The built-in adapter completed discovery on both probes. The state read received 12 UDP datagrams, zero malformed, battery 8%, camera streaming state enabled and zero camera fragments. Image delivery and battery capacity remain unverified. The owner had previously observed a green charging LED.
 - **Settings read.** Discovery succeeded but zero peer UDP datagrams arrived during the observation window. No live settings or ALSA evidence was obtained. An offline peer that retained the first receive port reproduced the sequence; the actual cause remains open.
