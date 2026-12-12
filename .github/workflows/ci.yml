@@ -129,6 +129,9 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8765/ | grep -q '/dist/main.js'
           curl -fsS http://127.0.0.1:8765/dist/main.js > /dev/null
+          curl -fsS -D - -o /dev/null http://127.0.0.1:8765/sw.js | grep -qi '^service-worker-allowed: /'
+          curl -fsS http://127.0.0.1:8765/manifest.webmanifest | grep -q '"standalone"'
+          curl -fsS http://127.0.0.1:8765/icons/icon-192.png > /dev/null
           docker stop tc
           docker logs tc 2>&1 | grep -q 'Stopped (latched emergency-stop)'
           test "$(docker inspect -f '{{.State.ExitCode}}' tc)" = 0

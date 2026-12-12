@@ -5,9 +5,9 @@
   "description": "Tiri Parrot control app UI (M3, simulation only)",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "test": "tsc -p tsconfig.test.json && node --test \"build-test/test/*.test.js\""
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.sw.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.sw.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.sw.json && tsc -p tsconfig.test.json && node --test \"build-test/test/*.test.js\""
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

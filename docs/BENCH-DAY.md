@@ -27,6 +27,20 @@ python3 -m tiri_parrot.stop_harness | tee -a "$LOG"            # simulation, no 
 
 **STOP** if the tests fail or the demo does not end latched.
 
+## 0b. Phone console through Cloudflare (optional, no robot)
+
+Only if the tunnel and Access are set up (DEPLOY-HA.md, "Remote access with Cloudflare Tunnel and Access"). The robot steps below do not depend on it; they run from the shell.
+
+```sh
+systemctl is-active tiri-control tiri-cloudflared                   # both "active"
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/v1/status   # 403: no Access token, refused
+curl -s http://127.0.0.1:8765/api/v1/health                          # {"ok": true, ...}
+```
+
+On the phone, on mobile data (Wi-Fi off) to prove it works from outside: open `https://<tiri.example.com>`, sign in with the one-time code, and check the page shows "live" and SIMULATION. Press STOP and check the event list shows the stop. Then in a private window open the same address and check it asks to sign in rather than showing the console. Record both results in the results table.
+
+**STOP** using the tunnel if the 127.0.0.1 status request answers 200 with Access configured, or the private window shows the console without signing in.
+
 ## 1. Battery and robot preparation
 
 1. Inspect the battery for swelling or damage. **STOP** if you see any.
@@ -137,6 +151,7 @@ Switch the robot off and put it on the charger. Send back the lines in `$LOG`, p
 
 | Check | Result |
 |---|---|
+| Tunnel: console over mobile data / private window asks to sign in / direct 403 | |
 | Adapter model and driver | |
 | netcheck ok | |
 | Firmware, volume, theme | |
