@@ -59,3 +59,6 @@ The single-adapter wrapper accepts a custom robot Wi-Fi name. The first user att
 ## First supervised bench result — 2026-12-12 02:20 UTC
 
 Discovery succeeded on both reads. The state read received 12 peer UDP datagrams and reported 8% battery and camera streaming state enabled. It saw zero camera fragments and zero malformed datagrams. The settings read received zero UDP datagrams, so firmware version, stock volume and theme remain unknown. No live ALSA evidence was collected. The earlier green charging indicator and this one low reading do not establish pack capacity. Pause live checks at this charge level. Next offline task: examine the settings request/session sequence before a future supervised retry.
+
+## Settings silence investigation
+The default wrapper opens two discovery sessions with independently bound UDP sockets. A synthetic peer retaining the first receive port reproduced a silent second session; this behavior has not been observed directly on the robot. A first-query settings-only option is documented in BENCH-WINDOWS.md. Battery readiness and operator supervision remain prerequisites for another live session.

@@ -2,7 +2,9 @@
 param(
     [switch]$Live,
     [string]$AdapterName = 'Wi-Fi',
-    [string]$RobotIp
+    [string]$RobotIp,
+    [ValidateSet("both", "state", "settings")]
+    [string]$ProbeMode = "both"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +63,8 @@ try {
     }
     $folder = New-Item -ItemType Directory -Force -Path local
     $report = Join-Path $folder.FullName ("bench-{0}.jsonl" -f [guid]::NewGuid())
-    foreach ($probe in 'state', 'settings') {
+    $probes = if ($ProbeMode -eq 'both') { 'state', 'settings' } else { $ProbeMode }
+    foreach ($probe in $probes) {
         $peer = Get-BenchEndpoints
         $arguments = @('-m', 'tiri_parrot.diagnostics', '--live', '--bind', $peer.Bind,
                        '--robot', $peer.Robot, '--seconds', '3')

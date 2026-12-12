@@ -29,3 +29,14 @@ if ($queries.Count -ne 2 -or $queries[0] -ne '-m tiri_parrot.diagnostics --live 
     throw 'Expected the state and settings queries on the verified adapter'
 }
 'Custom SSID checks passed'
+
+foreach ($mode in 'state', 'settings') {
+    $queries.Clear()
+    & $wrapper -Live -ProbeMode $mode
+    $expected = '-m tiri_parrot.diagnostics --live --bind 192.168.2.8 --robot 192.168.2.1 --seconds 3'
+    if ($mode -eq 'settings') { $expected += ' --settings' }
+    if ($queries.Count -ne 1 -or $queries[0] -ne $expected) {
+        throw "Unexpected query sequence for $mode"
+    }
+}
+'Single-probe checks passed'
