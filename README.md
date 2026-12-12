@@ -27,4 +27,4 @@ Camera stream and cat observations: `python -m tiri_parrot.video` runs an offlin
 
 M3 control app (simulation only): `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.control_server --video demo` and open the printed URL. A big STOP, hold-to-play deadman, live safety, the prey play state with catch and rearm, battery, and a video panel (a synthetic clip with `--video demo`). Spec and API contract: [CONTROL-APP.md](docs/CONTROL-APP.md). To run it on the Home Assistant box (systemd service or container): [DEPLOY-HA.md](docs/DEPLOY-HA.md).
 
-Audio research and extension: [AUDIO.md](docs/AUDIO.md).
+Audio research and extension: [AUDIO.md](docs/AUDIO.md). Cat-tuned prey sounds (offline): `python -m tiri_parrot.sounds --out local/sounds` writes quiet procedural WAVs, and `python -m tiri_parrot.sound_cues` shows which play states trigger them. Routes and recommendation: [SOUND-PLAN.md](docs/SOUND-PLAN.md).

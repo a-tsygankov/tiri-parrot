@@ -108,6 +108,10 @@ Branch claude/project-thread-72lfgp adds `tiri_parrot/control_server.py` (stdlib
 
 PR 17 merged at fade7ad. Branch claude/project-thread-72lfgp (restarted from that merge) replaces the control server's `core.Simulator` adapter with `play.PlaySession`: one seeded session per arm, fed by the simulated world through `perception.CatPerception` (source `sim`). Play preflight refusals show in the UI and retry while hold-to-play is held. After a catch, Rearm waits up to 10 s for the deadman and a clear cat. `--video demo` loops a synthetic clip through `video_hub.VideoHub` to `/api/v1/video.mjpeg` and relays detections on the WebSocket; it is display only and never feeds the behavior. Next: feed `vision.VideoPerception` or a room camera into the session once real footage and distance calibration exist, then the HA bridge against bench.py with the robot on a stand.
 
+## Cat-tuned sounds (2026-12-12)
+
+Branch claude/project-thread-5i3q3a adds procedural prey sounds (`python -m tiri_parrot.sounds`), a state-driven cue director (`python -m tiri_parrot.sound_cues`) and [SOUND-PLAN.md](SOUND-PLAN.md). Recommended route: a small wired/USB speaker on the HA box at the play area; an existing HA smart speaker for owner listening tests. Nothing has played near the cat. Robot custom playback remains unverified.
+
 ## Control app packaged for the Home Assistant box (simulation only)
 
 PR 19 merged at 3c91008. Branch claude/project-thread-72lfgp adds `deploy/tiri-control.service` (recommended on HA Supervised, which flags unmanaged containers as unsupported), a Dockerfile plus `deploy/compose.yaml`, and [DEPLOY-HA.md](DEPLOY-HA.md). The server gains `--token-file` (persistent, 0600), `--ui-dir`, `TIRI_*` environment defaults, `GET /api/v1/health` and a latched stop on SIGTERM. Nothing has been installed on the HA box; that is the owner's step. Next: owner installs the service and checks it from a phone; later the USB Wi-Fi adapter and the bench-backed bridge.

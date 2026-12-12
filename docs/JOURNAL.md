@@ -256,6 +256,17 @@
 - Limitations: simulated cat, synthetic video not connected to behavior, no persistence or TLS, Windows not run locally (CI covers it).
 - Next: real perception source into the session once footage and calibration exist; HA bridge implementing the same API against bench.py with the robot on a stand.
 
+## 2026-12-12 06:00 UTC — cat-tuned sound prototype and playback plan
+
+- Owner approved a thread to check the robot's audio path and prototype a few cat-tuned sounds. Branch claude/project-thread-5i3q3a from 3c91008 (PR 19 merge). Cloud container, Linux, Python 3.13.18 and 3.11. No robot, speaker, HA box or cat was used; nothing was played aloud.
+- Added `tiri_parrot/sounds.py` (stdlib procedural chirp, trill, squeak, rustle, scurry; seeded; peak −20 dBFS default, −12 dBFS hard ceiling; ≤ 1.5 s; ≥ 4 ms fades; tones 1.5–7 kHz; WAV + manifest CLI with `--check`), `tiri_parrot/sound_cues.py` (SoundDirector mapping play.Decision states to cues; muted by default; silent and stopping on freeze/cooldown/idle/ended/fault; one squeak on caught; 6 s gap, 6/min cap; allowlist; fail-quiet backend errors; Null, Memory and Aplay backends), tests/test_sounds.py (21 tests) and docs/SOUND-PLAN.md (routes A–E, recommendation). CI runs both CLIs.
+- `python3 -m unittest discover -s tests`: 172 tests in 15.604 s, OK (skipped=5). Same under `python3.11`: 172 tests in 16.549 s, OK (skipped=5).
+- `python3 -m tiri_parrot.demo`: last line `5.0s distance=1.5m speed=0.00m/s latched` (unchanged). `python3 -m tiri_parrot.play_sim --all --check`: rc 0.
+- `python3 -m tiri_parrot.sounds --out /tmp/snd --check`: 15 clips, 0 violations, all peaks −20.0 dBFS, RMS −26.1 to −42.7 dBFS, durations 0.12–0.62 s. At `--rate 48000`: 15 clips, 0 violations. A numpy FFT check (not committed) put spectral centroids at 2.9–5.7 kHz with at most 0.6 % of energy above 7 kHz (noise kinds) and 0.0 % for tonal kinds.
+- `python3 -m tiri_parrot.sound_cues`: nominal seed 1, 3 plays (rustle-1 17.15 s retreat, scurry-2 26.10 s retreat, chirp-2 41.35 s invite) and 3 stops (freeze 27.60 s, cooldown 62.10 s, ended 65.10 s) over 80 s.
+- Limitations: dBFS is not SPL; no speaker calibrated. AplayBackend untested on the HA box. No HA media_player backend yet. Cat appeal of these sounds is a hypothesis. Robot custom playback remains unverified (AUDIO.md).
+- Next: owner listening test without the cat; choose route C (speaker on HA box near the play area) or D (existing HA smart speaker) for tests; calibrate level once; wire SoundDirector into the control server behind a default-on mute.
+
 ## 2026-12-12 05:50 UTC — control app packaging for the HA box
 
 - Owner said merge PR 19 and continue; PR 19 merged at 3c91008 after all six CI jobs passed. Branch claude/project-thread-72lfgp restarted from it. Cloud container, Linux, Python 3.13.18, Docker 29.9.3. Nothing installed on the HA box; no robot contact.
