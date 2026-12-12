@@ -17,7 +17,7 @@ Original Parrot Jumping Sumo, black/red, visual ID only; confirm product label, 
 ## Sources / verification
 Official SDK https://github.com/Parrot-Developers/arsdk_manifests (ARSDK3_version_3_13_1 listed); samples https://github.com/Parrot-Developers/Samples (JumpingSumoSample); API https://developer.parrot.com/docs/bebop/index.html. Community candidates from earlier discussion (not yet verified against hardware): https://github.com/alronz/node-sumo and https://github.com/faturita/python-sumo. Inspect API/license/build compatibility before reuse. No upstream code vendored.
 ## Milestones
-M0 simulator and scenario contracts; M1 read-only robot diagnostics; M2 bench driver and fault injection; M3 manual UI and hardware guard review; M4 external vision plus supervised nervous creature and retreat; M5 mapped games, replay and HA; M6 adaptive profiles and siri-tiri. No unattended operation in current scope.
+M0 simulator and scenario contracts; M1 read-only robot diagnostics; M2 bench driver and fault injection; M3 manual UI ([CONTROL-APP.md](CONTROL-APP.md), simulator-backed first version) and hardware guard review; M4 external vision plus supervised nervous creature and retreat; M5 mapped games, replay and HA; M6 adaptive profiles and siri-tiri. No unattended operation in current scope.
 
 ## M1 read-only diagnostics
 

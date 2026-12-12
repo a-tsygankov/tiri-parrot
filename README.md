@@ -8,6 +8,7 @@ Supervised interactive prey-like play for Tiri using the original Parrot Jumping
 - [Architecture and hardware plan](docs/ARCHITECTURE.md)
 - [Handoff](docs/HANDOFF.md)
 - [Development journal](docs/JOURNAL.md)
+- [Control app spec and API](docs/CONTROL-APP.md)
 
 ## Simulator (Python 3.11+; no dependencies)
 
@@ -19,5 +20,7 @@ python -m tiri_parrot.demo
 GitHub Actions runs both commands on Linux and Windows for every pull request (see `.github/workflows/ci.yml`). The simulator produces intentions only. For read-only connectivity, telemetry and camera checks, run `python -m tiri_parrot.diagnostics` (offline by default). The explicit bench options are documented in [Architecture](docs/ARCHITECTURE.md). No pet-facing safety certification is implied.
 
 M2 bench tooling: `python -m tiri_parrot.bench` and `python -m tiri_parrot.stop_harness` run against a simulated robot by default. Live use is opt-in and limited to tiny pulses with the robot on a stand; see [Architecture](docs/ARCHITECTURE.md#m2-bench-driver-simulation-verified-only).
+
+M3 control app (simulation only): `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.control_server` and open the printed URL. A big STOP, hold-to-play deadman, live safety, behavior, battery and a video placeholder. Spec and API contract: [CONTROL-APP.md](docs/CONTROL-APP.md).
 
 Audio research and extension: [AUDIO.md](docs/AUDIO.md).
