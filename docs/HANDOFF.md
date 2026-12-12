@@ -115,3 +115,7 @@ Branch claude/project-thread-5i3q3a adds procedural prey sounds (`python -m tiri
 ## Control app packaged for the Home Assistant box (simulation only)
 
 PR 19 merged at 3c91008. Branch claude/project-thread-72lfgp adds `deploy/tiri-control.service` (recommended on HA Supervised, which flags unmanaged containers as unsupported), a Dockerfile plus `deploy/compose.yaml`, and [DEPLOY-HA.md](DEPLOY-HA.md). The server gains `--token-file` (persistent, 0600), `--ui-dir`, `TIRI_*` environment defaults, `GET /api/v1/health` and a latched stop on SIGTERM. Nothing has been installed on the HA box; that is the owner's step. Next: owner installs the service and checks it from a phone; later the USB Wi-Fi adapter and the bench-backed bridge.
+
+## Bench day prepared
+
+PR 21 (HA packaging) merged at 26bcc5c with the owner's OK. Branch claude/bench-day-179705459317316 adds [BENCH-DAY.md](BENCH-DAY.md), a single runbook for the first robot session from the HA box with the new USB Wi-Fi adapter, and `python -m tiri_parrot.netcheck`, a read-only Linux check of the adapter address, the on-link route to the robot and the absence of a default route through the adapter (exports BIND and ROBOT). Order: offline checks, battery, adapter, join robot AP with never-default, netcheck, settings then state read, 10 s recording, zero-only, one tiny pulse, process-kill stop test, sound check (no robot playback), teardown. Nothing has touched the robot or the HA box.
