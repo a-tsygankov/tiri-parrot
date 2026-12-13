@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .cf_access import AccessDenied, AccessVerifier
 from .perception import CatObservation
 from .play import GateLimits, Interlocks, PlaySession, PreyState
 from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
@@ -599,6 +600,18 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, err):
         self._send_json(err.status, {"error": err.code, "detail": err.detail})
 
+    def _require_access(self):
+        """Behind Cloudflare Access, every request but health must carry a valid
+        Access token. STOP needs no arming token, but it does need Access."""
+        verifier = self.server.access
+        if verifier is None:
+            return
+        try:
+            verifier.verify(verifier.token_from(self.headers))
+        except AccessDenied as exc:
+            self.close_connection = True  # any request body is left unread
+            raise ApiError(403, "access-denied", f"Cloudflare Access sign-in required ({exc})") from None
+
     def _authorized(self):
         auth = self.headers.get("Authorization", "")
         return auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].encode(), self.server.token.encode())
@@ -623,6 +636,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         try:
+            if path != "/api/v1/health":
+                self._require_access()
             if path == "/api/v1/health":
                 return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": "simulator"})
             if path == "/api/v1/status":
@@ -660,6 +675,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         try:
+            self._require_access()
             body = self._body()
             if path == "/api/v1/stop":  # always allowed: it can only make things safer
                 source = body.get("source") if isinstance(body.get("source"), str) else "api"
@@ -841,8 +857,9 @@ class WsSession:
 class ControlServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, controller, token, verbose=False, ui_dir=UI_DIR):
+    def __init__(self, address, controller, token, verbose=False, ui_dir=UI_DIR, access=None):
         super().__init__(address, Handler)
+        self.access = access  # cf_access.AccessVerifier or None
         self.controller, self.token, self.verbose = controller, token, verbose
         self.ui_dir = Path(ui_dir)
         self.stopping = threading.Event()
@@ -887,7 +904,8 @@ def _env(name, default):
 def build_parser():
     parser = argparse.ArgumentParser(
         description="Tiri control app server (simulation only). Options can also be set "
-                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE and TIRI_UI_DIR.")
+                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE, TIRI_UI_DIR, "
+                    "TIRI_ACCESS_TEAM, TIRI_ACCESS_AUD, TIRI_ACCESS_EMAILS and TIRI_PUBLIC_URL.")
     parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(_env("PORT", "8765")))
     parser.add_argument("--seed", type=int, default=int(_env("SEED", "0")))
@@ -901,12 +919,32 @@ def build_parser():
     parser.add_argument("--sound", choices=SOUND_BACKENDS, default=_env("SOUND", "browser"),
                         help="browser: cues go to UI clients that opt in; aplay: play on this host; none")
     parser.add_argument("--ui-dir", default=_env("UI_DIR", str(UI_DIR)), help="directory holding index.html and dist/")
+    parser.add_argument("--access-team", default=_env("ACCESS_TEAM", None),
+                        help="Cloudflare Access team name: require a valid Access token on every request but health")
+    parser.add_argument("--access-aud", default=_env("ACCESS_AUD", None), help="Access application AUD tag")
+    parser.add_argument("--access-emails", default=_env("ACCESS_EMAILS", ""),
+                        help="optional comma-separated emails allowed in addition to the Access policy")
+    parser.add_argument("--public-url", default=_env("PUBLIC_URL", None),
+                        help="URL to print for the owner, e.g. https://tiri.example.com")
     parser.add_argument("--verbose", action="store_true")
     return parser
 
 
+def build_access(args):
+    if not args.access_team and not args.access_aud:
+        return None
+    if not (args.access_team and args.access_aud):
+        raise SystemExit("--access-team and --access-aud go together")
+    verifier = AccessVerifier(args.access_team, args.access_aud, args.access_emails.split(","))
+    if not verifier.refresh(force=True):
+        print(f"WARNING: could not fetch Cloudflare Access keys yet ({verifier.last_error}); "
+              "requests are refused until they load.", flush=True)
+    return verifier
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    access = build_access(args)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"WARNING: listening on {args.host}; the app has no TLS and the token travels in clear text. "
               "Keep it on a trusted LAN.")
@@ -918,7 +956,7 @@ def main(argv=None):
         token = secrets.token_urlsafe(18)
     video = DemoVideo() if args.video == "demo" else None
     controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound)
-    server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir)
+    server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir, access=access)
     server.start_loop()
 
     def _terminate(signum, frame):  # systemd and docker stop send SIGTERM
@@ -927,7 +965,10 @@ def main(argv=None):
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _terminate)
     host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
-    print(f"Simulation only. Open http://{host}:{server.server_address[1]}/#token={token}", flush=True)
+    base = (args.public_url or f"http://{host}:{server.server_address[1]}").rstrip("/")
+    print(f"Simulation only. Open {base}/#token={token}", flush=True)
+    if access is not None:
+        print(f"Cloudflare Access required ({access.domain}); direct requests without it are refused.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

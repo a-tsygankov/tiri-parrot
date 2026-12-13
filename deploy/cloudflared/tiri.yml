@@ -1,0 +1,25 @@
+# Cloudflare Tunnel for the Tiri control app (locally managed tunnel).
+# Copy to /etc/cloudflared/tiri.yml and replace every <...> placeholder.
+# Steps: docs/DEPLOY-HA.md, "Remote access with Cloudflare Tunnel and Access".
+#
+# The tunnel makes an outbound connection to Cloudflare; no router port is opened.
+# Cloudflare Access signs the owner in before any request reaches the box, and
+# both cloudflared (originRequest.access) and the app (TIRI_ACCESS_*) check the
+# Access token again, so a request that skips Access is refused twice.
+
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+no-autoupdate: true
+
+ingress:
+  - hostname: <tiri.example.com>
+    service: http://127.0.0.1:8765
+    originRequest:
+      access:
+        required: true
+        teamName: <team-name>
+        audTag:
+          - <access-application-aud-tag>
+      connectTimeout: 5s
+  # Anything else that reaches this tunnel gets a 404; nothing else on the box is exposed.
+  - service: http_status:404
