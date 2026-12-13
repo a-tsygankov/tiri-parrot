@@ -5,6 +5,7 @@ import {
   batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
+import { buzz, isStandalone, parseTokenInput, WakeLockKeeper, wantsWakeLock, type WakeLockLike } from "./phone.js";
 import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
 
 const TOKEN_KEY = "tiri-control-token";
@@ -21,13 +22,26 @@ function setText(id: string, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
-// --- token: from the URL fragment once, then session storage
+// --- token: from the URL fragment once, then session storage. An installed app
+// starts without the fragment, so the owner can paste the token once and choose
+// to remember it on this device (local storage).
+const standalone = isStandalone({ matchMedia: (q) => window.matchMedia(q), navigator: navigator as { standalone?: boolean } });
+document.body.classList.toggle("standalone", standalone);
 const fromHash = takeTokenFromHash(location.hash);
 if (fromHash.token) {
   sessionStorage.setItem(TOKEN_KEY, fromHash.token);
   history.replaceState(null, "", location.pathname + location.search + fromHash.rest);
 }
-const token = sessionStorage.getItem(TOKEN_KEY);
+let token = sessionStorage.getItem(TOKEN_KEY) ?? localStorage.getItem(TOKEN_KEY);
+
+function forgetToken(): void {
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+  token = null;
+  client.setToken(null);
+  authenticated = false;
+  deadman.release();
+}
 
 let status: Status | null = null;
 let statusAt: number | null = null;
@@ -42,6 +56,7 @@ const deadman = new Deadman(
   (held) => client.sendWs({ type: "deadman", held }),
   { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (h) => window.clearInterval(h as number) },
   (held) => {
+    buzz(navigator, held ? 15 : [30, 40, 30]);
     const btn = $("deadman");
     btn.setAttribute("aria-pressed", String(held));
     btn.textContent = held ? "Holding — release to stop" : "Hold to play";
@@ -68,7 +83,10 @@ function onMessage(msg: ServerMessage): void {
       break;
     case "hello-ack":
       authenticated = msg.authenticated;
-      if (!authenticated) showBanner("The token was not accepted. Open the link the server printed.", true);
+      if (!authenticated) {
+        forgetToken();
+        showBanner("The token was not accepted, so this device forgot it. Paste the link the server printed.", true);
+      }
       break;
     case "detection":
       drawDetections(msg);
@@ -133,8 +151,18 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const
   dm.addEventListener(type, () => deadman.release());
 }
 dm.addEventListener("contextmenu", (ev) => ev.preventDefault());
+// Anything that takes the page away from the owner's thumb lets go: switching
+// app, locking the phone, the tab being frozen or unloaded, the window losing focus.
 window.addEventListener("blur", () => deadman.release());
-document.addEventListener("visibilitychange", () => { if (document.hidden) deadman.release(); });
+window.addEventListener("pagehide", () => deadman.release());
+document.addEventListener("freeze", () => deadman.release());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) deadman.release();
+  else render(); // re-request the wake lock the browser dropped
+});
+
+// --- screen wake lock while the robot may move (a sleeping screen would stop it)
+const wakeLock = new WakeLockKeeper((navigator as { wakeLock?: WakeLockLike }).wakeLock);
 
 // --- session controls
 async function command(fn: () => Promise<Status>): Promise<void> {
@@ -154,6 +182,26 @@ $("sound-toggle").addEventListener("click", () => void command(() => client.setS
 $("local-sound").addEventListener("change", (ev) => {
   if (!(ev.target as HTMLInputElement).checked) localAudio?.pause();
 });
+
+// --- unlock: paste the token (installed app) and optionally remember it
+($("remember") as HTMLInputElement).checked = standalone;
+$("unlock").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const input = $("token-input") as HTMLInputElement;
+  const value = parseTokenInput(input.value);
+  if (!value) {
+    showBanner("That is not a token. Paste the link the server printed, or the part after #token=.", true);
+    return;
+  }
+  input.value = "";
+  token = value;
+  sessionStorage.setItem(TOKEN_KEY, value);
+  if (($("remember") as HTMLInputElement).checked) localStorage.setItem(TOKEN_KEY, value);
+  client.setToken(value);
+  hideBanner();
+  render();
+});
+$("forget").addEventListener("click", () => { forgetToken(); render(); });
 
 // --- simulator faults
 const faultBox = $("faults");
@@ -222,6 +270,10 @@ function render(): void {
   linkEl.dataset["state"] = link;
   setText("link-text", link === "live" ? (stale ? "status stale" : "live") : link === "connecting" ? "connecting…" : "offline, retrying");
   setText("age", statusAt === null ? "" : `${Math.round(now - statusAt)} ms`);
+  $("offline").hidden = link !== "offline";
+  $("unlock").hidden = token !== null;
+  $("forget").hidden = token === null || localStorage.getItem(TOKEN_KEY) === null;
+  wakeLock.want(link === "live" && !document.hidden && wantsWakeLock(status));
 
   const s = status;
   ($("arm") as HTMLButtonElement).disabled = !canArm(s, authenticated && link === "live");
@@ -314,6 +366,11 @@ async function loadInitialEvents(): Promise<void> {
 }
 
 if (!token) showBanner("Read-only view. STOP still works.");
+// Installable app shell. Service workers need HTTPS (or localhost); over plain
+// http on the LAN the page still works, it just cannot be installed or launched offline.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+}
 client.connect();
 void loadInitialEvents().finally(() => { live = true; });
 setInterval(render, 250); // keeps the staleness indicator honest when frames stop

@@ -23,16 +23,25 @@ Options (each also settable as `TIRI_<NAME>` in the environment): `--sound brows
 
 One page, phone and laptop widths, dark theme, large touch targets.
 
-1. **STOP** — full-width red button, always visible (sticky on small screens), never disabled, works without the token and without the WebSocket (it falls back to REST). Keyboard: Space or Escape. A stop latches; only a new session clears it.
+1. **STOP** — full-width red button, always visible (sticky at the top on wide screens, pinned to the bottom edge on phones where the thumb reaches it, above the home indicator), never disabled, works without the token and without the WebSocket (it falls back to REST). Keyboard: Space or Escape. A stop latches; only a new session clears it.
 2. **Connection strip** — WebSocket state (live / reconnecting / offline), data age in ms, server mode badge `SIMULATION`. Status older than 1 s turns the whole page amber and the strip reads "status stale".
 3. **Safety card** — `SAFE (latched)` / `ARMED` / `IDLE`, the stop reason in plain words, and each interlock as a pill: owner hold, link, battery, observation freshness, path clear, cat distance.
-4. **Hold-to-play button** — the owner deadman. Pointer or touch held = held; release, pointer leaving, window blur or tab hide = release. Releasing during a session latches a stop (`interlock`).
+4. **Hold-to-play button** — the owner deadman. Pointer or touch held = held; release, pointer cancel, window blur, tab hide, `pagehide` (app closed or switched away) and `freeze` = release. Releasing during a session latches a stop (`interlock`).
 5. **Session controls** — Arm session, Rearm after catch (only in `caught`), End session. There is one game: play.py covers nervous creature, runaway mouse and catchable prey in one state machine. Arm is only enabled when no session is running.
 6. **Robot card** — battery % with bar (red below 30 %), commanded and measured speed, link state.
 7. **Behavior card** — behavior state (big label), intent reason, cat distance and observation age, session elapsed / limit.
 8. **Video panel** — MJPEG from the video hub with detection boxes drawn on top and the source named in the header ("synthetic demo clip, display only"). "No video source yet" when the server has none.
 9. **Event log** — last 50 events, newest first.
 10. **Simulator faults** (simulation only, collapsed) — toggles to inject link loss, stale camera, cat near (0.5 m, inside the catch envelope), cat hidden (detector cannot tell), blocked path, low battery. They exist to see the safety logic react.
+
+## Phones and the installed app (PWA)
+
+- Below 720 px the page is one column in play order: safety, session (with the hold button, 120 px tall), video, behavior, robot, sound, events, faults. No horizontal scrolling at 360 px. Text inputs use 16 px so iOS does not zoom; buttons use `touch-action: manipulation`; the page has `overscroll-behavior: none` so pull-to-refresh cannot fire under a held thumb.
+- `ui/manifest.webmanifest` (standalone, start URL `/`, 192/512 and maskable icons from `ui/tools/make_icons.py`). The manifest never carries the token.
+- `ui/sw/sw.ts` → `/sw.js` (served from the root with `Service-Worker-Allowed: /`). It caches the static shell only, network first with a 3 s fallback to the cache. Nothing under `/api/` passes through it: status, events, STOP, arming, the WebSocket, video and sounds always hit the server. Launched offline, the shell shows "offline", a red banner, and every control is disabled. Registered only in a secure context.
+- Token in an installed app: the app starts at `/` without the fragment, so the Session card shows an Unlock box that accepts the printed link or the bare token. "Remember on this device" (on by default when installed) keeps it in local storage; otherwise it stays in session storage. A token the server rejects is forgotten.
+- Screen wake lock while the session is armed, in preflight or waiting for a rearm; released otherwise. Browsers drop it when the page is hidden, and it is requested again on return. Short vibration on hold and release where supported.
+- Installing needs HTTPS. On the HA box `deploy/Caddyfile` puts Caddy with a local CA in front on port 8443 and the app moves to 127.0.0.1 ([DEPLOY-HA.md](DEPLOY-HA.md#https-and-installing-the-app-on-a-phone)). `http://` keeps working for a browser tab.
 
 ## Safety rules the server enforces
 

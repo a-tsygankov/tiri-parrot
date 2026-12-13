@@ -29,6 +29,12 @@ export class ControlClient {
     return this.token !== null;
   }
 
+  /** Use a new token (or none) and introduce it on the open socket. */
+  setToken(token: string | null): void {
+    this.token = token;
+    if (token) this.sendWs({ type: "hello", token });
+  }
+
   connect(): void {
     this.closedByUser = false;
     this.handlers.onLink("connecting");

@@ -7,6 +7,7 @@ import struct
 import threading
 import time
 import unittest
+from pathlib import Path
 
 from tiri_parrot import control_server as cs
 
@@ -537,6 +538,53 @@ class DeploymentTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_pwa_files_served_with_the_right_headers(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "dist"))
+            files = {"index.html": "<p>ui</p>", "dist/main.js": "//", "dist/sw.js": "// worker",
+                     "manifest.webmanifest": '{"name":"Tiri control"}'}
+            for name, text in files.items():
+                with open(os.path.join(tmp, name), "w") as fh:
+                    fh.write(text)
+            server = cs.ControlServer(("127.0.0.1", 0), cs.Controller(), "t", ui_dir=tmp)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+                conn.request("GET", "/sw.js")
+                res = conn.getresponse()
+                self.assertEqual(res.read(), b"// worker")
+                self.assertEqual(res.getheader("Content-Type"), "text/javascript")
+                self.assertEqual(res.getheader("Service-Worker-Allowed"), "/")
+                self.assertEqual(res.getheader("Cache-Control"), "no-cache")
+                conn.request("GET", "/manifest.webmanifest")
+                res = conn.getresponse()
+                self.assertEqual(json.loads(res.read())["name"], "Tiri control")
+                self.assertEqual(res.getheader("Content-Type"), "application/manifest+json")
+                self.assertEqual(res.getheader("X-Content-Type-Options"), "nosniff")
+                conn.request("GET", "/api/v1/status")  # live data is never cacheable
+                res = conn.getresponse()
+                res.read()
+                self.assertEqual(res.getheader("Cache-Control"), "no-store")
+                conn.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_repository_manifest_is_installable(self):
+        root = Path(__file__).resolve().parent.parent / "ui"
+        manifest = json.loads((root / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "standalone"))
+        sizes = {icon["sizes"] for icon in manifest["icons"]}
+        self.assertTrue({"192x192", "512x512"} <= sizes)
+        self.assertIn("maskable", {icon.get("purpose") for icon in manifest["icons"]})
+        for icon in manifest["icons"]:
+            data = (root / icon["src"].lstrip("/")).read_bytes()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", icon["src"])
+            width, height = struct.unpack(">II", data[16:24])
+            self.assertEqual(f"{width}x{height}", icon["sizes"])
+        self.assertNotIn("token", json.dumps(manifest))
 
     @unittest.skipUnless(os.name == "posix", "SIGTERM delivery is POSIX-only")
     def test_sigterm_stops_cleanly(self):

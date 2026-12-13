@@ -704,6 +704,10 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path):
         if path in ("", "/"):
             path = "/index.html"
+        extra = {}
+        if path == "/sw.js":  # served from the root so its scope covers the whole app
+            path = "/dist/sw.js"
+            extra["Service-Worker-Allowed"] = "/"
         root = self.server.ui_dir.resolve()
         target = (root / path.lstrip("/")).resolve()
         if root not in target.parents or not target.is_file() or "node_modules" in target.parts:
@@ -718,10 +722,15 @@ class Handler(BaseHTTPRequestHandler):
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             if target.suffix == ".js":
                 ctype = "text/javascript"
+            elif target.suffix == ".webmanifest":
+                ctype = "application/manifest+json"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in extra.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 

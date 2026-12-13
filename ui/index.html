@@ -3,7 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12141a">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tiri">
+  <meta name="format-detection" content="telephone=no">
   <title>Tiri control</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/dist/main.js"></script>
 </head>
@@ -21,6 +31,7 @@
     <button id="stop" class="stop" type="button" aria-keyshortcuts="Space Escape">STOP</button>
   </div>
 
+  <div class="banner error" id="offline" role="alert" hidden>No connection to the control server. Controls are off and STOP may not reach the robot. If it is moving, switch it off.</div>
   <div class="banner" id="banner" hidden></div>
 
   <main class="grid">
@@ -36,6 +47,14 @@
 
     <section class="card session">
       <h2>Session</h2>
+      <form class="unlock" id="unlock" autocomplete="off">
+        <div class="hint">To arm sessions on this device, paste the link the server printed (or its token).</div>
+        <div id="unlock-form-row" class="row">
+          <input id="token-input" type="password" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="http://…/#token=…" aria-label="Link or token">
+          <button type="submit" id="unlock-btn">Unlock</button>
+        </div>
+        <label class="local-sound"><input type="checkbox" id="remember"> Remember on this device</label>
+      </form>
       <div class="row game">Prey play: watch, wiggle, retreat, freeze, get caught</div>
       <div class="row buttons">
         <button id="arm" type="button">Arm session</button>
@@ -49,6 +68,7 @@
         <span class="kv">Session <b id="session-id">—</b></span>
         <span class="kv">Seed <b id="session-seed">—</b></span>
       </div>
+      <button id="forget" type="button" class="link-button" hidden>Forget the token on this device</button>
     </section>
 
     <section class="card behavior">

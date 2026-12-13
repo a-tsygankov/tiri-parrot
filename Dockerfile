@@ -4,8 +4,9 @@ FROM node:22-alpine AS ui
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci
-COPY ui/tsconfig.json ./
+COPY ui/tsconfig.json ui/tsconfig.sw.json ./
 COPY ui/src ./src
+COPY ui/sw ./sw
 RUN npm run build
 
 FROM python:3.13-slim
@@ -13,7 +14,8 @@ RUN useradd --system --create-home --uid 10001 tiri \
  && mkdir -p /data && chown tiri:tiri /data
 WORKDIR /app
 COPY tiri_parrot ./tiri_parrot
-COPY ui/index.html ui/styles.css ./ui/
+COPY ui/index.html ui/styles.css ui/manifest.webmanifest ./ui/
+COPY ui/icons ./ui/icons
 COPY --from=ui /ui/dist ./ui/dist
 ENV TIRI_HOST=0.0.0.0 \
     TIRI_PORT=8765 \
