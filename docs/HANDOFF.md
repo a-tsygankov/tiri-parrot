@@ -1,6 +1,6 @@
 # Current handoff
 
-Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read with a ready battery. The robot's installed firmware, stock volume and theme are still unknown.
+Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read with a ready battery. The robot's installed firmware, stock volume and theme are still unknown. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
 
 ## Last physical observations
 

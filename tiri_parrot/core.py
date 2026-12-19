@@ -1,4 +1,4 @@
-"""Pure deterministic simulation; no robot transport or hardware safety claim."""
+"""Pure deterministic simulation and shared safety arbiter; no transport or hardware safety claim."""
 from dataclasses import dataclass
 from enum import Enum
 import math
@@ -32,6 +32,49 @@ class Intent:
     speed_mps: float = 0.0  # positive means verified retreat, not robot-forward
     reason: str = "idle"
 
+class SafetyArbiter:
+    """Session-scoped, fail-closed checks shared by gameplay and the bench driver.
+
+    The first stop reason latches until a NEW arbiter is created. Callers supply
+    monotonic seconds. Limits are illustrative, never hardware-approved.
+    """
+
+    def __init__(self, started_at: float, session_seconds: float, max_age: float):
+        for value in (started_at, session_seconds, max_age):
+            if not _finite_measurement(value):
+                raise ValueError("invalid session")
+        if session_seconds <= 0 or max_age < 0:
+            raise ValueError("invalid session")
+        self.started_at = self.last_now = started_at
+        self.session_seconds = session_seconds
+        self.max_age = max_age
+        self.latched = False
+        self.reason = None
+
+    def stop(self, reason: str) -> str:
+        if not self.latched:
+            self.latched = True
+            self.reason = reason
+        return reason
+
+    def check(self, now, observed_at, *, connected, owner_held, battery_ok):
+        """Return a stop reason, or None when these inputs permit an intent."""
+        if self.latched:
+            return "latched"
+        if not _finite_measurement(now) or not _finite_measurement(observed_at):
+            return self.stop("invalid-clock")
+        if now < self.last_now:
+            return self.stop("clock-regression")
+        self.last_now = now
+        if now - self.started_at >= self.session_seconds:
+            return self.stop("timeout")
+        if owner_held is not True or connected is not True or battery_ok is not True:
+            return self.stop("interlock")
+        if not 0 <= now - observed_at <= self.max_age:
+            return self.stop("stale-observation")
+        return None
+
+
 class Simulator:
     """Single session; stops are latched until a NEW session is created.
     Caller supplies monotonic seconds; actual transport/watchdog is absent.
@@ -46,27 +89,22 @@ class Simulator:
         if not isinstance(mode, Mode) or not _finite_measurement(started_at):
             raise ValueError("invalid session")
         self.mode = mode
-        self.started_at = self.last_now = started_at
-        self.latched = False
+        self.started_at = started_at
+        self.arbiter = SafetyArbiter(started_at, self.SESSION_SECONDS, self.MAX_AGE)
+
+    @property
+    def latched(self) -> bool:
+        return self.arbiter.latched
 
     def stop(self, reason: str) -> Intent:
-        self.latched = True
+        self.arbiter.stop(reason)
         return Intent(reason=reason)
 
     def tick(self, obs: Observation) -> Intent:
-        if self.latched:
-            return Intent(reason="latched")
-        if not _finite_measurement(obs.now) or not _finite_measurement(obs.observed_at):
-            return self.stop("invalid-clock")
-        if obs.now < self.last_now:
-            return self.stop("clock-regression")
-        self.last_now = obs.now
-        if obs.now - self.started_at >= self.SESSION_SECONDS:
-            return self.stop("timeout")
-        if obs.owner_held is not True or obs.connected is not True or obs.battery_ok is not True:
-            return self.stop("interlock")
-        if not 0 <= obs.now - obs.observed_at <= self.MAX_AGE:
-            return self.stop("stale-observation")
+        reason = self.arbiter.check(obs.now, obs.observed_at, connected=obs.connected,
+                                    owner_held=obs.owner_held, battery_ok=obs.battery_ok)
+        if reason is not None:
+            return Intent(reason=reason)
         d = obs.cat_distance_m
         if not _finite_measurement(d) or d < 0:
             return self.stop("unknown-cat")

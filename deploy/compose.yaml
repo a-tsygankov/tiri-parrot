@@ -1,0 +1,25 @@
+# Tiri control app, SIMULATION ONLY. `docker compose -f deploy/compose.yaml up -d --build`
+# Note: on Home Assistant Supervised, containers that the Supervisor does not
+# manage mark the install "unsupported". The systemd service avoids that.
+services:
+  tiri-control:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: tiri-control:local
+    restart: unless-stopped
+    # Host networking so a later bridge can reach the robot's Wi-Fi interface.
+    network_mode: host
+    environment:
+      TIRI_PORT: "8765"
+      TIRI_VIDEO: demo
+    volumes:
+      - tiri-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  tiri-data:

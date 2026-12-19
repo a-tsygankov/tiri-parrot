@@ -1,0 +1,4 @@
+# Optional: pixel cat detectors (tiri_parrot/detectors_cv.py). The core needs none of this.
+# OpenCV 5 wheels no longer bundle the Haar cascades, so stay on 4.x.
+opencv-python-headless>=4.8,<5
+numpy>=1.24
