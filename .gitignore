@@ -10,3 +10,7 @@ recordings/
 local/
 hardware/wheel-guards/print/*.stl
 hardware/wheel-guards/__pycache__/
+
+# Local-only files (credentials, machine config)
+*.local.*
+*.local
