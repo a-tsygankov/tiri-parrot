@@ -5,7 +5,7 @@
     python -m tiri_parrot.video analyze CLIP --detector yolox    # needs requirements-vision.txt
     python -m tiri_parrot.video analyze CLIP --detector yolox --tracks   # plus per-frame track lists
     python -m tiri_parrot.video evaluate                          # tracking vs per-frame on noisy synthetic truth
-    python -m tiri_parrot.video fetch-model                       # YOLOX-Nano weights into local/models
+    python -m tiri_parrot.video fetch-model [--name rtdetr]       # pinned weights into local/models
     python -m tiri_parrot.video record --live --bind <adapter-ipv4> --robot <robot-ipv4> --seconds 10
 
 `record --live` opens the same discovery and ARNetwork session as the bench
@@ -148,7 +148,10 @@ def _detector(args):
         raise SystemExit(f"{args.detector} needs OpenCV: pip install -r requirements-vision.txt ({exc})")
     if args.detector == "haar":
         return detectors_cv.HaarCatFaceDetector()
-    return detectors_cv.YoloxDetector(args.model or detectors_cv.YOLOX_DEFAULT_PATH)
+    if args.detector == "rtdetr":
+        return detectors_cv.RtDetrDetector(args.model or detectors_cv.MODELS["rtdetr"][2])
+    name = "yolox-tiny" if args.detector == "yolox-tiny" else "yolox-nano"
+    return detectors_cv.YoloxDetector(args.model or detectors_cv.MODELS[name][2])
 
 
 def main(argv=None):
@@ -171,9 +174,10 @@ def main(argv=None):
 
     ana = sub.add_parser("analyze", help="run a detector over a clip, .mjpeg file or folder of JPEGs")
     ana.add_argument("clip", help="clip directory, .mjpeg, JPEG folder, or a video file (.mp4 etc., needs OpenCV)")
-    ana.add_argument("--detector", choices=("annotations", "haar", "yolox"), default="annotations")
+    ana.add_argument("--detector", choices=("annotations", "haar", "yolox", "yolox-tiny", "rtdetr"),
+                     default="annotations", help="yolox = YOLOX-Nano; rtdetr finds far more cats but is ~10x slower")
     ana.add_argument("--labels", help="JSONL labels for the annotations detector")
-    ana.add_argument("--model", help="YOLOX ONNX path (default local/models/yolox_nano.onnx)")
+    ana.add_argument("--model", help="ONNX path (default: the detector's file in local/models)")
     ana.add_argument("--fps", type=float, default=15.0, help="frame rate for sources without timestamps")
     ana.add_argument("--hfov", type=float, default=CameraModel.hfov_deg, help="horizontal field of view, degrees")
     ana.add_argument("--cat-height", type=float, default=CameraModel.cat_height_m, help="assumed cat height, m")
@@ -191,7 +195,8 @@ def main(argv=None):
     ev.add_argument("--false-positive", type=float, default=0.05, help="chance of a stray box per frame")
     ev.add_argument("--jitter", type=float, default=0.05, help="box noise as a fraction of box size")
 
-    fetch = sub.add_parser("fetch-model", help="download the pinned YOLOX-Nano weights")
+    fetch = sub.add_parser("fetch-model", help="download pinned, sha256-checked detector weights")
+    fetch.add_argument("--name", choices=("yolox-nano", "yolox-tiny", "rtdetr"), default="yolox-nano")
     fetch.add_argument("--out", default=None)
 
     args = parser.parse_args(argv)
@@ -274,7 +279,7 @@ def main(argv=None):
 
     if command == "fetch-model":
         from . import detectors_cv  # noqa: PLC0415
-        print(detectors_cv.fetch_model(args.out or detectors_cv.YOLOX_DEFAULT_PATH))
+        print(detectors_cv.fetch_named(args.name, args.out))
         return 0
 
     if command == "record":

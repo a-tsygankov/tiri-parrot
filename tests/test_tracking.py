@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 
 from tiri_parrot import video
 from tiri_parrot.arstream import Frame
-from tiri_parrot.tracking import AlphaBeta, TrackingEstimator, center_distance, iou, snapshot
+from tiri_parrot.tracking import AlphaBeta, TrackingEstimator, center_distance, iou, overlap_of_smaller, snapshot
 from tiri_parrot.video_hub import VideoHub
 from tiri_parrot.vision import CameraModel, CatEstimator, Detection, Detector, VideoPerception
 from tiri_parrot.vision_eval import SCENARIOS, NoiseModel, NoisyDetector, compare, evaluate, scenario
@@ -33,6 +33,8 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(iou(a, (0.5, 0.5, 0.1, 0.1)), 0.0)
         self.assertEqual(center_distance(a, a), 0.0)
         self.assertGreater(center_distance(a, (0.5, 0.5, 0.2, 0.2)), 1.0)
+        self.assertAlmostEqual(overlap_of_smaller(a, (0.05, 0.05, 0.1, 0.1)), 1.0)
+        self.assertEqual(overlap_of_smaller(a, (0.5, 0.5, 0.1, 0.1)), 0.0)
 
     def test_alpha_beta_learns_a_constant_rate(self):
         f = AlphaBeta(0.0, 0.5, 0.2)
@@ -105,6 +107,21 @@ class TrackingTests(unittest.TestCase):
         self.assertTrue(all(s is None or -0.5 < s < 5 for s in speeds), speeds)
         self.assertIsNotNone(speeds[switch])
         self.assertGreater(speeds[-1], 0)
+
+    def test_a_partial_box_on_the_same_cat_keeps_the_strong_confidence(self):
+        # Real detectors add a weak, taller box around a cat they already found (seen with
+        # RT-DETR on lying cats): the nearer box wins the distance, the confidence stays strong.
+        est = TrackingEstimator(CAM)
+        body = cat(x=0.1, y=0.35, w=0.8, h=0.1, confidence=0.9)
+        out = run(est, [[body]] * 4 + [[body, cat(x=0.0, y=0.3, w=1.0, h=0.3, confidence=0.45)]] * 3)
+        obs, chosen = out[-1]
+        self.assertEqual(len(est.tracks), 2)
+        self.assertEqual(chosen.track_id, 2)  # the taller box is nearer
+        self.assertGreater(obs.confidence, 0.8)
+        far_apart = TrackingEstimator(CAM)
+        obs, _ = run(far_apart, [[cat(x=0.0, w=0.2, h=0.1, confidence=0.9),
+                                  cat(x=0.7, w=0.2, h=0.3, confidence=0.45)]])[-1]
+        self.assertLess(obs.confidence, 0.6)  # a separate, weakly seen cat is not boosted
 
     def test_speed_waits_for_three_hits(self):
         out = run(TrackingEstimator(CAM), [[cat(h=0.1 + 0.02 * i)] for i in range(4)])

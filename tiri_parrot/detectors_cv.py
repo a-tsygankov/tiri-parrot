@@ -8,9 +8,14 @@ dependency-free.
   (haarcascade_frontalcatface_extended.xml, ships with opencv-python 4.x; OpenCV
   5 wheels dropped the cascades). No download. Finds frontal faces only, so its
   "no cat" answer is weak and reported with low confidence.
-- YoloxDetector: YOLOX-Nano COCO model (Apache-2.0, Megvii-BaseDetection/YOLOX
-  release 0.1.1rc0) run with cv2.dnn. Whole-body cat boxes (COCO class 15).
-  The 3.6 MB weights are fetched on request into local/models, never committed.
+- YoloxDetector: YOLOX-Nano or -Tiny COCO models (Apache-2.0,
+  Megvii-BaseDetection/YOLOX release 0.1.1rc0) run with cv2.dnn. Whole-body cat
+  boxes (COCO class 15). Weights are fetched on request into local/models,
+  never committed.
+- RtDetrDetector: RT-DETRv2 R18 COCO (Apache-2.0, PekingU/rtdetr_v2_r18vd,
+  ONNX export onnx-community/rtdetr_v2_r18vd-ONNX) run with onnxruntime, which
+  cv2.dnn cannot load. Far better recall on real cat video (docs/VIDEO.md),
+  about 10x slower than YOLOX-Nano on a CPU.
 
 Neither detector has been evaluated on footage from this robot or of Tiri.
 Confidence values, thresholds and absence confidence are starting points.
@@ -25,6 +30,18 @@ from .vision import Detection, Detector
 YOLOX_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
 YOLOX_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
 YOLOX_DEFAULT_PATH = Path("local/models/yolox_nano.onnx")
+_YOLOX_RELEASE = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"
+_RTDETR_REPO = ("https://huggingface.co/onnx-community/rtdetr_v2_r18vd-ONNX/resolve/"
+                "936f90b6a476c6da4dfe053fc521af55285976ba/onnx/model.onnx")  # pinned revision
+# name -> (url, sha256, local path). All Apache-2.0.
+MODELS = {
+    "yolox-nano": (YOLOX_URL, YOLOX_SHA256, YOLOX_DEFAULT_PATH),
+    "yolox-tiny": (_YOLOX_RELEASE + "yolox_tiny.onnx",
+                   "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
+                   Path("local/models/yolox_tiny.onnx")),
+    "rtdetr": (_RTDETR_REPO, "583a236ac21c95a7fd94f284fc21485e42355bfef82c27011ba78fbc09ee87e2",
+               Path("local/models/rtdetr_v2_r18vd.onnx")),
+}
 COCO_CAT = 15
 CAT_FACE_HEIGHT_M = 0.08  # assumed height of a cat's face box, for distance only
 
@@ -126,18 +143,71 @@ class YoloxDetector(Detector):
 
 
 def fetch_model(path=YOLOX_DEFAULT_PATH, *, url=YOLOX_URL, sha256=YOLOX_SHA256):
-    """Downloads the pinned YOLOX-Nano weights and checks the digest."""
+    """Downloads pinned weights (YOLOX-Nano by default) and checks the digest."""
     import hashlib  # noqa: PLC0415
     import urllib.request  # noqa: PLC0415
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - pinned https URL
-        data = response.read(64 * 1024 * 1024)
+        data = response.read(128 * 1024 * 1024)
     digest = hashlib.sha256(data).hexdigest()
     if digest != sha256:
         raise ValueError(f"digest mismatch: got {digest}")
     path.write_bytes(data)
     return path
+
+
+def fetch_named(name, path=None):
+    """Downloads one of MODELS by name into its default path (or `path`)."""
+    url, sha256, default = MODELS[name]
+    return fetch_model(path or default, url=url, sha256=sha256)
+
+
+class RtDetrDetector(Detector):
+    """RT-DETRv2 R18 COCO via onnxruntime. Input 640x640 RGB scaled to 0..1, no normalisation
+    (the export's preprocessor_config: do_normalize false, do_pad false, stretch resize).
+    Outputs 300 queries: logits (sigmoid per class) and boxes (cx, cy, w, h fractions)."""
+    name = "rtdetr-v2-r18"
+    absence_confidence = 0.7  # unvalidated: re-estimate from labelled robot footage
+
+    def __init__(self, model_path=MODELS["rtdetr"][2], *, input_size=640, score_threshold=0.2,
+                 nms_threshold=0.6, threads=None, session=None):
+        if session is None:
+            model_path = Path(model_path)
+            if not model_path.is_file():
+                raise FileNotFoundError(f"{model_path} missing; run python -m tiri_parrot.video fetch-model --name rtdetr")
+            try:
+                import onnxruntime as ort  # noqa: PLC0415 - optional, only for this detector
+            except ImportError as exc:
+                raise RuntimeError("the rtdetr detector needs onnxruntime: pip install -r requirements-vision.txt") \
+                    from exc
+            options = ort.SessionOptions()
+            if threads:
+                options.intra_op_num_threads = threads
+            session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
+        self.session = session
+        self.size, self.score_threshold, self.nms_threshold = input_size, score_threshold, nms_threshold
+
+    def detect(self, frame):
+        image = decode(frame.jpeg)
+        if image is None:
+            return None
+        rgb = cv2.resize(image, (self.size, self.size), interpolation=cv2.INTER_LINEAR)[:, :, ::-1]
+        blob = (rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0)
+        logits, boxes = self.session.run(None, {"pixel_values": blob})
+        scores = 1 / (1 + np.exp(-logits[0, :, COCO_CAT].astype(np.float64)))
+        keep = scores >= self.score_threshold
+        if not keep.any():
+            return []
+        scores, boxes = scores[keep], boxes[0][keep]
+        xywh = [[float(cx - w / 2), float(cy - h / 2), float(w), float(h)] for cx, cy, w, h in boxes]
+        chosen = cv2.dnn.NMSBoxes(xywh, scores.tolist(), self.score_threshold, self.nms_threshold)
+        result = []
+        for i in np.ravel(chosen):
+            box = _clip_box(*xywh[int(i)], 1.0, 1.0)
+            if box is not None:
+                result.append(Detection("cat", float(scores[int(i)]), box))
+        return result
 
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
