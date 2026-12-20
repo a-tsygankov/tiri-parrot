@@ -51,7 +51,7 @@ class SessionLogTests(unittest.TestCase):
         path = self.dir / f"{sid}.jsonl"
         lines = [json.loads(line) for line in path.read_text().splitlines()]
         self.assertEqual(lines[0]["kind"], "session-start")
-        self.assertEqual(lines[0]["detail"], {"seed": 1, "source": "simulator"})
+        self.assertEqual(lines[0]["detail"], {"seed": 1, "source": "simulator", "mode": "mouse"})
         self.assertTrue(all(e["session"] == sid for e in lines))
         self.assertTrue((self.dir / "server.jsonl").is_file())  # server-start has no session
         [summary] = self.log.sessions()

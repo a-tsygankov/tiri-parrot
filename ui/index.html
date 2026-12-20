@@ -62,7 +62,11 @@
         </div>
         <label class="local-sound"><input type="checkbox" id="remember"> Remember on this device</label>
       </form>
-      <div class="row game">Prey play: watch, wiggle, retreat, freeze, get caught</div>
+      <div class="row game">
+        <label for="mode-select">Game</label>
+        <select id="mode-select" aria-describedby="mode-summary"><option value="">Mouse (default)</option></select>
+      </div>
+      <div class="hint" id="mode-summary">Prey play: watch, wiggle, retreat, freeze, get caught</div>
       <div class="row buttons">
         <button id="arm" type="button">Arm session</button>
         <button id="rearm" type="button" hidden>Rearm after catch</button>

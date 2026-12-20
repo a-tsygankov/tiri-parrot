@@ -90,8 +90,8 @@ export class ControlClient {
     return (await res.json()) as Status;
   }
 
-  arm(mode: Mode = "prey"): Promise<Status> {
-    return this.post("/session", { mode }, true);
+  arm(mode?: Mode): Promise<Status> {
+    return this.post("/session", mode ? { mode } : {}, true);
   }
 
   end(): Promise<Status> {

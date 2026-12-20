@@ -137,3 +137,16 @@ test("past sessions read as time, length and the first stop", async () => {
   assert.equal(rows[1]!.length, "—");
   assert.equal(rows[1]!.outcome, "No stop recorded");
 });
+
+test("game modes and intent reasons read plainly", async () => {
+  const { describeIntent, modeLabel, sessionRows } = await import("../src/format.js");
+  assert.equal(modeLabel("skitter"), "Skitter");
+  assert.equal(modeLabel("prey"), "Mouse");
+  assert.equal(modeLabel(null), "—");
+  assert.equal(describeIntent("skitter-gap"), "still between steps");
+  assert.equal(describeIntent("pounce-freeze"), "frozen: cat pounced");
+  assert.equal(describeIntent("skitter-step"), "skitter step");
+  assert.equal(describeIntent("something-new"), "something-new");
+  const [row] = sessionRows([{ id: "s-20261220-171500-ab12", started_at: 10, ended_at: 70, end_reason: null, stops: [], events: 3, seed: 1, source: "simulator", mode: "nervous" }], "UTC");
+  assert.equal(row!.length, "1:00 · Nervous");
+});

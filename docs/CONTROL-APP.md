@@ -64,7 +64,8 @@ Base path `/api/v1`. JSON in and out. Commands carry `Authorization: Bearer <tok
 | GET | `/sessions` | no | | `{"enabled": bool, "sessions": [{"id", "started_at", "ended_at", "end_reason", "stops", "events", "seed", "source"}]}` newest first, ≤ 50; `enabled` is false without `--log-dir` |
 | GET | `/sessions/<id>.jsonl` | no | | that session's events, one JSON object per line (download); 404 for unknown ids |
 | POST | `/stop` | no | `{"source"?: string}` | `Status` (latched) |
-| POST | `/session` | yes | `{"mode"?: "prey"}` | `Status`; 409 `session-active` if one is running |
+| GET | `/modes` | no | | `{"default": "mouse", "modes": [{"name", "summary", "scenario_ids", "default"}]}` from `play_modes.MODES` |
+| POST | `/session` | yes | `{"mode"?: string}` (a `/modes` name; omitted or `"prey"` = the default) | `Status`; 409 `session-active` if one is running |
 | POST | `/session/end` | yes | | `Status` |
 | POST | `/session/rearm` | yes | | `Status` with `behavior.rearm_pending_s` set; 409 `not-caught` unless the session is in `caught` |
 | POST | `/sound` | yes | `{"muted": bool}` | `Status` (owner mute; muted at every server start) |
@@ -114,7 +115,7 @@ Client to server:
                    "fresh_observation": true, "path_clear": true}
   },
   "behavior": {
-    "mode": "prey",                 // null when no session
+    "mode": "mouse",                // game mode name (play_modes); null when no session
     "state": "retreat",             // see BehaviorState
     "intent_reason": "retreat-burst",
     "proposed": {"speed_mps": 0.15, "reason": "retreat-burst"},  // what behavior wanted

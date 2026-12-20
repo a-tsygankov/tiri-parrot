@@ -55,6 +55,8 @@ input[type="checkbox"] { width: 22px; height: 22px; }
 .banner { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #4a3a14; color: #ffe2a0; }
 .banner.error { background: #4a1717; color: #ffc4c4; }
 .badge.live-robot { background: #5a2a00; color: #ffd7a8; }
+.row.game { display: flex; align-items: center; gap: 10px; }
+.row.game select { flex: 1; min-height: 44px; font: inherit; font-size: 16px; background: #232733; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
 .sessions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .sessions-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .sessions-list .when { color: var(--muted); font-variant-numeric: tabular-nums; }

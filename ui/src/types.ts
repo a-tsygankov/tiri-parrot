@@ -7,7 +7,20 @@ export type BehaviorState =
   | "idle" | "preflight" | "invite" | "observe" | "retreat" | "pause"
   | "freeze" | "caught" | "cooldown" | "ended" | "fault";
 
-export type Mode = "prey";
+/** Game mode name from GET /api/v1/modes (play_modes.MODES); "prey" is the server's alias for the default. */
+export type Mode = string;
+
+export interface GameModeInfo {
+  name: string;
+  summary: string;
+  scenario_ids: string[];
+  default: boolean;
+}
+
+export interface ModesResponse {
+  default: string;
+  modes: GameModeInfo[];
+}
 
 export type FaultKind = "link-loss" | "stale-camera" | "cat-near" | "cat-hidden" | "blocked-path" | "low-battery";
 
@@ -142,6 +155,7 @@ export interface SessionSummary {
   events: number;
   seed: number | null;
   source: string | null;
+  mode?: string | null;
 }
 
 export interface SessionsResponse {
