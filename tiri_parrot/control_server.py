@@ -38,6 +38,7 @@ from . import __version__
 from .cf_access import AccessDenied, AccessVerifier
 from .perception import SCHEMA_VERSION as OBSERVATION_SCHEMA, CatObservation
 from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .play_modes import DEFAULT_MODE, MODES, mode_config
 from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
 from .sounds import make_library
 from .video_hub import CONTENT_TYPE as MJPEG_CONTENT_TYPE, VideoHub
@@ -171,6 +172,7 @@ class Controller:
         # stand; link and battery interlocks come from it; the cat stays simulated.
         self.robot = robot
         self.session_log = None  # session_log.SessionLog when the server keeps logs
+        self.mode = DEFAULT_MODE  # game mode of the current or last session
         self.lock = threading.RLock()
         self.sound_library = make_library(1)  # the allowlist served at SOUND_PATH
         if isinstance(sound, AudioBackend):
@@ -287,9 +289,12 @@ class Controller:
         return self.decision is not None and self.decision.state == PreyState.CAUGHT and self.phase == "running"
 
     def start(self, mode_name=None):
+        """Arm a session in a game mode (play_modes.MODES); None or "prey" is the default mode."""
         with self.lock:
-            if mode_name not in (None, "prey"):
-                raise ApiError(400, "bad-mode", "mode must be omitted or \"prey\"")
+            name = DEFAULT_MODE if mode_name in (None, "prey") else mode_name
+            if not isinstance(name, str) or name not in MODES:
+                raise ApiError(400, "bad-mode", "mode must be omitted, \"prey\" or one of: " + ", ".join(MODES))
+            config = mode_config(name, LIMITS)
             if self.active:
                 raise ApiError(409, "session-active", "end or stop the current session first")
             now = self.clock()
@@ -297,7 +302,9 @@ class Controller:
             self.session_id = f"s-{stamp}-{secrets.token_hex(2)}"
             self.session_seed = self.seed + self.sessions_started
             self.sessions_started += 1
-            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id)
+            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id,
+                                    config=config, limits=LIMITS)
+            self.mode = name
             if self.director is not None:
                 self.director.mute()
             self.director = SoundDirector(self.sound_library, self.sound_backend, self.session_seed)
@@ -313,7 +320,7 @@ class Controller:
             self.commanded = 0.0
             self.deadman.clear()  # a hold from before arming does not count
             self._last_state = None
-            self._emit("session-start", {"seed": self.session_seed, "source": self.source})
+            self._emit("session-start", {"seed": self.session_seed, "source": self.source, "mode": name})
 
     def stop(self, reason="emergency-stop", source="api"):
         with self.lock:
@@ -521,7 +528,7 @@ class Controller:
                     },
                 },
                 "behavior": {
-                    "mode": "prey" if self.phase != "idle" else None,
+                    "mode": self.mode if self.phase != "idle" else None,
                     "state": self._behavior_state(),
                     "intent_reason": d.proposed.reason if d else None,
                     "proposed": {"speed_mps": d.proposed.speed_mps, "reason": d.proposed.reason} if d else None,
@@ -731,6 +738,10 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     raise ApiError(400, "bad-limit", "limit must be an integer") from None
                 return self._send_json(200, {"events": self.ctl.recent_events(limit)})
+            if path == "/api/v1/modes":
+                return self._send_json(200, {"default": DEFAULT_MODE, "modes": [
+                    {"name": m.name, "summary": m.summary, "scenario_ids": list(m.scenario_ids),
+                     "default": m.name == DEFAULT_MODE} for m in MODES.values()]})
             if path == "/api/v1/sessions":
                 log = self.ctl.session_log
                 return self._send_json(200, {"enabled": log is not None,
@@ -774,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._authorized():
                     raise ApiError(401, "unauthorized", "missing or wrong token")
                 if path == "/api/v1/session":
-                    self.ctl.start(body.get("mode"))  # optional; only "prey" exists
+                    self.ctl.start(body.get("mode"))  # optional; a play_modes name or "prey"
                 elif path == "/api/v1/session/end":
                     self.ctl.end()
                 elif path == "/api/v1/session/rearm":

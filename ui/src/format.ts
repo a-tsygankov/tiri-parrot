@@ -53,6 +53,35 @@ const STATES: Record<string, string> = {
   fault: "Stopped",
 };
 
+const INTENTS: Record<string, string> = {
+  burst: "retreat burst",
+  "skitter-step": "skitter step",
+  "skitter-gap": "still between steps",
+  "pounce-freeze": "frozen: cat pounced",
+  "invite-wiggle": "inviting wiggle",
+  "invite-wait": "waiting to invite",
+  "cat-close": "frozen: cat close",
+  "holding-freeze": "holding still",
+  "path-blocked": "frozen: path blocked",
+  "cat-unknown": "frozen: cat unknown",
+  watching: "watching",
+  "no-cat": "no cat in view",
+  pause: "pausing",
+  cooldown: "cooling down",
+};
+
+/** Plain words for a behavior intent reason (Decision.proposed.reason); unknown ones pass through. */
+export function describeIntent(reason: string): string {
+  return INTENTS[reason] ?? reason;
+}
+
+/** Title-case label for a game mode name. */
+export function modeLabel(name: string | null | undefined): string {
+  if (!name) return "—";
+  if (name === "prey") return "Mouse";
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Header badge for the server's status.source. */
 export function describeSource(source: string): string {
   if (source === "simulator") return "SIMULATION";
@@ -216,7 +245,8 @@ export function sessionRows(list: SessionSummary[], timeZone?: string): SessionR
     const length = s.started_at !== null && s.ended_at !== null ? fmtDuration(Math.max(0, s.ended_at - s.started_at)) : "—";
     const firstStop = s.stops.find((r) => r) ?? null;
     const outcome = describeReason(firstStop ?? s.end_reason) || "No stop recorded";
-    rows.push({ id: s.id, when, length, outcome, href: `/api/v1/sessions/${s.id}.jsonl` });
+    const mode = s.mode ? ` · ${modeLabel(s.mode)}` : "";
+    rows.push({ id: s.id, when, length: length + mode, outcome, href: `/api/v1/sessions/${s.id}.jsonl` });
   }
   return rows;
 }

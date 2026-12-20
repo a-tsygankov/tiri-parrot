@@ -110,7 +110,7 @@ class SessionLog:
 
 def summarize(path):
     summary = {"id": path.stem, "started_at": None, "ended_at": None, "end_reason": None,
-               "stops": [], "events": 0, "seed": None, "source": None}
+               "stops": [], "events": 0, "seed": None, "source": None, "mode": None}
     try:
         with path.open(encoding="utf-8") as fh:
             for line in fh:
@@ -126,6 +126,7 @@ def summarize(path):
                 if kind == "session-start":
                     summary["seed"] = detail.get("seed")
                     summary["source"] = detail.get("source")
+                    summary["mode"] = detail.get("mode")
                 elif kind == "stop" and len(summary["stops"]) < 10:
                     summary["stops"].append(detail.get("reason"))
                 elif kind == "session-end":

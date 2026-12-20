@@ -247,3 +247,9 @@
 - UI audit (`ui/tools/ui-audit-check.mjs`, shared ui-audit/ui-testing skills): first run found targets under 44 px (Play on this device 28 px, Simulator faults summary 20 px, fault checkboxes 42 px); fixed in styles.css. After the fix all checks pass at 375/390/430 portrait, 844x390 landscape and 1280x800: no overflow, STOP visible, targets ≥ 44 px, named controls, WCAG AA contrast, visible focus ring. One run right after the update test exited with a Node error before printing results; three reruns passed; cause not found.
 - Versions: UI 0.2.1 → 0.3.0, Python package 0.5.0 → 0.6.0 (after merging PR 32, which took 0.5.0). CI container smoke test checks `/api/v1/sessions` is enabled.
 - `python -m unittest discover -s tests`: 233 run, OK (5 skipped). `cd ui && npm run typecheck` OK, `npm test` 43 pass. `node ui/tools/pwa-update-check.mjs` all passed. `python -m tiri_parrot.demo` ended latched. Unverified: screen readers, iOS Safari, a real phone, the HA box.
+
+## 2026-12-20 UTC — control app: pick a game mode when arming
+
+- Builds on PR 32 (play_modes: mouse, nervous, skitter, sleepy), API agreed with the game scenarios thread. Branch `claude/project-thread-pig2rp` from main `ea262a7`. No robot contact.
+- `POST /api/v1/session {"mode": name}` takes any `play_modes.MODES` name ("prey" or omitted = `DEFAULT_MODE`), unknown names 400 `bad-mode`; the session runs `PlaySession(config=mode_config(name, LIMITS), limits=LIMITS)`. Status `behavior.mode` and the `session-start` event carry the resolved name ("mouse", not "prey"). New `GET /api/v1/modes`. Session log summaries include the mode.
+- UI: Game picker next to Arm (remembered on the device, locked while armed, summary under it), Behavior card shows the mode and plain-words intent reasons (skitter-step, skitter-gap, pounce-freeze and the rest), Past sessions show the mode. UI 0.3.0 → 0.4.0, package 0.6.0 → 0.7.0.
