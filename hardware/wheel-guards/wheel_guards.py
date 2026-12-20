@@ -25,6 +25,8 @@ from pathlib import Path
 
 import cadquery as cq
 
+MODEL_VERSION = "0.2.0"   # bump per docs/RELEASES.md when printed geometry changes
+
 
 @dataclass
 class Params:
@@ -395,7 +397,7 @@ def main():
         else:
             assy.add(shape, name=name)
     assy.save(str(out / "assembly_robot_coords.step"))
-    (out / "params.json").write_text(json.dumps(asdict(p), indent=2))
+    (out / "params.json").write_text(json.dumps({"model_version": MODEL_VERSION, **asdict(p)}, indent=2))
     text = report(p, parts)
     (out / "report.txt").write_text(text + "\n")
     print(text)

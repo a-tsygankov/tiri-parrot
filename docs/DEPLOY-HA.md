@@ -31,12 +31,14 @@ cd ui && sudo npm ci && sudo npm run build
 sudo systemctl restart tiri-control
 ```
 
+Verify the deployment, not just the build: `curl -s http://127.0.0.1:8765/version.json` must show the UI version and build you just built, and `curl -s http://127.0.0.1:8765/api/v1/version` the server version and commit. Open phones and installed apps pick up the new UI by themselves (on launch, on return to the foreground, on reconnect and every 15 minutes) and show an "available" notice with Reload; see [RELEASES.md](RELEASES.md).
+
 The unit runs as the unprivileged `tiri` user with a read-only system, a private /tmp and only IP and Unix sockets. Settings live in `Environment=` lines: `TIRI_HOST`, `TIRI_PORT`, `TIRI_TOKEN_FILE`, `TIRI_VIDEO` (`demo` or `none`), `TIRI_SEED`, `TIRI_UI_DIR`. Change them with `sudo systemctl edit tiri-control`.
 
 ## Option B: container
 
 ```sh
-docker compose -f deploy/compose.yaml up -d --build
+TIRI_BUILD=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml up -d --build
 docker compose -f deploy/compose.yaml exec tiri-control cat /data/token
 ```
 

@@ -33,6 +33,13 @@
 
   <div class="banner error" id="offline" role="alert" hidden>No connection to the control server. Controls are off and STOP may not reach the robot. If it is moving, switch it off. Behind a sign-in, reload to sign in again.</div>
   <div class="banner" id="banner" hidden></div>
+  <div class="banner update" id="update" role="status" hidden>
+    <span id="update-text"></span>
+    <span class="update-actions">
+      <button type="button" id="update-reload">Reload</button>
+      <button type="button" id="update-dismiss" class="secondary">Dismiss</button>
+    </span>
+  </div>
 
   <main class="grid">
     <section class="card safety" id="safety-card" data-state="idle">
@@ -126,5 +133,6 @@
       <div id="faults" class="fault-list"></div>
     </details>
   </main>
+  <footer class="version" id="version"></footer>
 </body>
 </html>

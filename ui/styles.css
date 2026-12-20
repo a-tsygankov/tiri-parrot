@@ -54,6 +54,13 @@ input[type="checkbox"] { width: 22px; height: 22px; }
 
 .banner { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #4a3a14; color: #ffe2a0; }
 .banner.error { background: #4a1717; color: #ffc4c4; }
+/* Release notice: in the flow under STOP, never over the controls. */
+.banner.update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: #17324a; color: #cfe6ff; }
+.banner.update[hidden] { display: none; }
+.update-actions { display: flex; gap: 8px; margin-left: auto; }
+.update-actions button { min-height: 44px; }
+.version { padding: 4px 16px 16px; color: var(--muted); font-size: 12px; }
+@media print { .banner.update { display: none; } }
 
 .grid { display: grid; gap: 12px; padding: 0 16px 24px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .card { min-width: 0; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -119,7 +126,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 720px) {
   .top { padding: 8px 12px; gap: 8px; }
   .brand { font-size: 15px; }
-  .grid { grid-template-columns: minmax(0, 1fr); padding: 0 10px calc(112px + env(safe-area-inset-bottom)); gap: 10px; }
+  .grid { grid-template-columns: minmax(0, 1fr); padding: 0 10px 10px; gap: 10px; }
+  .version { padding: 4px 12px calc(112px + env(safe-area-inset-bottom)); }
   .banner { margin: 8px 10px; }
   .card { padding: 12px 14px; }
   .safety { order: 1; }
