@@ -86,3 +86,21 @@ test("a reload that did not change the build is not offered again", () => {
   // A later, different release is offered normally.
   assert.equal(updateNotice({ ...base, remote: { ui: "0.4.0" }, attempted: releaseId(remote) })!.button, "reload");
 });
+
+test("a hung version request is aborted and counts as unavailable", async () => {
+  const { CHECK_TIMEOUT_MS } = await import("../src/update.js");
+  assert.equal(CHECK_TIMEOUT_MS, 5000);
+  let signal: AbortSignal | undefined;
+  const hung = (_url: string, init: RequestInit) => {
+    signal = init.signal ?? undefined;
+    return new Promise<never>((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+  };
+  const realSetTimeout = globalThis.setTimeout;
+  (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void) => realSetTimeout(fn, 1);
+  try {
+    assert.equal((await checkUiVersion(current, "/version.json", hung, BASE)).status, "unavailable");
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  assert.ok(signal?.aborted);
+});

@@ -164,8 +164,11 @@ class Controller:
     """All session state; thread-safe. `clock` returns monotonic seconds."""
 
     def __init__(self, seed=0, battery_pct=90.0, clock=time.monotonic, wall=time.time, video=None,
-                 sound="browser"):
+                 sound="browser", robot=None):
         self.clock, self.wall = clock, wall
+        # None: simulator only. A robot_bridge.BenchRobot: frames go to a real robot on a
+        # stand; link and battery interlocks come from it; the cat stays simulated.
+        self.robot = robot
         self.lock = threading.RLock()
         self.sound_library = make_library(1)  # the allowlist served at SOUND_PATH
         if isinstance(sound, AudioBackend):
@@ -203,7 +206,7 @@ class Controller:
         self.deadman = {}  # connection id -> monotonic time of last held heartbeat
         self.last_tick = None
         self._last_state = None
-        self._emit("server-start", {"source": "simulator"})
+        self._emit("server-start", {"source": self.source})
 
     # -- events
     def _emit(self, kind, detail=None):
@@ -216,6 +219,10 @@ class Controller:
             listener(event)
         return event
 
+    @property
+    def source(self):
+        return "simulator" if self.robot is None else self.robot.source
+
     def recent_events(self, limit=50):
         with self.lock:
             return list(self.events)[-max(0, min(limit, EVENT_LIMIT)):]
@@ -224,10 +231,21 @@ class Controller:
     def owner_held(self, now):
         return any(now - t <= DEADMAN_MAX_AGE for t in self.deadman.values())
 
+    def link_ok(self, now):
+        return self.world.connected and (self.robot is None or self.robot.connected(now))
+
+    def battery(self):
+        """Battery percent the interlock uses, or None when unknown."""
+        if self.robot is not None:
+            return self.robot.battery_percent
+        return self.world.reported_battery
+
     def interlocks(self, now):
         w = self.world
-        return Interlocks(connected=w.connected, owner_held=self.owner_held(now),
-                          battery_ok=w.reported_battery >= MIN_BATTERY_PERCENT, retreat_clear=w.retreat_clear)
+        battery = self.battery()
+        return Interlocks(connected=self.link_ok(now), owner_held=self.owner_held(now),
+                          battery_ok=battery is not None and battery >= MIN_BATTERY_PERCENT,
+                          retreat_clear=w.retreat_clear)
 
     def set_deadman(self, conn_id, held):
         with self.lock:
@@ -290,6 +308,8 @@ class Controller:
     def stop(self, reason="emergency-stop", source="api"):
         with self.lock:
             self.commanded = 0.0
+            if self.robot is not None:
+                self.robot.stop(reason)  # zero frames now, not at the next tick
             if self.play is not None and self.phase in ("preflight", "running"):
                 self.play.emergency_stop()
             self._silence()
@@ -305,6 +325,8 @@ class Controller:
                     self.play.end()
                 self._silence()
                 self.commanded = 0.0
+                if self.robot is not None:
+                    self.robot.stop("owner-ended")
                 self.phase = "ended"
                 if not self.latched or self.reason == "catch-envelope":
                     self.latched = False
@@ -406,11 +428,29 @@ class Controller:
                         self._emit("session-end", {"reason": self.reason})
                 else:
                     self.commanded = d.allowed.speed_mps
+            self._drive_robot(now)
             self.world.step(now, dt, self.commanded)
             state = self._behavior_state()
             if state != self._last_state:
                 self._emit("state-change", {"from": self._last_state, "to": state})
                 self._last_state = state
+
+    def _drive_robot(self, now):
+        """One frame to the real robot per tick; a bench-gate latch stops the session."""
+        if self.robot is None:
+            return
+        if self.phase != "running" or self.latched:
+            self.robot.idle()
+            return
+        reason = self.robot.tick(self.commanded, self.owner_held(now))
+        if reason is not None:
+            self.commanded = 0.0
+            self.latched = True
+            self.reason = f"robot-gate-{reason}"
+            if self.play is not None:
+                self.play.emergency_stop()
+            self._silence()
+            self._emit("stop", {"reason": self.reason, "source": "robot-gate"})
 
     def _behavior_state(self):
         if self.phase == "idle":
@@ -432,7 +472,7 @@ class Controller:
             d = self.decision
             age = None if w.observed_at is None else round(now - w.observed_at, 3)
             locks = self.interlocks(now)
-            battery = w.reported_battery if w.connected else None
+            battery = self.battery() if locks.connected else None
             obs = self.perception.latest(now)
             cat_known = obs is not None and obs.detected is True
             preflight_left = None
@@ -448,13 +488,13 @@ class Controller:
                 "schema": SCHEMA,
                 "server_time": round(self.wall(), 3),
                 "monotonic": round(now, 3),
-                "source": "simulator",
+                "source": self.source,
                 "robot": {
-                    "connected": w.connected,
+                    "connected": locks.connected,
                     "battery_pct": None if battery is None else round(battery, 1),
                     "battery_ok": battery is not None and battery >= MIN_BATTERY_PERCENT,
                     "commanded_speed_mps": round(self.commanded, 3),
-                    "measured_speed_mps": round(w.measured_speed, 3) if w.connected else None,
+                    "measured_speed_mps": self._measured_speed(locks.connected),
                 },
                 "safety": {
                     "state": safety_state,
@@ -499,6 +539,13 @@ class Controller:
                           "last_cue": self.last_cue},
                 "faults": sorted(w.faults),
             }
+
+    def _measured_speed(self, connected):
+        if not connected:
+            return None
+        if self.robot is not None:
+            return self.robot.measured_speed_mps
+        return round(self.world.measured_speed, 3)
 
     def video_info(self):
         if self.video is None:
@@ -656,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
             if path != "/api/v1/health":
                 self._require_access()
             if path == "/api/v1/health":
-                return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": "simulator"})
+                return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": self.ctl.source})
             if path == "/api/v1/status":
                 return self._send_json(200, self.ctl.status())
             if path == "/api/v1/version":
@@ -941,7 +988,7 @@ def _env(name, default):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Tiri control app server (simulation only). Options can also be set "
+        description="Tiri control app server (simulation by default; --robot bench for a robot on a stand). Options can also be set "
                     "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE, TIRI_UI_DIR, "
                     "TIRI_ACCESS_TEAM, TIRI_ACCESS_AUD, TIRI_ACCESS_EMAILS and TIRI_PUBLIC_URL.")
     parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
@@ -964,8 +1011,42 @@ def build_parser():
                         help="optional comma-separated emails allowed in addition to the Access policy")
     parser.add_argument("--public-url", default=_env("PUBLIC_URL", None),
                         help="URL to print for the owner, e.g. https://tiri.example.com")
+    bench = parser.add_argument_group(
+        "bench robot (wheels off the floor only; command-line flags only, never from the environment)")
+    bench.add_argument("--robot", choices=("sim", "bench"), default="sim",
+                       help="bench: send the play gate's commands to a real Jumping Sumo on a stand, within the "
+                            "bench limits; the cat stays simulated. Default sim.")
+    bench.add_argument("--robot-ip", default=None, help="robot address on the isolated adapter, e.g. 192.168.2.1")
+    bench.add_argument("--robot-bind", default=None, help="this host's address on that adapter, e.g. 192.168.2.2")
+    bench.add_argument("--wheels-off-floor", action="store_true",
+                       help="required with --robot bench: the robot is on a stand, wheels clear, no cat in the room")
     parser.add_argument("--verbose", action="store_true")
     return parser
+
+
+def robot_limits():
+    from .bench import MAX_SPEED_PERCENT
+    from .robot_bridge import PULSE_CAP_SECONDS
+    return f"{MAX_SPEED_PERCENT}% speed, {PULSE_CAP_SECONDS} s bursts, no turning"
+
+
+def build_robot(args, link_factory=None):
+    """None for the simulator; a BenchRobot after every bench condition is met."""
+    if args.robot == "sim":
+        if args.robot_ip or args.robot_bind or args.wheels_off_floor:
+            raise SystemExit("--robot-ip, --robot-bind and --wheels-off-floor need --robot bench")
+        return None
+    if not args.wheels_off_floor:
+        raise SystemExit("--robot bench needs --wheels-off-floor: robot on a stand, wheels clear, cat out of the room")
+    if not args.robot_ip or not args.robot_bind:
+        raise SystemExit("--robot bench needs --robot-ip and --robot-bind")
+    from .bench import UdpLink
+    from .robot_bridge import BenchRobot
+    try:
+        link = (link_factory or UdpLink)(args.robot_ip, args.robot_bind)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"robot link failed: {type(exc).__name__}: {exc}") from None
+    return BenchRobot(link)
 
 
 def build_access(args):
@@ -993,7 +1074,8 @@ def main(argv=None):
     else:
         token = secrets.token_urlsafe(18)
     video = DemoVideo() if args.video == "demo" else None
-    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound)
+    robot = build_robot(args)
+    controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound, robot=robot)
     server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir, access=access)
     server.start_loop()
 
@@ -1004,7 +1086,11 @@ def main(argv=None):
         signal.signal(signal.SIGTERM, _terminate)
     host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     base = (args.public_url or f"http://{host}:{server.server_address[1]}").rstrip("/")
-    print(f"Simulation only. Open {base}/#token={token}", flush=True)
+    if robot is None:
+        print(f"Simulation only. Open {base}/#token={token}", flush=True)
+    else:
+        print(f"BENCH ROBOT at {args.robot_ip}: wheels off the floor, simulated cat, at most "
+              f"{robot_limits()}. Open {base}/#token={token}", flush=True)
     if access is not None:
         print(f"Cloudflare Access required ({access.domain}); direct requests without it are refused.", flush=True)
     try:
@@ -1014,6 +1100,9 @@ def main(argv=None):
     finally:
         controller.stop("emergency-stop", "server-shutdown")
         server.server_close()
+        if robot is not None:
+            with controller.lock:  # no tick may use the link while it closes
+                robot.close()
         print("Stopped (latched emergency-stop).", flush=True)
 
 

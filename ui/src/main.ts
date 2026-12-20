@@ -2,7 +2,7 @@
 import { ApiError, ControlClient, type LinkState } from "./api.js";
 import { Deadman } from "./deadman.js";
 import {
-  batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
+  batteryLevel, canArm, describeSource, hasSimFaults, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
 import { UI_BUILD, UI_VERSION } from "./build-info.js";
@@ -296,7 +296,8 @@ function render(): void {
       : "Press and hold while the robot may move. Letting go stops it.");
   if (!s) return;
 
-  setText("source", s.source === "simulator" ? "SIMULATION" : s.source.toUpperCase());
+  setText("source", describeSource(s.source));
+  $("source").classList.toggle("live-robot", s.source !== "simulator");
 
   const safety = $("safety-card");
   safety.dataset["state"] = s.safety.state;
@@ -336,7 +337,7 @@ function render(): void {
     input.checked = s.faults.includes(input.dataset["kind"] ?? "");
     input.disabled = !token;
   }
-  ($("faults-card") as HTMLElement).hidden = s.source !== "simulator";
+  ($("faults-card") as HTMLElement).hidden = !hasSimFaults(s.source);
 
   renderVideo(s);
 

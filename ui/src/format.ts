@@ -29,6 +29,13 @@ const REASONS: Record<string, string> = {
 /** Plain-words stop reason; unknown codes are returned verbatim. */
 export function describeReason(reason: string | null | undefined): string {
   if (!reason) return "";
+  if (reason.startsWith("robot-gate-")) {
+    const inner = reason.slice("robot-gate-".length);
+    if (inner === "timeout") return "Bench robot: 60 s bench session limit reached";
+    if (inner === "interlock") return "Bench robot: hold released, robot link lost or robot battery low";
+    if (inner === "stale-observation") return "Bench robot: no data from the robot";
+    return `Bench robot: ${REASONS[inner] ?? inner}`;
+  }
   return REASONS[reason] ?? reason;
 }
 
@@ -45,6 +52,18 @@ const STATES: Record<string, string> = {
   ended: "Ended",
   fault: "Stopped",
 };
+
+/** Header badge for the server's status.source. */
+export function describeSource(source: string): string {
+  if (source === "simulator") return "SIMULATION";
+  if (source === "robot-bench") return "BENCH ROBOT · WHEELS UP · SIMULATED CAT";
+  return source.toUpperCase();
+}
+
+/** Simulator faults apply to the simulated world, which bench mode also uses for the cat. */
+export function hasSimFaults(source: string): boolean {
+  return source === "simulator" || source === "robot-bench";
+}
 
 export function describeState(state: string): string {
   return STATES[state] ?? state;

@@ -102,3 +102,14 @@ test("only allowlisted same-origin clip URLs are playable", () => {
   assert.match(describeSoundBackend("browser"), /opt in/);
   assert.equal(describeSoundBackend("custom"), "custom");
 });
+
+test("bench robot source and its gate stops read plainly", async () => {
+  const { describeSource, hasSimFaults, describeReason } = await import("../src/format.js");
+  assert.equal(describeSource("simulator"), "SIMULATION");
+  assert.match(describeSource("robot-bench"), /BENCH ROBOT/);
+  assert.equal(describeSource("other"), "OTHER");
+  assert.equal(hasSimFaults("robot-bench"), true);
+  assert.equal(hasSimFaults("robot-live"), false);
+  assert.match(describeReason("robot-gate-timeout"), /60 s/);
+  assert.equal(describeReason("robot-gate-pulse-limit"), "Bench robot: pulse-limit");
+});

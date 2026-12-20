@@ -23,6 +23,9 @@ export type CheckResult =
   | { status: "current"; remote: UiRelease }
   | { status: "update"; remote: UiRelease };
 
+/** Same as the shared version-check.mjs: a hung request counts as unavailable. */
+export const CHECK_TIMEOUT_MS = 5000;
+
 type Fetcher = (url: string, init: RequestInit) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
 
 /** Port of skills/pwa-reference/version-check.mjs with types. */
@@ -31,7 +34,16 @@ export async function checkUiVersion(current: UiRelease, url: string, fetcher: F
   try {
     const target = new URL(url, base);
     target.searchParams.set("_version_check", String(Date.now()));
-    const response = await fetcher(target.href, { cache: "no-store", credentials: "same-origin" });
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS) : null;
+    let response: Awaited<ReturnType<Fetcher>>;
+    try {
+      const init: RequestInit = { cache: "no-store", credentials: "same-origin" };
+      if (controller) init.signal = controller.signal;
+      response = await fetcher(target.href, init);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
     if (!response.ok) return { status: "unavailable" };
     const body = (await response.json()) as { ui?: unknown; build?: unknown } | null;
     if (!body || typeof body.ui !== "string" || !body.ui) return { status: "unavailable" };
