@@ -173,6 +173,7 @@ def live_process_kill(robot, bind, *, speed, fault_after=0.2, observe_seconds=3.
         link.poll()
         report["motor_speed_after_recovery_zero"] = link.motor_speed
         report["real_speed_cm_s_after_recovery_zero"] = link.real_speed_cm_s
+        report["recovery_evidence"] = link.evidence()
     finally:
         link.close()
     return report

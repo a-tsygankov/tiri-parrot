@@ -147,6 +147,31 @@ class DriverTests(unittest.TestCase):
         self.link.poll()
         self.assertEqual((self.link.motor_speed, self.link.real_speed_cm_s), (5, -32768))
 
+    def test_posture_alert_and_command_inventory_are_recorded(self):
+        def frame(payload):
+            return bench.HEADER.pack(bench.DATA_WITH_ACK, bench.EVENT_BUFFER, 1, bench.HEADER.size + len(payload)) + payload
+        link = bench.RobotLink()
+        link.send = lambda frame: None
+        link.handle(frame(bench.STANCE_EVENT_ID + struct.pack("<I", 1)), 0.0)
+        link.handle(frame(bench.ALERT_CHANGED_ID + struct.pack("<I", 2)), 0.1)
+        link.handle(frame(bench.STANCE_EVENT_ID + struct.pack("<I", 9)), 0.2)
+        link.handle(frame(bytes((0, 5, 1, 0, 40))), 0.3)
+        link.handle(frame(b"\x07"), 0.4)  # too short to name; ignored
+        evidence = link.evidence()
+        self.assertEqual((evidence["posture_last"], evidence["alert_last"]), ("value-9", "low_battery"))
+        self.assertEqual(evidence["received_commands"], {"0.5.1": 1, "3.1.0": 2, "3.1.1": 1})
+        self.assertEqual(evidence["battery_percent"], 40)
+        link.handle(frame(bench.STANCE_EVENT_ID + struct.pack("<I", 3)), 0.5)
+        self.assertEqual(link.posture, "stuck")
+
+    def test_command_inventory_is_bounded(self):
+        link = bench.RobotLink()
+        link.send = lambda frame: None
+        for i in range(bench.MAX_COMMAND_KINDS + 10):
+            payload = bytes((9, i % 256, 0, 0))
+            link.handle(bench.HEADER.pack(bench.DATA, bench.NAV_BUFFER, 0, bench.HEADER.size + 4) + payload, 0.0)
+        self.assertEqual(len(link.received_commands), bench.MAX_COMMAND_KINDS)
+
     def test_script_always_ends_with_stop(self):
         driver = self.driver(allow_motion=True, wheels_off_floor=True)
 
