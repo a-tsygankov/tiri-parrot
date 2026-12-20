@@ -113,3 +113,27 @@ test("bench robot source and its gate stops read plainly", async () => {
   assert.match(describeReason("robot-gate-timeout"), /60 s/);
   assert.equal(describeReason("robot-gate-pulse-limit"), "Bench robot: pulse-limit");
 });
+
+test("bench evidence lines say what the robot did not report", async () => {
+  const { benchViews } = await import("../src/format.js");
+  assert.equal(benchViews(null), null);
+  assert.equal(benchViews(undefined), null);
+  assert.deepEqual(benchViews({ command_percent: 5, motor_percent: null, posture: "jumper", alert: null, event_kinds: 7, gate_reason: null }), {
+    "bench-cmd": "5 %", "bench-motor": "not reported", "bench-posture": "jumper", "bench-alert": "not reported", "bench-kinds": "7",
+  });
+});
+
+test("past sessions read as time, length and the first stop", async () => {
+  const { sessionRows } = await import("../src/format.js");
+  const rows = sessionRows([
+    { id: "s-20261220-171500-ab12", started_at: 1797786900, ended_at: 1797786972.5, end_reason: "session-ended", stops: [null, "interlock"], events: 40, seed: 3, source: "simulator" },
+    { id: "s-20261220-171000-cd34", started_at: 1797786600, ended_at: null, end_reason: null, stops: [], events: 2, seed: 2, source: "simulator" },
+    { id: "../etc/passwd", started_at: 1, ended_at: 2, end_reason: null, stops: [], events: 1, seed: null, source: null },
+  ], "UTC");
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0]!.length, "1:12");
+  assert.match(rows[0]!.outcome, /Interlock/);
+  assert.equal(rows[0]!.href, "/api/v1/sessions/s-20261220-171500-ab12.jsonl");
+  assert.equal(rows[1]!.length, "—");
+  assert.equal(rows[1]!.outcome, "No stop recorded");
+});

@@ -4,7 +4,11 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## Releases (2026-12-20)
 
-Control UI 0.2.0 and Python package 0.2.0, versioned independently per [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
+UI and Python package are versioned independently; current versions are in [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
+
+## Control app additions (2026-12-20)
+
+Session logs (`--log-dir`, on in the systemd unit and container) with a Past sessions card and downloads; bench-mode robot reports on the Robot card; UI audit script `ui/tools/ui-audit-check.mjs` passes at phone and desktop sizes. UI 0.3.0, package 0.6.0.
 
 ## Game modes (2026-12-20)
 

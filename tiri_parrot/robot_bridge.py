@@ -74,6 +74,13 @@ class BenchRobot:
     def evidence(self):
         return self.link.evidence()
 
+    def bench_status(self):
+        """Small, display-only summary for the control app's Robot card."""
+        link = self.link
+        return {"command_percent": self.last_percent, "motor_percent": link.motor_speed,
+                "posture": link.posture, "alert": link.alert,
+                "event_kinds": len(link.received_commands), "gate_reason": self.latched_reason}
+
     # -- commands
     def _send_zero(self):
         self.link.send(encode_pcmd(ZERO, self._idle_seq))

@@ -25,6 +25,7 @@ COPY --from=ui /ui/dist ./ui/dist
 ENV TIRI_HOST=0.0.0.0 \
     TIRI_PORT=8765 \
     TIRI_TOKEN_FILE=/data/token \
+    TIRI_LOG_DIR=/data/sessions \
     TIRI_UI_DIR=/app/ui \
     TIRI_VIDEO=demo \
     TIRI_BUILD=$TIRI_BUILD \

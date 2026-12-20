@@ -6,9 +6,10 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 
 | Module | Version source | Version |
 |---|---|---|
-| Control UI (PWA) | `ui/package.json` | 0.2.1 |
-| Python package and control server | `tiri_parrot/__init__.py` | 0.5.0 |
+| Control UI (PWA) | `ui/package.json` | 0.3.0 |
+| Python package and control server | `tiri_parrot/__init__.py` | 0.6.0 |
 | Control API wire schema | `SCHEMA` in `tiri_parrot/control_server.py`, `schema` in every status and event | 1 |
+| Session log line format | one control-app event per line (same fields as `/api/v1/events`), `tiri_parrot/session_log.py` | follows API schema 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |
 | Wheel guard model (printable parts) | `MODEL_VERSION` in `hardware/wheel-guards/wheel_guards.py`, copied into `print/params.json` | 0.2.0 (0.1.0 screws, 0.2.0 snap latch) |
 | Robot firmware | stock Parrot firmware, not built here (observed 1.0.101 on 2026-12-12) | external |
@@ -47,5 +48,6 @@ The service worker never caches `/api/` (status, STOP, arming, WebSocket, video,
 
 - `cd ui && npm test` (service worker lifecycle, version check, notice rules) and `python -m unittest discover -s tests -v` (headers, diagnostics, version consistency).
 - CI container smoke test: `/version.json` is `no-store` and matches `ui/package.json` plus the commit; `/api/v1/version` reports the same build; `/sw.js` carries the release.
+- UI audit (overflow, 44 px targets, names, WCAG AA contrast, focus ring, STOP visible) at 375/390/430, landscape and desktop: `node ui/tools/ui-audit-check.mjs [outDir]` (not in CI).
 - Browser test of the update flow with two builds: `node ui/tools/pwa-update-check.mjs` (Chromium via Playwright, not run in CI). Record the result in [JOURNAL.md](JOURNAL.md).
 - Not yet verified: iOS Safari, an installed standalone app on a phone, and a real deployment on the Home Assistant box. A green CI build is not evidence of deployment; after deploying, check `/version.json` and `/api/v1/version` on the box.

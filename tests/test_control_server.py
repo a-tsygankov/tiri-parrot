@@ -51,6 +51,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(set(s["safety"]["interlocks"]), {"owner", "link", "battery", "fresh_observation", "path_clear"})
         self.assertEqual(s["video"], {"available": False, "url": None, "format": None, "source": None})
         self.assertEqual(s["perception"]["cat_status"], "present")
+        self.assertIsNone(s["robot"]["bench"])
         json.dumps(s)  # serialisable
 
     def test_arm_waits_for_deadman_then_times_out(self):
