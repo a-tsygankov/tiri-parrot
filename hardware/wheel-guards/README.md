@@ -12,7 +12,7 @@ Printable guards that keep Tiri's mouth and paws off the wheels. The model is pa
 | `bridge.3mf` | 1 | PETG | Joins both fenders over the body; its foot sits on the body top on VHB tape |
 | `tire_boot.3mf` | 2 (optional) | TPU 95A | Sleeve over the foam tread, so the part that touches the floor survives bites |
 
-Hardware: 4 × M3×10 button-head screws, 4 × M3 nylon-insert nuts, one piece of 3M VHB foam tape (1 to 2 mm) for the foot. The bridge slots allow ±5 mm of track adjustment per side.
+How it holds on: the guard set never touches the wheels. The bridge's foot is taped to the top of the body, the two fenders bolt to the bridge, and each fender hangs over its wheel with a 3 mm gap all round. The tire boots are separate and simply stretch over the tread. See [Mounting](#mounting).
 
 ## Sizes used
 
@@ -56,6 +56,36 @@ The fenders and bridge weigh about 114 g, and the two boots add about 50 g (40 g
 1. Fit the fenders and bridge only, and bench-check acceleration, stop distance and battery drain against the earlier bench numbers.
 2. Add the boots only if Tiri still bites the bottom of the tread.
 3. If the motors struggle, drop the boots first, then try `lip_t=1.2`.
+
+## Mounting
+
+### Hardware
+
+| Item | Qty | Notes |
+| --- | --- | --- |
+| M3 × 10 button-head screw (ISO 7380), stainless | 4 | Smooth domed head on top, nothing for a tooth to catch |
+| M3 nylon-insert lock nut | 4 | Does not loosen from vibration |
+| M3 washer | 4 (optional) | Under the nuts if the slots are worn |
+| 3M VHB foam tape, 1.1 mm (5952) or 2.3 mm (4991) | about 20 × 25 mm | Holds the bridge foot to the body; stack layers to fill a small gap |
+| Isopropyl alcohol and a cloth | | Cleans the body top so the tape sticks |
+| 3 mm hex key | | Doubles as a 3 mm feeler gauge for the gaps |
+
+### Steps
+
+1. **Choose the wheel position first.** The model assumes the wheels are **extended** (188 mm across). If you use them retracted, rebuild with `--set track_outer=143` before printing. Don't change the wheel position with the guards on.
+2. **Fit the tire boots (optional).** Hook one boot lip over the tread edge, then work the boot around the wheel like a bicycle tyre until both lips sit over the tread edges. Spin the wheel and check the boot doesn't creep.
+3. **Pre-assemble the frame.** Lay the bridge with its foot pointing down. Put each fender's strap on top of the bridge so the strap holes line up with the bridge slots. Push the 4 screws down through the straps and the slots, and thread the nuts on underneath, finger-tight.
+4. **Dry fit.** Lower the frame onto the robot so the foot rests on the body top, between the wheels, and each fender sits over its wheel. Slide each fender in its slots until there is a 3 mm gap between its side plate and the wheel's outer face (the hex key should just pass). Check the gap above the tread too.
+5. **Check the foot height.** The foot should touch the body top with the fenders level and the 3 mm gaps even. If it hovers, stack tape to fill up to about 3 mm; if more, measure the height of the body top above the axle and rebuild with `--set body_top_z=<value>`. If the foot lifts the fenders, the foot is too tall: lower `body_top_z` the same way.
+6. **Tighten.** Tighten the 4 screws so the fenders can't slide. Don't crush the PETG.
+7. **Tape it.** Lift the frame off, clean the body top with isopropyl alcohol, stick the VHB to the bottom of the foot, then press the frame onto the body for 30 seconds. VHB reaches most of its strength after about 24 hours: wait a day before play.
+8. **Final check.** Spin each wheel by hand: no rubbing, no clicks. Press down on each fender: it flexes back and never touches the wheel.
+
+**Mind the battery cover.** If the body top you tape to is the battery hatch, the whole guard set comes off with the hatch when you change the battery. Either tape to a fixed part of the body or accept removing the guards with the hatch.
+
+**Removing.** Undo the 4 screws to take the fenders off. To free the foot, saw through the tape with dental floss or fishing line and roll the remaining adhesive off with a thumb. Don't pry with a blade.
+
+**Weak point.** The single taped foot carries both fenders. A cat leaning on one fender twists the foot. If the tape lets go in the bench test, tell me: the next version can add a strap or a second mounting point once we know where the body has a solid spot.
 
 ## Cat-safety checks
 
