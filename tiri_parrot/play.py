@@ -27,6 +27,8 @@ from .perception import CatObservation, CatPerception, CatStatus, WIDE_VIEW_SOUR
 
 SCHEMA_VERSION = 1
 HARD_MAX_SPEED_MPS = 0.15  # absolute ceiling; no config can exceed it
+MAX_SKITTER_STEPS = 4      # steps per stop-and-go retreat
+MIN_SKITTER_GAP_S = 0.2    # still time between steps; the gate sees each step as its own burst
 
 
 class PreyState(str, Enum):
@@ -87,6 +89,13 @@ class PlayConfig:
     invite_period_s: tuple[float, float] = (4.0, 8.0)
     disengage_s: float = 20.0         # cat absent this long ends the session
     cooldown_s: float = 3.0
+    # Stop-and-go ("skitter"): one retreat becomes N short steps with still gaps.
+    # (1, 1) is a single burst, the original behavior.
+    skitter_steps: tuple[int, int] = (1, 1)
+    skitter_gap_s: tuple[float, float] = (0.3, 0.6)
+    # A cat closing at least this fast ("pounce") makes the prey freeze instead of
+    # fleeing. None disables it (original behavior).
+    pounce_freeze_mps: float | None = None
 
     def validate(self, limits: GateLimits):
         nums = (*self.retreat_speed_mps, self.invite_speed_mps, self.freeze_distance_m,
@@ -110,6 +119,16 @@ class PlayConfig:
             raise ValueError("invalid play config")
         if not 0 < self.cooldown_s < limits.session_s:
             raise ValueError("invalid cooldown")
+        steps = self.skitter_steps
+        if (len(steps) != 2 or not all(type(n) is int for n in steps)
+                or not 1 <= steps[0] <= steps[1] <= MAX_SKITTER_STEPS):
+            raise ValueError("invalid skitter steps")
+        gap = self.skitter_gap_s
+        if not all(finite(v) for v in gap) or not MIN_SKITTER_GAP_S <= gap[0] <= gap[1]:
+            raise ValueError("invalid skitter gap")
+        if self.pounce_freeze_mps is not None and (
+                not finite(self.pounce_freeze_mps) or self.pounce_freeze_mps <= self.approach_mps):
+            raise ValueError("pounce threshold must exceed approach speed")
 
 
 @dataclass(frozen=True)
@@ -154,6 +173,7 @@ class PreyBehavior:
         self.speed = 0.0
         self.next_invite = self._draw(config.invite_period_s) / 2
         self.absent_since = None
+        self.steps_left = 0       # remaining skitter steps in the current retreat
 
     def _draw(self, pair):
         return round(self.rng.uniform(*pair), 3)
@@ -185,28 +205,45 @@ class PreyBehavior:
         self.absent_since = None
         d, v = cat.distance_m, cat.closing_speed_mps
         if d <= c.freeze_distance_m:
+            self.steps_left = 0
             return self._go(PreyState.FREEZE, "cat-close")
+        if c.pounce_freeze_mps is not None and v >= c.pounce_freeze_mps:
+            self.speed, self.steps_left = 0.0, 0
+            return self._go(PreyState.FREEZE, "pounce-freeze")
         if self.state == PreyState.FREEZE and d < c.freeze_release_m:
             return self._go(PreyState.FREEZE, "holding-freeze")
         if self.state in (PreyState.RETREAT, PreyState.INVITE) and t < self.until and self.speed > 0:
             if path_clear is not True:
-                self.speed = 0.0
+                self.speed, self.steps_left = 0.0, 0
                 return self._go(PreyState.FREEZE, "path-blocked")
-            return self._go(self.state, "burst" if self.state == PreyState.RETREAT else "invite-wiggle",
-                            self.speed)
-        if self.state == PreyState.RETREAT:  # burst finished
+            return self._go(self.state, self._burst_reason(), self.speed)
+        if self.state == PreyState.RETREAT:  # burst or step finished
+            if self.steps_left > 0:
+                self.until = t + self._draw(c.skitter_gap_s)
+                return self._go(PreyState.PAUSE, "skitter-gap")
             self.speed = 0.0
             self.until = t + self._draw(c.pause_s)
             return self._go(PreyState.PAUSE, "pause")
         if self.state == PreyState.PAUSE and t < self.until:
-            return self._go(PreyState.PAUSE, "pause")
-        self.speed = 0.0
+            return self._go(PreyState.PAUSE, "skitter-gap" if self.steps_left > 0 else "pause")
+        if self.state == PreyState.PAUSE and self.steps_left > 0:  # next skitter step
+            if path_clear is not True:
+                self.speed, self.steps_left = 0.0, 0
+                return self._go(PreyState.FREEZE, "path-blocked")
+            self.steps_left -= 1
+            self.until = t + self._draw(c.burst_s)
+            return self._go(PreyState.RETREAT, "skitter-step", self.speed)
+        self.speed, self.steps_left = 0.0, 0
         if v >= c.approach_mps and d <= c.retreat_trigger_m:
             if path_clear is not True:
                 return self._go(PreyState.FREEZE, "path-blocked")
             self.speed = round(self.rng.uniform(*c.retreat_speed_mps), 3)
+            lo, hi = c.skitter_steps
+            # Draw the step count only for stop-and-go configs, so single-burst
+            # configs keep the original random sequence for a given seed.
+            self.steps_left = (self.rng.randint(lo, hi) if hi > lo else lo) - 1
             self.until = t + self._draw(c.burst_s)
-            return self._go(PreyState.RETREAT, "burst", self.speed)
+            return self._go(PreyState.RETREAT, "skitter-step" if hi > 1 else "burst", self.speed)
         if d >= c.invite_distance_m and v < c.approach_mps:
             if t >= self.next_invite and path_clear is True:
                 self.speed = c.invite_speed_mps
@@ -216,11 +253,17 @@ class PreyBehavior:
             return self._go(PreyState.INVITE, "invite-wait")
         return self._go(PreyState.OBSERVE, "watching")
 
+    def _burst_reason(self):
+        if self.state == PreyState.INVITE:
+            return "invite-wiggle"
+        lo, hi = self.config.skitter_steps
+        return "skitter-step" if hi > 1 else "burst"
+
     def halt(self, state: PreyState):
-        self.state, self.speed = state, 0.0
+        self.state, self.speed, self.steps_left = state, 0.0, 0
 
     def resume(self):
-        self.state, self.speed, self.until = PreyState.OBSERVE, 0.0, 0.0
+        self.state, self.speed, self.until, self.steps_left = PreyState.OBSERVE, 0.0, 0.0, 0
 
 
 class PlayGate:
