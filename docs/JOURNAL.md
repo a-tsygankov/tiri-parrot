@@ -216,3 +216,11 @@
 - Owner asked for a latch version. Default joint is now `snap`: dovetail rails, centre stop and a 15 × 8 × 2 mm PETG tongue per side whose 1.2 mm barb clicks into a window in the fender strap. Report: root strain 1.6 %, click-in force ~11 N, bridge 15.4 g. Screw version kept (`--set joint=screw`, files in `print/screw/`).
 - Interference checks (CadQuery): fender ∩ bridge 0 mm³ latched and with ±0.25 mm X / +0.25 mm Z shifts; pulling a fender out 1 mm overlaps the barb by 6.7 mm³ (locked); pushing in 0.5 mm overlaps the stop (13.5 mm³). Not printed yet.
 - Next: print the bridge and one fender to test the click, then measure the body for a clip-on bridge that replaces the tape.
+
+
+## 2026-12-20 UTC — offline PCMD check and bench receive inventory
+
+- Task: explain offline why PCMD did not move the wheels on firmware 1.0.101 (2026-12-12 session). Branch `claude/project-thread-pig2rp` from main `af1ca77` (PR 28). Cloud Linux, Python 3.13.18. No robot contact.
+- Read Parrot arsdk-xml `xml/jpsumo.xml` at acbd609 (BSD-3-Clause), libARNetwork receiver at 2acc725 (BSD-3-Clause) and node-sumo `lib/sumo.js` at 501f072 (MIT); nothing copied. Header, buffer 10, command id `03 00 0000`, argument order and sequence handling match. Differences: 5 %/0.3 s versus 50 in node-sumo examples (most likely cause, unverified), 20 Hz versus 40 Hz, SpeedChanged not known to exist on 1.0.101, posture and alert events never logged. Details in [PCMD-CHECK.md](PCMD-CHECK.md).
+- Change: `RobotLink` records received command ids (bounded), last posture event and last alert; bench and stop-harness live reports include them. Python package 0.2.0 → 0.3.0. Names avoid "posture" at module level so the existing no-posture-command guard test still holds.
+- `python -m unittest discover -s tests` OK (5 skipped), including two new bench tests. `python -m tiri_parrot.demo` ended latched (0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0 s). Next: zero-only live run reading `posture_last`, `alert_last`, `received_commands`; then one 10 %/0.5 s pulse; a higher ceiling needs Andrey's approval.

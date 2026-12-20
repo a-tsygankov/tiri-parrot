@@ -26,6 +26,15 @@ NONACK_BUFFER = 10  # controller-to-device NON_ACK buffer used for PCMD
 EVENT_BUFFER, NAV_BUFFER = 126, 127
 PCMD_ID = bytes((3, 0, 0, 0))  # jpsumo project 3, Piloting class 0, PCMD cmd 0
 SPEED_CHANGED_ID = bytes((3, 1, 2, 0))  # jpsumo PilotingState.SpeedChanged
+# jpsumo PilotingState.PostureChanged (an event the robot sends; read only). Named
+# "stance" here so no posture *command* name ever exists in this module.
+STANCE_EVENT_ID = bytes((3, 1, 0, 0))  # u32 enum
+ALERT_CHANGED_ID = bytes((3, 1, 1, 0))  # jpsumo PilotingState.AlertStateChanged, u32 enum
+# Enum names from Parrot arsdk-xml xml/jpsumo.xml (BSD-3-Clause), last present at
+# commit acbd609ba4af0534b39a486c93e06c5c05b3b976.
+STANCE_NAMES = ("standing", "jumper", "kicker", "stuck", "unknown")
+ALERTS = ("none", "critical_battery", "low_battery")
+MAX_COMMAND_KINDS = 64  # distinct received command ids kept in a report
 BATTERY_ID = b"\x00\x05\x01\x00"  # common CommonState.BatteryStateChanged
 
 MAX_SPEED_PERCENT = 10  # of the robot's [-100, 100] range
@@ -130,6 +139,11 @@ class RobotLink:
         self.battery_percent = None
         self.motor_speed = None  # SpeedChanged.speed: command applied to motors, percent
         self.real_speed_cm_s = None
+        self.posture = None  # PostureChanged, by name
+        self.alert = None  # AlertStateChanged, by name
+        # Every command id the robot sent ("project.class.cmd" -> count). Read-only
+        # evidence of what this firmware reports; nothing is decoded beyond the id.
+        self.received_commands = {}
         self.malformed = {"malformed_datagrams": 0}
         self._ack_seq = 0
 
@@ -145,10 +159,32 @@ class RobotLink:
                 self.send(HEADER.pack(ACK, EVENT_BUFFER + 128, self._ack_seq, HEADER.size + 1) + bytes([seq]))
                 self._ack_seq = (self._ack_seq + 1) % 256
             if channel in (EVENT_BUFFER, NAV_BUFFER):
+                self._count(payload)
+                if len(payload) == 8 and payload[:4] in (STANCE_EVENT_ID, ALERT_CHANGED_ID):
+                    value = int.from_bytes(payload[4:], "little")
+                    names = STANCE_NAMES if payload[:4] == STANCE_EVENT_ID else ALERTS
+                    name = names[value] if value < len(names) else f"value-{value}"
+                    if payload[:4] == STANCE_EVENT_ID:
+                        self.posture = name
+                    else:
+                        self.alert = name
                 if len(payload) == 5 and payload[:4] == BATTERY_ID and payload[4] <= 100:
                     self.battery_percent = payload[4]
                 if len(payload) == 7 and payload[:4] == SPEED_CHANGED_ID:
                     self.motor_speed, self.real_speed_cm_s = struct.unpack("<bh", payload[4:])
+
+    def _count(self, payload):
+        if len(payload) < 4:
+            return
+        key = f"{payload[0]}.{payload[1]}.{int.from_bytes(payload[2:4], 'little')}"
+        if key in self.received_commands or len(self.received_commands) < MAX_COMMAND_KINDS:
+            self.received_commands[key] = self.received_commands.get(key, 0) + 1
+
+    def evidence(self):
+        """What the robot reported, for a bench report. Missing values stay None."""
+        return {"battery_percent": self.battery_percent, "motor_speed_last": self.motor_speed,
+                "real_speed_cm_s_last": self.real_speed_cm_s, "posture_last": self.posture,
+                "alert_last": self.alert, "received_commands": dict(sorted(self.received_commands.items()))}
 
     def poll(self):
         """Process any datagrams already received. Never blocks."""
@@ -326,8 +362,7 @@ def main(argv=None, *, input_fn=input):
         ready = driver.wait_ready()
         log = run_script(driver, script, wheels_off_floor=motion) if ready else []
         report = {"mode": "live", "motion_armed": motion, "ready": ready,
-                  "battery_percent": link.battery_percent, "motor_speed_last": link.motor_speed,
-                  "real_speed_cm_s_last": link.real_speed_cm_s, **link.malformed, **summarize(log)}
+                  **link.evidence(), **link.malformed, **summarize(log)}
     finally:
         link.close()
     print(json.dumps(report, sort_keys=True))
