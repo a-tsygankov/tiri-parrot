@@ -3,10 +3,15 @@
 The YOLOX test also needs the weights: run `python -m tiri_parrot.video fetch-model`
 or set TIRI_YOLOX_MODEL to an existing yolox_nano.onnx.
 """
+import io
+import json
 import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
+from tiri_parrot import video
 from tiri_parrot.arstream import Frame
 from tiri_parrot.synthetic import Blob, encode_gray_jpeg, render_scene
 from tiri_parrot.vision import CatEstimator, VideoPerception
@@ -52,6 +57,28 @@ class OpenCvTests(unittest.TestCase):
         self.assertEqual(detector.detect(Frame(render_scene(320, 240, None), 0.0)), [])
         result = detector.detect(Frame(render_scene(320, 240, Blob(0.3, 0.3, 0.4, 0.6)), 0.0))
         self.assertIsInstance(result, list)  # a toy blob is not expected to look like a cat
+
+    def test_video_file_input_tracks_and_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "in.avi", Path(tmp) / "overlay.avi"
+            writer = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (160, 120))
+            blobs = [Blob(0.1 + 0.04 * i, 0.3, 0.3, 0.5) for i in range(8)]
+            for blob in blobs:
+                writer.write(detectors_cv.decode(render_scene(160, 120, blob)))
+            writer.release()
+            frames = list(detectors_cv.read_video(src))
+            self.assertEqual(len(frames), 8)
+            self.assertAlmostEqual(frames[1].captured_at, 0.1, places=3)
+            self.assertEqual((frames[0].width, frames[0].height), (160, 120))
+            labels = Path(tmp) / "labels.jsonl"
+            labels.write_text("\n".join(json.dumps({"frame": i, "objects": [
+                {"bbox": [b.x, b.y, b.w, b.h], "confidence": 0.7}]}) for i, b in enumerate(blobs)))
+            with redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(video.main(["analyze", str(src), "--labels", str(labels), "--overlay", str(out),
+                                             "--summary"]), 0)
+            summary = json.loads(stdout.getvalue())
+            self.assertEqual((summary["frames"], summary["detected_true"], summary["tracks"]), (8, 8, 1))
+            self.assertEqual(len(list(detectors_cv.read_video(out))), 8)
 
 
 if __name__ == "__main__":

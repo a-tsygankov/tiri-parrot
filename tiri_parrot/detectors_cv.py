@@ -76,12 +76,14 @@ class YoloxDetector(Detector):
     name = "yolox-nano"
     absence_confidence = 0.7  # unvalidated: re-estimate from labelled robot footage
 
-    def __init__(self, model_path=YOLOX_DEFAULT_PATH, *, input_size=416, score_threshold=0.35, nms_threshold=0.45):
+    def __init__(self, model_path=YOLOX_DEFAULT_PATH, *, input_size=416, score_threshold=0.2, nms_threshold=0.45):
         model_path = Path(model_path)
         if not model_path.is_file():
             raise FileNotFoundError(f"{model_path} missing; run python -m tiri_parrot.video fetch-model")
         self.net = cv2.dnn.readNetFromONNX(str(model_path))
         self.size = input_size
+        # Boxes from 0.2 are returned so the tracker can keep a cat through a weak frame;
+        # below the estimator's min_detection_confidence (0.4) they never start a track.
         self.score_threshold, self.nms_threshold = score_threshold, nms_threshold
         grids, strides = [], []
         for stride in (8, 16, 32):
@@ -136,3 +138,73 @@ def fetch_model(path=YOLOX_DEFAULT_PATH, *, url=YOLOX_URL, sha256=YOLOX_SHA256):
         raise ValueError(f"digest mismatch: got {digest}")
     path.write_bytes(data)
     return path
+
+
+VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
+
+
+def read_video(path, *, max_frames=9000, max_width=640, jpeg_quality=90):
+    """Frames from an ordinary video file (anything OpenCV's FFmpeg build opens).
+
+    Each frame is downscaled to at most `max_width` (the robot streams about
+    640x480) and re-encoded as JPEG, so detectors see what they would see from
+    the robot pipeline. Times come from the file's frame rate (15 fps if unknown).
+    """
+    from .arstream import Frame  # noqa: PLC0415
+    capture = cv2.VideoCapture(str(path))
+    if not capture.isOpened():
+        raise ValueError(f"cannot open video {path}")
+    fps = capture.get(cv2.CAP_PROP_FPS) or 15.0
+    if not 1 <= fps <= 240:
+        fps = 15.0
+    try:
+        for index in range(max_frames):
+            ok, image = capture.read()
+            if not ok:
+                return
+            height, width = image.shape[:2]
+            if width > max_width:
+                image = cv2.resize(image, (max_width, round(height * max_width / width)), interpolation=cv2.INTER_AREA)
+                height, width = image.shape[:2]
+            ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+            if ok:
+                yield Frame(jpeg.tobytes(), index / fps, index, None, width, height)
+    finally:
+        capture.release()
+
+
+class OverlayWriter:
+    """Writes frames with track boxes, ids, distance and the observation line to an .mp4 (or .avi)."""
+
+    def __init__(self, path, fps=15.0):
+        self.path, self.fps, self.writer = Path(path), fps, None
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(self, frame, detections, observation, camera):
+        image = decode(frame.jpeg)
+        if image is None:
+            return
+        height, width = image.shape[:2]
+        if self.writer is None:
+            fourcc = cv2.VideoWriter_fourcc(*("mp4v" if self.path.suffix.lower() != ".avi" else "MJPG"))
+            self.writer = cv2.VideoWriter(str(self.path), fourcc, self.fps, (width, height))
+        for det in detections:
+            x, y, w, h = det.bbox
+            p0, p1 = (int(x * width), int(y * height)), (int((x + w) * width), int((y + h) * height))
+            colour = (0, 200, 0) if det.track_id is not None else (0, 200, 255)
+            cv2.rectangle(image, p0, p1, colour, 2)
+            label = f"#{det.track_id} " if det.track_id is not None else ""
+            label += f"{det.confidence:.2f} {camera.distance_m(det)[0]:.2f}m"
+            cv2.putText(image, label, (p0[0], max(12, p0[1] - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, colour, 1)
+        if observation is not None:
+            o = observation
+            text = f"detected={o.detected} conf={o.confidence:.2f}"
+            if o.detected:
+                speed = "-" if o.closing_speed_mps is None else f"{o.closing_speed_mps:+.2f}"
+                text += f" d={o.distance_m:.2f}m v={speed}m/s b={o.bearing_deg:+.0f}"
+            cv2.putText(image, text, (6, height - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+        self.writer.write(image)
+
+    def close(self):
+        if self.writer is not None:
+            self.writer.release()

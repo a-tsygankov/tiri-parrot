@@ -1,6 +1,6 @@
 # Video stream and cat observations
 
-Status 2026-12-12: offline only. Every frame so far is synthetic or a public sample photo used for a local check. No frame has been received from the physical robot.
+Status 2026-12-20: offline only. Every frame so far is synthetic or a public sample photo used for a local check. No frame has been received from the physical robot. Multi-frame tracking (`tracking.py`) is the default estimator since Python package 0.6.0.
 
 ## Pipeline
 
@@ -8,7 +8,7 @@ Status 2026-12-12: offline only. Every frame so far is synthetic or a public sam
 robot buffer 125 --ARStream fragments--> arstream.FrameAssembler --JPEG Frame--> recording.ClipWriter (optional)
                                               |                                    |
                                    acks on buffer 13                     vision.VideoPerception
-                                                                          Detector -> CatEstimator
+                                                                   Detector -> TrackingEstimator
                                                                                  |
                                                          CatObservation (play logic)   VideoHub (control app)
 ```
@@ -17,12 +17,14 @@ robot buffer 125 --ARStream fragments--> arstream.FrameAssembler --JPEG Frame-->
 |---|---|---|
 | `arstream.py` | stdlib | ARStream v1 parsing, reassembly, acknowledgments, VideoEnable frame, JPEG header check |
 | `recording.py` | stdlib | clip writer and reader (`frames.mjpeg` + `index.jsonl`), raw `.mjpeg` and JPEG-folder input |
-| `vision.py` | stdlib | `CatObservation` contract, `Detection`, `CameraModel`, `CatEstimator`, `VideoPerception`, `AnnotationDetector` |
+| `vision.py` | stdlib | `CatObservation` contract, `Detection`, `CameraModel`, per-frame `CatEstimator`, `VideoPerception`, `AnnotationDetector` |
+| `tracking.py` | stdlib | `TrackingEstimator`: tracks with ids, alpha-beta filtered box and distance, coasting, gating (default) |
+| `vision_eval.py` | stdlib | synthetic scenarios, `NoisyDetector`, `evaluate`/`compare` scoring as the play logic sees it |
 | `video_hub.py` | stdlib | latest JPEG, detection message and MJPEG multipart chunks for the control app |
 | `synthetic.py` | stdlib | baseline grayscale JPEG encoder and a toy scene with a cat-like blob |
 | `fake_camera.py` | stdlib | fake robot that streams JPEGs over ARStream, with seeded fragment loss |
 | `video.py` | stdlib | CLI: `simulate` (default), `record --live`, `analyze`, `fetch-model` |
-| `detectors_cv.py` | OpenCV 4.x, NumPy | optional pixel detectors: Haar cat face, YOLOX-Nano |
+| `detectors_cv.py` | OpenCV 4.x, NumPy | optional pixel detectors (Haar cat face, YOLOX-Nano), video-file input, annotated overlay video |
 
 ## Stream format (verified from references, not on hardware)
 
@@ -40,16 +42,51 @@ Unknown until a bench session: real resolution (640x480 is the usual figure), fr
 
 The pipeline emits `tiri_parrot.perception.CatObservation` (play logic, `docs/PLAY.md`) with `source="front-camera"`; it serializes with `to_dict()` as schema 1. `observed_at` is capture time on the monotonic clock. `latest(now)` never refreshes timestamps.
 
-Rules the estimator applies:
+Rules both estimators apply (the tracking estimator adds the ones in the next section):
 
 - A cat detection at or above 0.4 confidence makes `detected=True` on that frame. Appearance is never debounced.
 - `detected=False` needs three consecutive judged frames without a cat. Its confidence is the detector's `absence_confidence`. Before that, the observation is `detected=None`.
 - A frame the detector cannot judge (decode failure, unlabeled frame, detector exception) gives `detected=None` and resets the speed estimate.
 - With several cats, the nearest is reported.
-- `closing_speed_mps` is a smoothed frame-to-frame distance change and stays null until two differences exist.
+- `closing_speed_mps` stays null until two frame-to-frame differences exist. The per-frame estimator smooths raw differences of whichever cat is nearest; the tracker uses one track's filtered range rate.
 - `source` is always `front-camera`. The play logic treats a front-camera `detected=False` as unknown, because the camera sees only a forward cone.
 
 Geometry is a pinhole model. Bearing comes from the box centre and the horizontal field of view (placeholder 70 degrees). With `retreat_reverse=True` (the robot backs away, camera facing the cat) a centred cat has retreat bearing 0. Distance is `focal_px * cat_height_m / box_height_px` with an assumed 0.25 m cat height. A box touching the top or bottom edge is truncated: the reported distance becomes that of a frame-filling cat (an upper bound) and confidence is scaled by 0.8. Expect tens of percent of distance error until the camera is calibrated and the cat-height assumption is checked against Tiri.
+
+## Tracking
+
+`tracking.TrackingEstimator` is a drop-in replacement for `CatEstimator` (same `update()` signature, same observation contract) and is the default in `VideoPerception`, `analyze` and the CLI. `--estimator per-frame` keeps the old behaviour.
+
+- **Association.** Each frame, detections are matched greedily to tracks by IoU with the predicted box, or by centre distance for small fast boxes. A match also needs the box height within 1.6x of the prediction, so a stray box cannot drag a track's distance.
+- **Filtering.** Box (x, y, w, h) and distance each run through an alpha-beta filter (a steady-state constant-velocity Kalman filter). Closing speed is minus the range rate, reported once a track has 3 hits.
+- **Weak detections.** Boxes from 0.2 to 0.4 confidence can extend a track but never start one. YOLOX now returns boxes from 0.2 for this reason.
+- **Track confidence.** A track that keeps being hit gains confidence (noisy-OR, past evidence weighted 0.7, capped at 0.95). A track on its first frame reports the detection's own confidence. With the defaults a cat scored 0.6 every frame settles near 0.83, one scored 0.4 near 0.69. These numbers are uncalibrated.
+- **Coasting.** A track with no match is kept for up to 0.4 s. Its observation stays `detected=True` with confidence halving every 0.2 s since the last hit (at 15 fps one missed frame stays above the play logic's 0.6, two do not), and its distance is held, never farther than the last measurement and never extrapolated.
+- **Target.** The nearest track is reported. Because speed belongs to one track, a second cat walking in no longer creates a fake closing speed.
+- **Unknown frames.** A frame the detector cannot judge gives `detected=None`; tracks are kept but not updated, so they age out.
+- **No cat.** `detected=False` needs no live track and 3 consecutive judged frames without a cat detection, so it comes at least 0.4 s after the last sighting.
+- The video panel now shows tracked boxes (filtered, with `track_id`) instead of raw detector boxes. `track_id` is an added optional field of the detection message; the observation schema is unchanged (1).
+
+### Offline evaluation
+
+`python -m tiri_parrot.video evaluate` runs four synthetic scenarios (approach, crossing, retreat, two-cats; 45 frames at 15 fps, 320x240) through a seeded noisy detector (15 % misses in bursts, 5 % box jitter, confidence 0.62 +- 0.12, 5 % stray boxes at about 0.42) and scores both estimators the way the play logic sees them: "present" means `perception.classify` says present at confidence 0.6. Mean of 20 seeds, 2026-12-20:
+
+| Scenario | Estimator | Present while cat in view | Present/not flips | Distance error | Worst p95 reported farther | Speed error (m/s) |
+|---|---|---|---|---|---|---|
+| approach | per-frame | 46 % | 21.1 | 4.2 % | 14 % | 0.57 |
+| approach | tracking | 84 % | 5.2 | 3.4 % | 12 % | 0.17 |
+| crossing | per-frame | 43 % | 19.0 | 3.9 % | 16 % | 0.42 |
+| crossing | tracking | 87 % | 6.0 | 2.7 % | 11 % | 0.12 |
+| retreat | per-frame | 43 % | 19.0 | 3.9 % | 16 % | 0.42 |
+| retreat | tracking | 83 % | 5.8 | 7.1 % | 20 % | 0.33 |
+| two-cats | per-frame | 54 % | 21.4 | 17.3 % | 138 % | 1.54 |
+| two-cats | tracking | 87 % | 6.8 | 3.5 % | 18 % | 0.14 |
+
+Cost: in the approach scenario the tracker reports a cat on 8.6 % of the frames after it has left the view (the coast window), against 0.7 % for the per-frame estimator. That errs toward "cat present", which never lets the robot move toward an unseen cat. In the retreat scenario (fast approach, pause, back off) the filter lags and overshoots, so distance error is higher there. The noise model is a guess; these figures rank the estimators, they do not predict robot performance.
+
+### Real video
+
+`python -m tiri_parrot.video analyze some-cat-video.mp4 --detector yolox --overlay local/overlay.mp4 --summary` reads any file OpenCV opens (downscaled to 640 wide and re-encoded as JPEG, as the robot would send), runs YOLOX plus the tracker and writes an annotated copy with track ids, distances and the observation line. `--tracks` prints per-frame track lists. A check on a public cat video could not be run from the cloud container on 2026-12-20 (Wikimedia and Openverse rate-limited the container's address); run it on the laptop with any cat clip.
 
 ## Detectors
 
@@ -57,7 +94,7 @@ Geometry is a pinhole model. Bearing comes from the box centre and the horizonta
 |---|---|---|
 | `annotations` | stdlib | replays JSONL labels: `{"frame": i, "objects": [{"label": "cat", "bbox": [x, y, w, h], "confidence": 1.0}]}` or `{"t": seconds, ...}`. Unlabeled frames are unknown. |
 | `haar` | OpenCV 4.x | bundled frontal cat-face cascade, no download. Faces only, so absence confidence is 0.3 and its "no cat" always stops the play logic. Box height assumed 0.08 m for distance. |
-| `yolox` | OpenCV 4.x, NumPy, weights | YOLOX-Nano COCO (Apache-2.0, [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0)), 416x416 input, COCO class 15. Weights 3.6 MB, sha256 `c789161e...0b7d`, fetched into `local/models`. Absence confidence 0.7 is a placeholder. |
+| `yolox` | OpenCV 4.x, NumPy, weights | returns boxes from score 0.2 (the estimators start a cat at 0.4). YOLOX-Nano COCO (Apache-2.0, [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0)), 416x416 input, COCO class 15. Weights 3.6 MB, sha256 `c789161e...0b7d`, fetched into `local/models`. Absence confidence 0.7 is a placeholder. |
 
 Why these: the core must stay stdlib-only and CI offline, so pixel work is isolated in one module that nothing else imports. OpenCV's `cv2.dnn` runs ONNX models on a laptop CPU without PyTorch. YOLOX is permissively licensed (Ultralytics YOLO models are AGPL) and its nano model is small. The Haar cascade gives a zero-download fallback. OpenCV 5 wheels dropped the cascades, so the requirement pins 4.x.
 
@@ -73,6 +110,9 @@ python -m tiri_parrot.video analyze local/recordings/sim1 --labels labels.jsonl
 pip install -r requirements-vision.txt
 python -m tiri_parrot.video fetch-model
 python -m tiri_parrot.video analyze <clip-or-jpeg-folder> --detector yolox [--hfov 70 --cat-height 0.25]
+python -m tiri_parrot.video analyze cat.mp4 --detector yolox --overlay local/overlay.mp4 --summary
+python -m tiri_parrot.video analyze <clip> --detector yolox --tracks         # per-frame track lists
+python -m tiri_parrot.video evaluate [--scenario two-cats --seeds 20 --miss 0.15 --false-positive 0.05]
 ```
 
 Live capture, for a supervised bench session only (robot on a stand, cat absent):

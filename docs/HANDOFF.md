@@ -6,6 +6,10 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 Control UI 0.2.0 and Python package 0.2.0, versioned independently per [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
 
+## Cat tracking (2026-12-20)
+
+`tracking.TrackingEstimator` is now the default video estimator: track ids, alpha-beta filtered box and distance, 0.4 s coasting with decaying confidence, size gating, closing speed per track. Same CatObservation schema 1. On noisy synthetic ground truth it keeps a cat "present" for the play logic on 83-87 % of in-view frames against 43-54 % per-frame, and cuts two-cat speed error from 1.5 to 0.14 m/s ([VIDEO.md](VIDEO.md#tracking)). `video analyze cat.mp4 --detector yolox --overlay out.mp4` runs YOLOX plus tracking on any video file. Not yet run on real cat video or robot footage; next: run it on a few clips on the laptop, then on bench footage.
+
 ## Game modes (2026-12-20)
 
 Simulation only: `tiri_parrot/play_modes.py` adds `nervous`, `skitter` (stop-and-go) and `sleepy` next to the default `mouse`, all inside the same gate limits, plus four cat-play scripts in `play_sim` (`--mode`, `--all` runs every mode). See [PLAY.md](PLAY.md#game-modes-tiri_parrotplay_modespy). The control app does not offer a mode choice yet.

@@ -3,6 +3,8 @@
     python -m tiri_parrot.video                       # simulate: synthetic cat, lossy stream, observations
     python -m tiri_parrot.video analyze CLIP --labels labels.jsonl
     python -m tiri_parrot.video analyze CLIP --detector yolox    # needs requirements-vision.txt
+    python -m tiri_parrot.video analyze CLIP --detector yolox --tracks   # plus per-frame track lists
+    python -m tiri_parrot.video evaluate                          # tracking vs per-frame on noisy synthetic truth
     python -m tiri_parrot.video fetch-model                       # YOLOX-Nano weights into local/models
     python -m tiri_parrot.video record --live --bind <adapter-ipv4> --robot <robot-ipv4> --seconds 10
 
@@ -17,12 +19,16 @@ import argparse
 import json
 import sys
 import time
+from pathlib import Path
 
 from . import arstream, diagnostics
 from .arstream import FrameAssembler
 from .bench import ACK, EVENT_BUFFER, HEADER, NAV_BUFFER, UdpLink
 from .recording import ClipWriter, default_clip_dir, read_frames
-from .vision import AnnotationDetector, CameraModel, CatEstimator, analyze
+from .tracking import TrackingEstimator, snapshot
+from .vision import AnnotationDetector, CameraModel, CatEstimator, VideoPerception, analyze
+
+ESTIMATORS = {"tracking": TrackingEstimator, "per-frame": CatEstimator}
 
 
 class VideoMixin:
@@ -88,7 +94,7 @@ def capture(link, seconds, *, enable=False, sleep=time.sleep, clock=time.monoton
             "battery_percent": link.battery_percent, **link.assembler.stats.as_dict(), **link.malformed}
 
 
-def simulate(*, frames=30, loss=0.02, seed=7, record_dir=None, width=320, height=240):
+def simulate(*, frames=30, loss=0.02, seed=7, record_dir=None, width=320, height=240, estimator="tracking"):
     """Synthetic approach clip through a lossy fake stream; returns (report, observations)."""
     from .fake_camera import CameraFakeSumo
     from .fake_robot import SimLink, VirtualClock
@@ -97,7 +103,8 @@ def simulate(*, frames=30, loss=0.02, seed=7, record_dir=None, width=320, height
     class SimVideoLink(VideoMixin, SimLink):
         pass
 
-    track = approach_track(frames)
+    # Tail longer than the tracker's coast window, so the clip ends with a confident 'no cat'.
+    track = approach_track(frames, absent_tail=8)
     jpegs = [render_scene(width, height, blob) for blob in track]
     clock = VirtualClock()
     robot = CameraFakeSumo(jpegs, fragment_size=400, loss=loss, seed=seed, loop=False)
@@ -115,9 +122,19 @@ def simulate(*, frames=30, loss=0.02, seed=7, record_dir=None, width=320, height
             for frame in received:
                 writer.write(frame)
     camera = CameraModel(width=width, height=height)
-    observations = list(analyze(received, AnnotationDetector(ordered), CatEstimator(camera)))
+    observations = list(analyze(received, AnnotationDetector(ordered), ESTIMATORS[estimator](camera)))
     report.update(mode="simulation", frames_sent=robot.frames_sent, pcmd_received=robot.pcmd_received)
     return report, observations
+
+
+class _OverlayHub:
+    """VideoPerception hub that draws each published frame into an OverlayWriter."""
+
+    def __init__(self, writer):
+        self.writer = writer
+
+    def publish(self, frame, detections, observation=None, camera=None):
+        self.writer.write(frame, detections, observation, camera)
 
 
 def _detector(args):
@@ -142,6 +159,7 @@ def main(argv=None):
     sim.add_argument("--loss", type=float, default=0.02, help="fragment loss probability")
     sim.add_argument("--record", help="also write the received frames to this clip directory")
     sim.add_argument("--observations", action="store_true", help="print every observation as JSON lines")
+    sim.add_argument("--estimator", choices=tuple(ESTIMATORS), default="tracking")
 
     rec = sub.add_parser("record", help="capture the robot stream to a clip (needs --live)")
     rec.add_argument("--live", action="store_true")
@@ -152,13 +170,26 @@ def main(argv=None):
     rec.add_argument("--out", help="clip directory (default local/recordings/clip-...)")
 
     ana = sub.add_parser("analyze", help="run a detector over a clip, .mjpeg file or folder of JPEGs")
-    ana.add_argument("clip")
+    ana.add_argument("clip", help="clip directory, .mjpeg, JPEG folder, or a video file (.mp4 etc., needs OpenCV)")
     ana.add_argument("--detector", choices=("annotations", "haar", "yolox"), default="annotations")
     ana.add_argument("--labels", help="JSONL labels for the annotations detector")
     ana.add_argument("--model", help="YOLOX ONNX path (default local/models/yolox_nano.onnx)")
     ana.add_argument("--fps", type=float, default=15.0, help="frame rate for sources without timestamps")
     ana.add_argument("--hfov", type=float, default=CameraModel.hfov_deg, help="horizontal field of view, degrees")
     ana.add_argument("--cat-height", type=float, default=CameraModel.cat_height_m, help="assumed cat height, m")
+    ana.add_argument("--estimator", choices=tuple(ESTIMATORS), default="tracking")
+    ana.add_argument("--overlay", help="write an annotated video here (.mp4 or .avi, needs OpenCV)")
+    ana.add_argument("--summary", action="store_true", help="print one summary line instead of per-frame JSON")
+    ana.add_argument("--tracks", action="store_true",
+                     help="print {observation, tracks} per frame instead of bare observations (tracking only)")
+
+    ev = sub.add_parser("evaluate", help="score tracking vs per-frame estimators on noisy synthetic ground truth")
+    ev.add_argument("--scenario", action="append", help="approach, crossing, retreat, two-cats (default all)")
+    ev.add_argument("--seeds", type=int, default=20)
+    ev.add_argument("--frames", type=int, default=45)
+    ev.add_argument("--miss", type=float, default=0.15, help="chance a visible cat is missed on a frame")
+    ev.add_argument("--false-positive", type=float, default=0.05, help="chance of a stray box per frame")
+    ev.add_argument("--jitter", type=float, default=0.05, help="box noise as a fraction of box size")
 
     fetch = sub.add_parser("fetch-model", help="download the pinned YOLOX-Nano weights")
     fetch.add_argument("--out", default=None)
@@ -168,7 +199,8 @@ def main(argv=None):
 
     if command == "simulate":
         report, observations = simulate(
-            frames=getattr(args, "frames", 30), loss=getattr(args, "loss", 0.02), record_dir=getattr(args, "record", None))
+            frames=getattr(args, "frames", 30), loss=getattr(args, "loss", 0.02), record_dir=getattr(args, "record", None),
+            estimator=getattr(args, "estimator", "tracking"))
         if getattr(args, "observations", False):
             for observation in observations:
                 print(json.dumps(observation.to_dict()))
@@ -181,13 +213,63 @@ def main(argv=None):
         return 0
 
     if command == "analyze":
-        frames = list(read_frames(args.clip, fps=args.fps))
+        if Path(args.clip).suffix.lower() in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"):
+            try:
+                from .detectors_cv import read_video  # noqa: PLC0415 - optional dependency
+            except ImportError as exc:
+                raise SystemExit(f"video files need OpenCV: pip install -r requirements-vision.txt ({exc})")
+            frames = list(read_video(args.clip))
+        else:
+            frames = list(read_frames(args.clip, fps=args.fps))
         if not frames:
             raise SystemExit("no frames found")
         camera = CameraModel(width=frames[0].width or 640, height=frames[0].height or 480,
                              hfov_deg=args.hfov, cat_height_m=args.cat_height)
-        for observation in analyze(frames, _detector(args), CatEstimator(camera)):
-            print(json.dumps(observation.to_dict()))
+        if args.tracks and args.estimator != "tracking":
+            parser.error("--tracks needs --estimator tracking")
+        estimator = ESTIMATORS[args.estimator](camera)
+        hub = overlay = None
+        if args.overlay:
+            try:
+                from .detectors_cv import OverlayWriter  # noqa: PLC0415 - optional dependency
+            except ImportError as exc:
+                raise SystemExit(f"--overlay needs OpenCV: pip install -r requirements-vision.txt ({exc})")
+            fps = 1 / (frames[1].captured_at - frames[0].captured_at) if len(frames) > 1 and \
+                frames[1].captured_at > frames[0].captured_at else args.fps
+            overlay = OverlayWriter(args.overlay, fps)
+            hub = _OverlayHub(overlay)
+        perception = VideoPerception(_detector(args), estimator, hub)
+        counts = {"frames": 0, "detected_true": 0, "detected_false": 0, "unknown": 0, "track_ids": set()}
+        for frame in frames:
+            observation = perception.update(frame)
+            counts["frames"] += 1
+            counts[{True: "detected_true", False: "detected_false", None: "unknown"}[observation.detected]] += 1
+            if args.estimator == "tracking":
+                counts["track_ids"].update(t.id for t in estimator.tracks)
+            if args.summary:
+                continue
+            if args.tracks:
+                print(json.dumps({"observation": observation.to_dict(), "target": estimator.target_id,
+                                  "tracks": snapshot(estimator)}))
+            else:
+                print(json.dumps(observation.to_dict()))
+        if overlay is not None:
+            overlay.close()
+        if args.summary:
+            counts["tracks"] = len(counts.pop("track_ids"))
+            print(json.dumps(counts, sort_keys=True))
+        return 0
+
+    if command == "evaluate":
+        from .vision_eval import SCENARIOS, NoiseModel, compare  # noqa: PLC0415
+        names = args.scenario or list(SCENARIOS)
+        unknown = [n for n in names if n not in SCENARIOS]
+        if unknown:
+            parser.error(f"unknown scenario {unknown[0]!r}; choose from {', '.join(SCENARIOS)}")
+        if args.seeds < 1 or args.frames < 4:
+            parser.error("--seeds must be >= 1 and --frames >= 4")
+        noise = NoiseModel(miss=args.miss, false_positive=args.false_positive, jitter=args.jitter)
+        print(json.dumps(compare(names, seeds=args.seeds, noise=noise, frames=args.frames), indent=1, sort_keys=True))
         return 0
 
     if command == "fetch-model":
