@@ -8,3 +8,7 @@ __pycache__/
 captures/
 recordings/
 local/
+
+# Local-only files (credentials, machine notes); never committed
+*.local
+*.local.*

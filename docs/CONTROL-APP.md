@@ -15,7 +15,7 @@ python -m tiri_parrot.control_server            # http://127.0.0.1:8765/
 
 The server prints a URL with a one-time token in the fragment (`/#token=...`). Open that URL; the UI keeps the token in session storage and strips it from the address bar. Without the token the page is read-only, but its stop button still works.
 
-Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
+Deployed UI release: `GET /version.json` (`no-store`). Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
 
 Options (each also settable as `TIRI_<NAME>` in the environment): `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--access-team` / `--access-aud` (require a valid Cloudflare Access token, checked by `tiri_parrot.cf_access`, on every request except `/api/v1/health`; 403 otherwise), `--access-emails` (optional extra allowlist), `--public-url` (the address printed with the token), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
 
@@ -38,7 +38,7 @@ One page, phone and laptop widths, dark theme, large touch targets.
 
 - Below 720 px the page is one column in play order: safety, session (with the hold button, 120 px tall), video, behavior, robot, sound, events, faults. No horizontal scrolling at 360 px. Text inputs use 16 px so iOS does not zoom; buttons use `touch-action: manipulation`; the page has `overscroll-behavior: none` so pull-to-refresh cannot fire under a held thumb.
 - `ui/manifest.webmanifest` (standalone, start URL `/`, 192/512 and maskable icons from `ui/tools/make_icons.py`). The manifest never carries the token.
-- `ui/sw/sw.ts` → `/sw.js` (served from the root with `Service-Worker-Allowed: /`). It caches the static shell only, network first with a 3 s fallback to the cache. Nothing under `/api/` passes through it: status, events, STOP, arming, the WebSocket, video and sounds always hit the server. Launched offline, the shell shows "offline", a red banner, and every control is disabled. Registered only in a secure context.
+- `ui/sw/sw.ts` → `/sw.js` (served from the root with `Service-Worker-Allowed: /`). It caches the static shell only, precached per release at install, network first with a 3 s fallback to that release. New releases wait and are offered with a Reload notice that is held back while the robot may move; see [RELEASES.md](RELEASES.md). Nothing under `/api/` passes through it: status, events, STOP, arming, the WebSocket, video and sounds always hit the server. Launched offline, the shell shows "offline", a red banner, and every control is disabled. Registered only in a secure context.
 - Token in an installed app: the app starts at `/` without the fragment, so the Session card shows an Unlock box that accepts the printed link or the bare token. "Remember on this device" (on by default when installed) keeps it in local storage; otherwise it stays in session storage. A token the server rejects is forgotten.
 - Screen wake lock while the session is armed, in preflight or waiting for a rearm; released otherwise. Browsers drop it when the page is hidden, and it is requested again on return. Short vibration on hold and release where supported.
 - Installing needs HTTPS. Recommended: Cloudflare Tunnel with Cloudflare Access in front (real certificate, works away from home, only the owner's email can sign in; [DEPLOY-HA.md](DEPLOY-HA.md#remote-access-with-cloudflare-tunnel-and-access-recommended-for-the-phone-app)). LAN-only alternative: `deploy/Caddyfile` with a local CA on port 8443 ([DEPLOY-HA.md](DEPLOY-HA.md#lan-only-https-with-caddy)). `http://` keeps working for a browser tab. The manifest link uses `crossorigin="use-credentials"` so it loads behind Access.
@@ -59,6 +59,7 @@ Base path `/api/v1`. JSON in and out. Commands carry `Authorization: Bearer <tok
 | Method | Path | Auth | Body | Result |
 |---|---|---|---|---|
 | GET | `/status` | no | | `Status` |
+| GET | `/version` | no | | `{"server": {"version", "build"}, "api_schema", "observation_schema", "ui": {"ui", "build"} \| null}` ([RELEASES.md](RELEASES.md)) |
 | GET | `/events?limit=N` | no | | `{"events": [Event]}` newest last, N ≤ 200 |
 | POST | `/stop` | no | `{"source"?: string}` | `Status` (latched) |
 | POST | `/session` | yes | `{"mode"?: "prey"}` | `Status`; 409 `session-active` if one is running |

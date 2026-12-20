@@ -6,6 +6,8 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      args:
+        TIRI_BUILD: ${TIRI_BUILD:-dev}  # TIRI_BUILD=$(git rev-parse --short=12 HEAD) docker compose ... up --build
     image: tiri-control:local
     restart: unless-stopped
     # Host networking so a later bridge can reach the robot's Wi-Fi interface.

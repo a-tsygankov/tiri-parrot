@@ -5,7 +5,9 @@ import {
   batteryLevel, canArm, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
+import { UI_BUILD, UI_VERSION } from "./build-info.js";
 import { buzz, isStandalone, parseTokenInput, WakeLockKeeper, wantsWakeLock, type WakeLockLike } from "./phone.js";
+import { releaseLabel, UpdateManager, type Notice } from "./update.js";
 import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
 
 const TOKEN_KEY = "tiri-control-token";
@@ -64,7 +66,12 @@ const deadman = new Deadman(
 );
 
 function onLink(state: LinkState): void {
+  const reconnected = state === "live" && link !== "live";
   link = state;
+  if (reconnected) {
+    updates.check();
+    void loadServerVersion();
+  }
   if (state !== "live") {
     authenticated = false;
     deadman.release();
@@ -263,6 +270,7 @@ function drawDetections(d: Detection): void {
 
 // --- render
 function render(): void {
+  updates.refresh(); // Reload is held back while the robot may move
   const now = performance.now();
   const stale = isStale(statusAt, now);
   document.body.classList.toggle("stale", stale);
@@ -365,12 +373,46 @@ async function loadInitialEvents(): Promise<void> {
   }
 }
 
+// --- releases: visible versions and the update notice (see update.ts)
+const updates = new UpdateManager({
+  current: { ui: UI_VERSION, build: UI_BUILD },
+  mayMove: () => wantsWakeLock(status),
+  hasDraft: () => ($("token-input") as HTMLInputElement).value.trim() !== "",
+  show: showUpdateNotice,
+});
+function showUpdateNotice(n: Notice | null): void {
+  const box = $("update");
+  box.hidden = n === null;
+  if (!n) return;
+  setText("update-text", n.text);
+  const btn = $("update-reload") as HTMLButtonElement;
+  btn.hidden = n.button === "none";
+  btn.disabled = n.button === "blocked";
+  btn.textContent = n.button === "blocked" ? "Reload after stop" : "Reload";
+}
+$("update-reload").addEventListener("click", () => updates.reload());
+$("update-dismiss").addEventListener("click", () => updates.dismiss());
+$("token-input").addEventListener("input", () => updates.refresh());
+let serverVersion = "—";
+async function loadServerVersion(): Promise<void> {
+  try {
+    const res = await fetch("/api/v1/version", { cache: "no-store", credentials: "same-origin" });
+    if (res.ok) {
+      const v = (await res.json()) as { server?: { version?: string; build?: string } };
+      if (v.server?.version) serverVersion = releaseLabel(v.server.build ? { ui: v.server.version, build: v.server.build } : { ui: v.server.version });
+    }
+  } catch {
+    // shown as unknown; never blocks the app
+  }
+  setText("version", `UI ${releaseLabel({ ui: UI_VERSION, build: UI_BUILD })} · server ${serverVersion}`);
+}
+setText("version", `UI ${releaseLabel({ ui: UI_VERSION, build: UI_BUILD })} · server —`);
+
 if (!token) showBanner("Read-only view. STOP still works.");
 // Installable app shell. Service workers need HTTPS (or localhost); over plain
 // http on the LAN the page still works, it just cannot be installed or launched offline.
-if ("serviceWorker" in navigator && window.isSecureContext) {
-  void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-}
+// The version check runs either way.
+updates.start();
 client.connect();
 void loadInitialEvents().finally(() => { live = true; });
 setInterval(render, 250); // keeps the staleness indicator honest when frames stop

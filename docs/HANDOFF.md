@@ -2,6 +2,10 @@
 
 Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read with a ready battery. The robot's installed firmware, stock volume and theme are still unknown. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
 
+## Releases (2026-12-20)
+
+Control UI 0.2.0 and Python package 0.2.0, versioned independently per [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
+
 ## Last physical observations
 
 - **Windows host.** After the owner inserted the adapter, Windows enumerated the BUFFALO WLI-UC-GN as `Wi-Fi 2` (disconnected, interface 3). The Intel AX211 was up as `Wi-Fi` (interface 22). Recheck aliases and status before use; the Buffalo route to the robot has yet to be verified.

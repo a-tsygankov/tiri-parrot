@@ -118,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build image
-        run: docker build -t tiri-control:ci .
+        run: docker build --build-arg TIRI_BUILD=${GITHUB_SHA::12} -t tiri-control:ci .
       - name: Smoke test
         run: |
           docker run -d --name tc -p 8765:8765 --read-only --tmpfs /tmp --cap-drop ALL \
@@ -132,6 +132,12 @@ jobs:
           curl -fsS -D - -o /dev/null http://127.0.0.1:8765/sw.js | grep -qi '^service-worker-allowed: /'
           curl -fsS http://127.0.0.1:8765/manifest.webmanifest | grep -q '"standalone"'
           curl -fsS http://127.0.0.1:8765/icons/icon-192.png > /dev/null
+          ui_version=$(python3 -c 'import json; print(json.load(open("ui/package.json"))["version"])')
+          curl -fsS -D headers.txt http://127.0.0.1:8765/version.json > version.json
+          grep -qi '^cache-control: no-store' headers.txt
+          python3 -c 'import json,sys; v=json.load(open("version.json")); assert v=={"ui":sys.argv[1],"build":sys.argv[2]}, v' "$ui_version" "${GITHUB_SHA::12}"
+          curl -fsS http://127.0.0.1:8765/api/v1/version | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["server"]["build"]==sys.argv[1] and v["ui"]["build"]==sys.argv[1], v' "${GITHUB_SHA::12}"
+          curl -fsS http://127.0.0.1:8765/sw.js | grep -qF "\"${ui_version}+${GITHUB_SHA::12}\""
           docker stop tc
           docker logs tc 2>&1 | grep -q 'Stopped (latched emergency-stop)'
           test "$(docker inspect -f '{{.State.ExitCode}}' tc)" = 0

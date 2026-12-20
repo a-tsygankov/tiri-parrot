@@ -9,6 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
+import tiri_parrot
 from tiri_parrot import control_server as cs
 
 
@@ -571,6 +572,66 @@ class DeploymentTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_version_manifest_and_diagnostics(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "dist"))
+            for name, text in {"index.html": "<p>ui</p>", "dist/main.js": "//",
+                               "dist/version.json": '{"ui": "9.8.7", "build": "abc123"}'}.items():
+                with open(os.path.join(tmp, name), "w") as fh:
+                    fh.write(text)
+            old = os.environ.get("TIRI_BUILD")
+            os.environ["TIRI_BUILD"] = "srv-build.1"
+            try:
+                server = cs.ControlServer(("127.0.0.1", 0), cs.Controller(), "t", ui_dir=tmp)
+            finally:
+                if old is None:
+                    os.environ.pop("TIRI_BUILD")
+                else:
+                    os.environ["TIRI_BUILD"] = old
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+                for path in ("/version.json", "/dist/version.json"):
+                    conn.request("GET", path + "?_version_check=1")
+                    res = conn.getresponse()
+                    self.assertEqual(json.loads(res.read()), {"ui": "9.8.7", "build": "abc123"}, path)
+                    self.assertEqual(res.getheader("Cache-Control"), "no-store", path)
+                conn.request("GET", "/api/v1/version")
+                res = conn.getresponse()
+                self.assertEqual(json.loads(res.read()), {
+                    "server": {"version": tiri_parrot.__version__, "build": "srv-build.1"},
+                    "api_schema": 1, "observation_schema": 1, "ui": {"ui": "9.8.7", "build": "abc123"}})
+                self.assertEqual(res.getheader("Cache-Control"), "no-store")
+                os.remove(os.path.join(tmp, "dist", "version.json"))  # not built: no claim of any version
+                conn.request("GET", "/version.json")
+                res = conn.getresponse()
+                res.read()
+                self.assertEqual(res.status, 404)
+                conn.request("GET", "/api/v1/version")
+                self.assertIsNone(json.loads(conn.getresponse().read())["ui"])
+                conn.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_server_build_id(self):
+        self.assertEqual(cs.server_build({"TIRI_BUILD": " 0123abcd "}), "0123abcd")
+        self.assertEqual(cs.server_build({"TIRI_BUILD": "bad id; rm"}), "dev")
+        self.assertRegex(cs.server_build({}), r"^[A-Za-z0-9._-]+$")
+
+    def test_module_versions_are_consistent(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertRegex(tiri_parrot.__version__, r"^\d+\.\d+\.\d+$")
+        pkg = json.loads((root / "ui" / "package.json").read_text(encoding="utf-8"))
+        lock = json.loads((root / "ui" / "package-lock.json").read_text(encoding="utf-8"))
+        self.assertRegex(pkg["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(lock["version"], pkg["version"])
+        self.assertEqual(lock["packages"][""]["version"], pkg["version"])
+        releases = (root / "docs" / "RELEASES.md").read_text(encoding="utf-8")
+        self.assertIn(f"| Control UI (PWA) | `ui/package.json` | {pkg['version']} |", releases)
+        self.assertIn(f"| Python package and control server | `tiri_parrot/__init__.py` | {tiri_parrot.__version__} |", releases)
 
     def test_repository_manifest_is_installable(self):
         root = Path(__file__).resolve().parent.parent / "ui"
