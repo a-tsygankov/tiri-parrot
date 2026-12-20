@@ -13,6 +13,7 @@ Tiri-Parrot imitates prey, never pursues Tiri. The cat can choose to approach, l
 | S07 | Exploration | Human selects safe stations | Short moves between stations, optional human-delivered treat at end | Map, human | P2 |
 | S08 | Meow request | siri-tiri event | Notify owner; start only after explicit supervised approval | MQTT, debounce/cooldown | P2 |
 | S09 | Personality and novelty | Owner chooses a profile | Change pauses and route choices within fixed safety envelope | Event history | P2 |
+Simulation status (2026-12-20): S02, S03, S04, S06 (as stop-and-go retreats in a 1-D room, no route or map) and S09 (as owner-selectable modes `mouse`, `nervous`, `skitter`, `sleepy`) run in `play_sim`; see [PLAY.md](PLAY.md). None is bench- or cat-tested.
 ## Session flow
 Idle -> preflight -> armed by present owner -> invite -> observe -> retreat or pause -> freeze for catch -> cooldown -> end. Fault, stale input, lost connection, timeout, proximity, uncertain path, distress or human stop overrides every game. A fault requires manual rearm; no auto-restart. No motion when cat location or clearance is unknown. Cat-facing activity waits for mechanical and electrical safety validation, even in manual mode.
 ## Candidate play parameters (simulation only; not certified)

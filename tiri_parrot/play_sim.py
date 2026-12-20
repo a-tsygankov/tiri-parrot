@@ -2,7 +2,8 @@
 
     python -m tiri_parrot.play_sim                 # nominal scenario, seed 1
     python -m tiri_parrot.play_sim --scenario near-cat --seed 7
-    python -m tiri_parrot.play_sim --all --check   # every scenario, invariant check
+    python -m tiri_parrot.play_sim --mode skitter --scenario stalk-pounce
+    python -m tiri_parrot.play_sim --all --check   # every scenario x every mode, invariant check
     python -m tiri_parrot.play_sim --jsonl out.jsonl
 
 The robot moves only by the gate's allowed speed. The cat is a script, not a
@@ -16,6 +17,7 @@ import sys
 
 from .perception import CatObservation, CatStatus
 from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .play_modes import DEFAULT_MODE, MODES, mode_config
 
 TICK = 0.05
 LATENCY = 0.1      # simulated capture-to-use delay
@@ -98,13 +100,28 @@ SCENARIOS = {
                        [(0, "visible", 2.2), (1, "walk", 0.2), (2.4, "estop", None)], 6),
     "disengage": ("Cat walks away and does not come back",
                   [(0, "visible", 2.4), (3, "walk", -0.5), (6, "hide", None)], 40),
+    # Game-play scripts: how a cat plays, not how hardware fails.
+    "stalk-pounce": ("Cat creeps up slowly, then sprints the last stretch",
+                     [(0, "visible", 2.6), (2, "walk", 0.1), (12, "walk", 1.2)], 18),
+    "zigzag": ("Cat approaches and backs off three times, then leaves",
+               [(0, "visible", 2.8), (2, "walk", 0.3), (5, "walk", -0.3), (9, "walk", 0.3),
+                (12, "walk", -0.3), (16, "walk", 0.3), (19, "walk", -0.4), (23, "hide", None)], 50),
+    "return-after-hide": ("Cat hides briefly (under the disengage time), comes back and catches",
+                          [(0, "visible", 3.0), (3, "hide", None), (13, "visible", 2.5),
+                           (15, "walk", 0.25)], 25),
+    "double-catch": ("Two catches; the first rearm comes too soon and is refused; owner ends",
+                     [(0, "visible", 2.0), (1, "walk", 0.3), (8, "walk", -0.5), (8.5, "rearm", None),
+                      (12, "rearm", None), (14, "walk", 0.4), (24, "walk", -0.5), (28, "rearm", None),
+                      (30, "end", None)], 32),
 }
 
 
-def run_scenario(name, seed=1, limits=GateLimits()):
+def run_scenario(name, seed=1, limits=GateLimits(), mode=DEFAULT_MODE):
     _, events, duration = SCENARIOS[name]
     world, perception = World(), SimPerception()
-    session = PlaySession(perception, seed, session_id=f"{name}-{seed}", limits=limits)
+    suffix = "" if mode == DEFAULT_MODE else f"-{mode}"
+    session = PlaySession(perception, seed, session_id=f"{name}{suffix}-{seed}", limits=limits,
+                          config=mode_config(mode, limits))
     locks = Interlocks()
     pending = sorted(events, key=lambda e: e[0])
     decisions, step = [], 0
@@ -142,6 +159,8 @@ def run_scenario(name, seed=1, limits=GateLimits()):
                 locks = Interlocks(battery_ok=False)
             elif action == "estop":
                 session.emergency_stop()
+            elif action == "end":
+                session.end()
             elif action == "rearm":
                 perception.capture(t, world)
                 session.rearm_after_catch(t, locks)
@@ -155,9 +174,10 @@ def run_scenario(name, seed=1, limits=GateLimits()):
     return decisions
 
 
-def check_invariants(decisions, limits=GateLimits()):
+def check_invariants(decisions, limits=GateLimits(), mode=DEFAULT_MODE):
     """Return human-readable violations; empty means the run respected the gate rules."""
     problems = []
+    pounce = MODES[mode].config.pounce_freeze_mps
     faulted = False
     for d in decisions:
         s = d.allowed.speed_mps
@@ -174,9 +194,25 @@ def check_invariants(decisions, limits=GateLimits()):
                 problems.append(f"seq {d.seq}: motion without a known, distant cat")
             if d.interlocks.retreat_clear is not True:
                 problems.append(f"seq {d.seq}: motion on a blocked path")
+            if pounce is not None and d.cat.closing_speed_mps >= pounce:
+                problems.append(f"seq {d.seq}: motion during a pounce")
     if not decisions or decisions[-1].allowed.speed_mps != 0 or not decisions[-1].latched:
         problems.append("run did not end latched at zero")
     return problems
+
+
+def metrics(decisions):
+    """Play metrics from docs/SCENARIOS.md "Metrics and replay", from one run."""
+    moving = [d for d in decisions if d.allowed.speed_mps > 0]
+    starts = sum(1 for a, b in zip([None] + decisions, decisions)
+                 if b.allowed.speed_mps > 0 and (a is None or a.allowed.speed_mps == 0))
+    entered = lambda state: sum(1 for a, b in zip([None] + decisions, decisions)
+                                if b.state == state and (a is None or a.state != state))
+    distances = [d.cat.distance_m for d in decisions if d.cat.distance_m is not None]
+    return {"ticks": len(decisions), "moving_s": round(len(moving) * TICK, 2), "moves": starts,
+            "freezes": entered(PreyState.FREEZE), "catches": entered(PreyState.CAUGHT),
+            "min_cat_m": round(min(distances), 2) if distances else None,
+            "max_speed_mps": max((d.allowed.speed_mps for d in decisions), default=0.0)}
 
 
 def summarize(decisions):
@@ -196,27 +232,33 @@ def summarize(decisions):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scenario", choices=sorted(SCENARIOS), default="nominal")
+    parser.add_argument("--mode", choices=sorted(MODES), help=f"game mode (default {DEFAULT_MODE}; "
+                        "with --all, every mode)")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--all", action="store_true", help="run every scenario")
     parser.add_argument("--check", action="store_true", help="exit 1 on any invariant violation")
     parser.add_argument("--jsonl", help="write every decision as JSON lines to this file")
     args = parser.parse_args(argv)
     names = sorted(SCENARIOS) if args.all else [args.scenario]
+    modes = [args.mode] if args.mode else (sorted(MODES) if args.all else [DEFAULT_MODE])
     failed = False
     out = open(args.jsonl, "w", encoding="utf-8") if args.jsonl else None
     try:
-        for name in names:
-            decisions = run_scenario(name, args.seed)
-            print(f"== {name} (seed {args.seed}): {SCENARIOS[name][0]}")
+        for mode, name in ((m, n) for m in modes for n in names):
+            decisions = run_scenario(name, args.seed, mode=mode)
+            print(f"== {name} [{mode}] (seed {args.seed}): {SCENARIOS[name][0]}")
             if not args.all:
                 print("\n".join(summarize(decisions)))
             last = decisions[-1]
+            m = metrics(decisions)
             print(f"final: state={last.state.value} speed={last.allowed.speed_mps:.2f}m/s "
-                  f"latched={last.latched} cause={last.stop_cause}")
+                  f"latched={last.latched} cause={last.stop_cause} | moving={m['moving_s']}s "
+                  f"moves={m['moves']} freezes={m['freezes']} catches={m['catches']} "
+                  f"min_cat={m['min_cat_m']}m")
             if out:
                 for d in decisions:
                     out.write(json.dumps(d.to_dict()) + "\n")
-            problems = check_invariants(decisions)
+            problems = check_invariants(decisions, mode=mode)
             for p in problems[:5]:
                 print(f"VIOLATION {name}: {p}")
             failed |= bool(problems)
