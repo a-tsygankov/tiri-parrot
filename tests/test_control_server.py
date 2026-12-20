@@ -51,6 +51,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(set(s["safety"]["interlocks"]), {"owner", "link", "battery", "fresh_observation", "path_clear"})
         self.assertEqual(s["video"], {"available": False, "url": None, "format": None, "source": None})
         self.assertEqual(s["perception"]["cat_status"], "present")
+        self.assertIsNone(s["robot"]["bench"])
         json.dumps(s)  # serialisable
 
     def test_arm_waits_for_deadman_then_times_out(self):
@@ -84,6 +85,24 @@ class ControllerTests(unittest.TestCase):
         ctl2.start()
         run_for(ctl2, clock2, cs.PREFLIGHT_SECONDS + 0.1, hold="a")
         self.assertEqual(ctl2.status()["safety"]["reason"], "unknown-cat")
+
+    def test_game_modes(self):
+        ctl, clock = make()
+        ctl.start()
+        self.assertEqual(ctl.status()["behavior"]["mode"], "mouse")  # "prey"/omitted resolve to the default
+        ctl.end()
+        ctl.start("skitter")
+        self.assertEqual(ctl.status()["behavior"]["mode"], "skitter")
+        self.assertEqual(ctl.play.behavior.config.skitter_steps, (2, 4))
+        start = [e for e in ctl.recent_events(200) if e["kind"] == "session-start"][-1]
+        self.assertEqual(start["detail"]["mode"], "skitter")
+        run_for(ctl, clock, 2.0, hold="a")
+        self.assertFalse(ctl.status()["safety"]["latched"] and ctl.status()["safety"]["reason"] == "intent-out-of-bounds")
+        ctl.end()
+        for bad in ("chase", "", 3):
+            with self.assertRaises(cs.ApiError) as err:
+                ctl.start(bad)
+            self.assertEqual((err.exception.status, err.exception.code), (400, "bad-mode"))
 
     def test_second_arm_is_refused_while_active(self):
         ctl, _ = make()
@@ -370,6 +389,20 @@ class ServerTests(unittest.TestCase):
         data = res.read()
         conn.close()
         return res.status, json.loads(data) if res.getheader("Content-Type", "").startswith("application/json") else data
+
+    def test_modes_endpoint(self):
+        status, body = self.request("GET", "/api/v1/modes")
+        self.assertEqual(status, 200)
+        names = [m["name"] for m in body["modes"]]
+        self.assertEqual(body["default"], "mouse")
+        self.assertIn("skitter", names)
+        self.assertEqual([m["name"] for m in body["modes"] if m["default"]], ["mouse"])
+        self.assertTrue(all(isinstance(m["scenario_ids"], list) and m["summary"] for m in body["modes"]))
+        status, body = self.request("POST", "/api/v1/session", {"mode": "nervous"}, token="secret-token")
+        self.assertEqual((status, body["behavior"]["mode"]), (200, "nervous"))
+        self.request("POST", "/api/v1/stop", {})
+        status, body = self.request("POST", "/api/v1/session", {"mode": "../etc"}, token="secret-token")
+        self.assertEqual((status, body["error"]), (400, "bad-mode"))
 
     def test_rest_contract(self):
         status, body = self.request("GET", "/api/v1/status")

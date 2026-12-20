@@ -2,13 +2,13 @@
 import { ApiError, ControlClient, type LinkState } from "./api.js";
 import { Deadman } from "./deadman.js";
 import {
-  batteryLevel, canArm, describeSource, hasSimFaults, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
+  batteryLevel, benchViews, describeIntent, modeLabel, sessionRows, canArm, describeSource, hasSimFaults, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
 import { UI_BUILD, UI_VERSION } from "./build-info.js";
 import { buzz, isStandalone, parseTokenInput, WakeLockKeeper, wantsWakeLock, type WakeLockLike } from "./phone.js";
 import { releaseLabel, UpdateManager, type Notice } from "./update.js";
-import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
+import { FAULT_KINDS, type ModesResponse, type SessionsResponse, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
 
 const TOKEN_KEY = "tiri-control-token";
 const MAX_EVENTS = 50;
@@ -71,6 +71,7 @@ function onLink(state: LinkState): void {
   if (reconnected) {
     updates.check();
     void loadServerVersion();
+    scheduleSessions();
   }
   if (state !== "live") {
     authenticated = false;
@@ -120,10 +121,49 @@ function handleSoundEvent(e: AppEvent): void {
   void localAudio.play().catch(() => showBanner("This browser blocked sound. Tap the page, then try again."));
 }
 
+// --- past sessions (server keeps them only with --log-dir)
+let sessionsTimer: number | null = null;
+function scheduleSessions(): void {
+  if (sessionsTimer !== null) return;
+  sessionsTimer = window.setTimeout(() => { sessionsTimer = null; void loadSessions();
+void loadModes(); }, 500);
+}
+async function loadSessions(): Promise<void> {
+  let data: SessionsResponse;
+  try {
+    const res = await fetch("/api/v1/sessions", { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return;
+    data = (await res.json()) as SessionsResponse;
+  } catch {
+    return; // offline: keep what is shown
+  }
+  const list = $("sessions");
+  const rows = sessionRows(data.sessions ?? []).slice(0, 10);
+  setText("sessions-hint", !data.enabled ? "The server is not keeping session logs (start it with --log-dir)."
+    : rows.length === 0 ? "No sessions recorded yet." : "Newest first. Download a log to review a session.");
+  list.replaceChildren(...rows.map((r) => {
+    const li = document.createElement("li");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = `${r.when} · ${r.length}`;
+    const outcome = document.createElement("span");
+    outcome.className = "outcome";
+    outcome.textContent = r.outcome;
+    const a = document.createElement("a");
+    a.href = r.href;
+    a.textContent = "Download";
+    a.setAttribute("download", `tiri-${r.id}.jsonl`);
+    a.setAttribute("aria-label", `Download log of the session at ${r.when}`);
+    li.append(when, outcome, a);
+    return li;
+  }));
+}
+
 function pushEvent(e: AppEvent): void {
   if (e.seq <= lastSeq) return;
   lastSeq = e.seq;
   if (live) handleSoundEvent(e);
+  if (live && (e.kind === "session-end" || e.kind === "stop" || e.kind === "session-start")) scheduleSessions();
   events.unshift(e);
   events.length = Math.min(events.length, MAX_EVENTS);
 }
@@ -182,7 +222,38 @@ async function command(fn: () => Promise<Status>): Promise<void> {
   }
   render();
 }
-$("arm").addEventListener("click", () => void command(() => client.arm()));
+// --- game mode picker (GET /api/v1/modes); the choice is remembered on this device
+const MODE_KEY = "tiri-control-mode";
+const modeSelect = $("mode-select") as HTMLSelectElement;
+let modeSummaries: Record<string, string> = {};
+function showModeSummary(): void {
+  const name = modeSelect.value;
+  if (modeSummaries[name]) setText("mode-summary", modeSummaries[name]);
+}
+async function loadModes(): Promise<void> {
+  try {
+    const res = await fetch("/api/v1/modes", { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return; // older server: only the default mode
+    const data = (await res.json()) as ModesResponse;
+    modeSummaries = Object.fromEntries(data.modes.map((m) => [m.name, m.summary]));
+    modeSelect.replaceChildren(...data.modes.map((m) => {
+      const o = document.createElement("option");
+      o.value = m.name;
+      o.textContent = m.default ? `${modeLabel(m.name)} (default)` : modeLabel(m.name);
+      return o;
+    }));
+    const saved = localStorage.getItem(MODE_KEY);
+    modeSelect.value = saved && saved in modeSummaries ? saved : data.default;
+    showModeSummary();
+  } catch {
+    // offline: keep the default option
+  }
+}
+modeSelect.addEventListener("change", () => {
+  if (modeSelect.value) localStorage.setItem(MODE_KEY, modeSelect.value);
+  showModeSummary();
+});
+$("arm").addEventListener("click", () => void command(() => client.arm(modeSelect.value || undefined)));
 $("end").addEventListener("click", () => { deadman.release(); void command(() => client.end()); });
 $("rearm").addEventListener("click", () => void command(() => client.rearm()));
 $("sound-toggle").addEventListener("click", () => void command(() => client.setSound(!(status?.sound.muted ?? true))));
@@ -313,8 +384,9 @@ function render(): void {
   setText("cat-distance", describeCat(s.perception.cat_status, s.perception.cat_distance_m, s.perception.closing_speed_mps));
 
   setText("behavior-state", describeState(String(s.behavior.state)));
-  setText("behavior-mode", s.behavior.mode ?? "—");
-  setText("proposed", s.behavior.proposed ? `${s.behavior.proposed.speed_mps.toFixed(2)} m/s (${s.behavior.proposed.reason})` : "—");
+  setText("behavior-mode", modeLabel(s.behavior.mode));
+  modeSelect.disabled = s.safety.state === "armed"; // the mode is fixed for a running session
+  setText("proposed", s.behavior.proposed ? `${s.behavior.proposed.speed_mps.toFixed(2)} m/s (${describeIntent(s.behavior.proposed.reason)})` : "—");
   setText("allowed", s.behavior.allowed ? `${s.behavior.allowed.speed_mps.toFixed(2)} m/s` : "—");
   setText("obs-age", s.perception.observation_age_s === null ? "—" : `${Math.round(s.perception.observation_age_s * 1000)} ms`);
   ($("rearm") as HTMLButtonElement).hidden = !s.behavior.can_rearm;
@@ -332,6 +404,9 @@ function render(): void {
   setText("robot-link", s.robot.connected ? "connected" : "lost");
   setText("cmd-speed", fmtNumber(s.robot.commanded_speed_mps, 2, "m/s"));
   setText("meas-speed", fmtNumber(s.robot.measured_speed_mps, 2, "m/s"));
+  const bench = benchViews(s.robot.bench);
+  $("bench-evidence").hidden = bench === null;
+  if (bench) for (const [id, text] of Object.entries(bench)) setText(id, text);
 
   for (const input of faultBox.querySelectorAll<HTMLInputElement>("input")) {
     input.checked = s.faults.includes(input.dataset["kind"] ?? "");
@@ -416,4 +491,5 @@ if (!token) showBanner("Read-only view. STOP still works.");
 updates.start();
 client.connect();
 void loadInitialEvents().finally(() => { live = true; });
+void loadSessions();
 setInterval(render, 250); // keeps the staleness indicator honest when frames stop

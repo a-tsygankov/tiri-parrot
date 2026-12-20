@@ -1,6 +1,6 @@
 # Video stream and cat observations
 
-Status 2026-12-20: offline only. Every frame so far is synthetic or a public sample photo used for a local check. No frame has been received from the physical robot. Multi-frame tracking (`tracking.py`) is the default estimator since Python package 0.6.0.
+Status 2026-12-20: offline only. Every frame so far is synthetic or a public sample photo used for a local check. No frame has been received from the physical robot. Multi-frame tracking (`tracking.py`) is the default estimator since Python package 0.8.0.
 
 ## Pipeline
 

@@ -1,5 +1,5 @@
 // Pure presentation helpers. No DOM access, so they run under node --test.
-import type { AppEvent, Interlocks, Status } from "./types.js";
+import type { AppEvent, BenchStatus, Interlocks, SessionSummary, Status } from "./types.js";
 
 export const STALE_AFTER_MS = 1000;
 export const LOW_BATTERY_PCT = 30;
@@ -52,6 +52,35 @@ const STATES: Record<string, string> = {
   ended: "Ended",
   fault: "Stopped",
 };
+
+const INTENTS: Record<string, string> = {
+  burst: "retreat burst",
+  "skitter-step": "skitter step",
+  "skitter-gap": "still between steps",
+  "pounce-freeze": "frozen: cat pounced",
+  "invite-wiggle": "inviting wiggle",
+  "invite-wait": "waiting to invite",
+  "cat-close": "frozen: cat close",
+  "holding-freeze": "holding still",
+  "path-blocked": "frozen: path blocked",
+  "cat-unknown": "frozen: cat unknown",
+  watching: "watching",
+  "no-cat": "no cat in view",
+  pause: "pausing",
+  cooldown: "cooling down",
+};
+
+/** Plain words for a behavior intent reason (Decision.proposed.reason); unknown ones pass through. */
+export function describeIntent(reason: string): string {
+  return INTENTS[reason] ?? reason;
+}
+
+/** Title-case label for a game mode name. */
+export function modeLabel(name: string | null | undefined): string {
+  if (!name) return "—";
+  if (name === "prey") return "Mouse";
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 /** Header badge for the server's status.source. */
 export function describeSource(source: string): string {
@@ -180,4 +209,44 @@ export function canArm(s: Status | null, authenticated: boolean): boolean {
 export function canEnd(s: Status): boolean {
   return s.session.id !== null && !["idle", "ended"].includes(String(s.behavior.state)) &&
     (s.safety.state === "armed" || s.behavior.can_rearm);
+}
+
+/** Robot card lines for bench mode; null hides them. Missing robot reports read "not reported". */
+export function benchViews(b: BenchStatus | null | undefined): Record<string, string> | null {
+  if (!b) return null;
+  const pct = (v: number | null) => (v === null ? "not reported" : `${v} %`);
+  return {
+    "bench-cmd": `${b.command_percent} %`,
+    "bench-motor": pct(b.motor_percent),
+    "bench-posture": b.posture ?? "not reported",
+    "bench-alert": b.alert ?? "not reported",
+    "bench-kinds": String(b.event_kinds),
+  };
+}
+
+export interface SessionRow {
+  id: string;
+  when: string;
+  length: string;
+  outcome: string;
+  href: string;
+}
+
+const SESSION_ID = /^s-\d{8}-\d{6}-[0-9a-f]{4}$/;
+
+/** One line per past session; ids that do not look like server ids are dropped. */
+export function sessionRows(list: SessionSummary[], timeZone?: string): SessionRow[] {
+  const rows: SessionRow[] = [];
+  for (const s of list) {
+    if (!SESSION_ID.test(s.id)) continue;
+    const when = s.started_at === null ? "—" : new Date(s.started_at * 1000).toLocaleString(undefined, {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}),
+    });
+    const length = s.started_at !== null && s.ended_at !== null ? fmtDuration(Math.max(0, s.ended_at - s.started_at)) : "—";
+    const firstStop = s.stops.find((r) => r) ?? null;
+    const outcome = describeReason(firstStop ?? s.end_reason) || "No stop recorded";
+    const mode = s.mode ? ` · ${modeLabel(s.mode)}` : "";
+    rows.push({ id: s.id, when, length: length + mode, outcome, href: `/api/v1/sessions/${s.id}.jsonl` });
+  }
+  return rows;
 }

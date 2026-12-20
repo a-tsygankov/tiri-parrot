@@ -15,9 +15,9 @@ python -m tiri_parrot.control_server            # http://127.0.0.1:8765/
 
 The server prints a URL with a one-time token in the fragment (`/#token=...`). Open that URL; the UI keeps the token in session storage and strips it from the address bar. Without the token the page is read-only, but its stop button still works.
 
-Bench mode with the real robot on a stand: [BENCH-ROBOT.md](BENCH-ROBOT.md). Deployed UI release: `GET /version.json` (`no-store`). Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
+Bench mode with the real robot on a stand: [BENCH-ROBOT.md](BENCH-ROBOT.md); in bench mode `robot.bench` in the status carries the robot's own reports (command and motor percent, posture, alert), shown on the Robot card. Deployed UI release: `GET /version.json` (`no-store`). Health check: `GET /api/v1/health` returns `{"ok": true, "schema": 1, "source": "simulator"}`. Deployment on the Home Assistant box: [DEPLOY-HA.md](DEPLOY-HA.md).
 
-Options (each also settable as `TIRI_<NAME>` in the environment): `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--access-team` / `--access-aud` (require a valid Cloudflare Access token, checked by `tiri_parrot.cf_access`, on every request except `/api/v1/health`; 403 otherwise), `--access-emails` (optional extra allowlist), `--public-url` (the address printed with the token), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
+Options (each also settable as `TIRI_<NAME>` in the environment): `--log-dir` (keep each session's events as `<id>.jsonl`, newest 200 sessions; the systemd unit and the container turn it on), `--sound browser|aplay|none`, `--token-file` (persistent token, created 0600), `--ui-dir`, `--port`, `--host` (default 127.0.0.1; any other value prints a warning because the app has no TLS), `--seed` (session N uses seed + N), `--token` (fixed token for tests), `--battery` (starting simulated percent), `--access-team` / `--access-aud` (require a valid Cloudflare Access token, checked by `tiri_parrot.cf_access`, on every request except `/api/v1/health`; 403 otherwise), `--access-emails` (optional extra allowlist), `--public-url` (the address printed with the token), `--video demo` (loop a synthetic clip through `video_hub.VideoHub` into the video panel; display only, it never feeds the behavior).
 
 ## Screen
 
@@ -61,8 +61,11 @@ Base path `/api/v1`. JSON in and out. Commands carry `Authorization: Bearer <tok
 | GET | `/status` | no | | `Status` |
 | GET | `/version` | no | | `{"server": {"version", "build"}, "api_schema", "observation_schema", "ui": {"ui", "build"} \| null}` ([RELEASES.md](RELEASES.md)) |
 | GET | `/events?limit=N` | no | | `{"events": [Event]}` newest last, N ≤ 200 |
+| GET | `/sessions` | no | | `{"enabled": bool, "sessions": [{"id", "started_at", "ended_at", "end_reason", "stops", "events", "seed", "source"}]}` newest first, ≤ 50; `enabled` is false without `--log-dir` |
+| GET | `/sessions/<id>.jsonl` | no | | that session's events, one JSON object per line (download); 404 for unknown ids |
 | POST | `/stop` | no | `{"source"?: string}` | `Status` (latched) |
-| POST | `/session` | yes | `{"mode"?: "prey"}` | `Status`; 409 `session-active` if one is running |
+| GET | `/modes` | no | | `{"default": "mouse", "modes": [{"name", "summary", "scenario_ids", "default"}]}` from `play_modes.MODES` |
+| POST | `/session` | yes | `{"mode"?: string}` (a `/modes` name; omitted or `"prey"` = the default) | `Status`; 409 `session-active` if one is running |
 | POST | `/session/end` | yes | | `Status` |
 | POST | `/session/rearm` | yes | | `Status` with `behavior.rearm_pending_s` set; 409 `not-caught` unless the session is in `caught` |
 | POST | `/sound` | yes | `{"muted": bool}` | `Status` (owner mute; muted at every server start) |
@@ -112,7 +115,7 @@ Client to server:
                    "fresh_observation": true, "path_clear": true}
   },
   "behavior": {
-    "mode": "prey",                 // null when no session
+    "mode": "mouse",                // game mode name (play_modes); null when no session
     "state": "retreat",             // see BehaviorState
     "intent_reason": "retreat-burst",
     "proposed": {"speed_mps": 0.15, "reason": "retreat-burst"},  // what behavior wanted

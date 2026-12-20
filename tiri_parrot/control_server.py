@@ -38,6 +38,7 @@ from . import __version__
 from .cf_access import AccessDenied, AccessVerifier
 from .perception import SCHEMA_VERSION as OBSERVATION_SCHEMA, CatObservation
 from .play import GateLimits, Interlocks, PlaySession, PreyState
+from .play_modes import DEFAULT_MODE, MODES, mode_config
 from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
 from .sounds import make_library
 from .video_hub import CONTENT_TYPE as MJPEG_CONTENT_TYPE, VideoHub
@@ -57,6 +58,7 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MJPEG_PATH = "/api/v1/video.mjpeg"
 SOUND_PATH = "/api/v1/sounds/"  # + <clip>.wav, allowlisted clips only
 SOUND_BACKENDS = ("browser", "aplay", "none")
+SESSIONS_PATH = "/api/v1/sessions/"  # + <session id>.jsonl
 UI_VERSION_FILE = "dist/version.json"  # written by ui/tools/stamp.mjs --finish, last step of the UI build
 
 
@@ -169,6 +171,8 @@ class Controller:
         # None: simulator only. A robot_bridge.BenchRobot: frames go to a real robot on a
         # stand; link and battery interlocks come from it; the cat stays simulated.
         self.robot = robot
+        self.session_log = None  # session_log.SessionLog when the server keeps logs
+        self.mode = DEFAULT_MODE  # game mode of the current or last session
         self.lock = threading.RLock()
         self.sound_library = make_library(1)  # the allowlist served at SOUND_PATH
         if isinstance(sound, AudioBackend):
@@ -222,6 +226,14 @@ class Controller:
     @property
     def source(self):
         return "simulator" if self.robot is None else self.robot.source
+
+    def attach_log(self, log):
+        """Write every event from now on to `log` (a session_log.SessionLog)."""
+        with self.lock:
+            self.session_log = log
+            for event in self.events:  # what happened before the log was attached (server start)
+                log.on_event(event)
+            self.listeners.add(log.on_event)
 
     def recent_events(self, limit=50):
         with self.lock:
@@ -277,9 +289,12 @@ class Controller:
         return self.decision is not None and self.decision.state == PreyState.CAUGHT and self.phase == "running"
 
     def start(self, mode_name=None):
+        """Arm a session in a game mode (play_modes.MODES); None or "prey" is the default mode."""
         with self.lock:
-            if mode_name not in (None, "prey"):
-                raise ApiError(400, "bad-mode", "mode must be omitted or \"prey\"")
+            name = DEFAULT_MODE if mode_name in (None, "prey") else mode_name
+            if not isinstance(name, str) or name not in MODES:
+                raise ApiError(400, "bad-mode", "mode must be omitted, \"prey\" or one of: " + ", ".join(MODES))
+            config = mode_config(name, LIMITS)
             if self.active:
                 raise ApiError(409, "session-active", "end or stop the current session first")
             now = self.clock()
@@ -287,7 +302,9 @@ class Controller:
             self.session_id = f"s-{stamp}-{secrets.token_hex(2)}"
             self.session_seed = self.seed + self.sessions_started
             self.sessions_started += 1
-            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id)
+            self.play = PlaySession(self.perception, self.session_seed, session_id=self.session_id,
+                                    config=config, limits=LIMITS)
+            self.mode = name
             if self.director is not None:
                 self.director.mute()
             self.director = SoundDirector(self.sound_library, self.sound_backend, self.session_seed)
@@ -303,7 +320,7 @@ class Controller:
             self.commanded = 0.0
             self.deadman.clear()  # a hold from before arming does not count
             self._last_state = None
-            self._emit("session-start", {"seed": self.session_seed})
+            self._emit("session-start", {"seed": self.session_seed, "source": self.source, "mode": name})
 
     def stop(self, reason="emergency-stop", source="api"):
         with self.lock:
@@ -495,6 +512,7 @@ class Controller:
                     "battery_ok": battery is not None and battery >= MIN_BATTERY_PERCENT,
                     "commanded_speed_mps": round(self.commanded, 3),
                     "measured_speed_mps": self._measured_speed(locks.connected),
+                    "bench": None if self.robot is None else self.robot.bench_status(),
                 },
                 "safety": {
                     "state": safety_state,
@@ -510,7 +528,7 @@ class Controller:
                     },
                 },
                 "behavior": {
-                    "mode": "prey" if self.phase != "idle" else None,
+                    "mode": self.mode if self.phase != "idle" else None,
                     "state": self._behavior_state(),
                     "intent_reason": d.proposed.reason if d else None,
                     "proposed": {"speed_mps": d.proposed.speed_mps, "reason": d.proposed.reason} if d else None,
@@ -720,6 +738,16 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     raise ApiError(400, "bad-limit", "limit must be an integer") from None
                 return self._send_json(200, {"events": self.ctl.recent_events(limit)})
+            if path == "/api/v1/modes":
+                return self._send_json(200, {"default": DEFAULT_MODE, "modes": [
+                    {"name": m.name, "summary": m.summary, "scenario_ids": list(m.scenario_ids),
+                     "default": m.name == DEFAULT_MODE} for m in MODES.values()]})
+            if path == "/api/v1/sessions":
+                log = self.ctl.session_log
+                return self._send_json(200, {"enabled": log is not None,
+                                             "sessions": [] if log is None else log.sessions()})
+            if path.startswith(SESSIONS_PATH) and path.endswith(".jsonl"):
+                return self._session_file(path[len(SESSIONS_PATH):-len(".jsonl")])
             if path == "/api/v1/video":
                 return self._send_json(200, self.ctl.video_info())
             if path == MJPEG_PATH:
@@ -757,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._authorized():
                     raise ApiError(401, "unauthorized", "missing or wrong token")
                 if path == "/api/v1/session":
-                    self.ctl.start(body.get("mode"))  # optional; only "prey" exists
+                    self.ctl.start(body.get("mode"))  # optional; a play_modes name or "prey"
                 elif path == "/api/v1/session/end":
                     self.ctl.end()
                 elif path == "/api/v1/session/rearm":
@@ -770,6 +798,21 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(404, "not-found", "no such endpoint")
         except ApiError as err:
             self._error(err)
+
+    def _session_file(self, session_id):
+        log = self.ctl.session_log
+        target = None if log is None else log.path_for(session_id)
+        if target is None:
+            raise ApiError(404, "not-found", "no such session log")
+        data = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Content-Disposition", f'attachment; filename="tiri-{session_id}.jsonl"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _mjpeg(self):
         video = self.ctl.video
@@ -989,7 +1032,7 @@ def _env(name, default):
 def build_parser():
     parser = argparse.ArgumentParser(
         description="Tiri control app server (simulation by default; --robot bench for a robot on a stand). Options can also be set "
-                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE, TIRI_UI_DIR, "
+                    "with TIRI_HOST, TIRI_PORT, TIRI_SEED, TIRI_VIDEO, TIRI_SOUND, TIRI_TOKEN_FILE, TIRI_UI_DIR, TIRI_LOG_DIR, "
                     "TIRI_ACCESS_TEAM, TIRI_ACCESS_AUD, TIRI_ACCESS_EMAILS and TIRI_PUBLIC_URL.")
     parser.add_argument("--host", default=_env("HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(_env("PORT", "8765")))
@@ -1003,6 +1046,8 @@ def build_parser():
                         help="demo: loop a synthetic clip in the video panel (display only)")
     parser.add_argument("--sound", choices=SOUND_BACKENDS, default=_env("SOUND", "browser"),
                         help="browser: cues go to UI clients that opt in; aplay: play on this host; none")
+    parser.add_argument("--log-dir", default=_env("LOG_DIR", None),
+                        help="keep each session's events as JSON lines in this directory (newest 200 sessions)")
     parser.add_argument("--ui-dir", default=_env("UI_DIR", str(UI_DIR)), help="directory holding index.html and dist/")
     parser.add_argument("--access-team", default=_env("ACCESS_TEAM", None),
                         help="Cloudflare Access team name: require a valid Access token on every request but health")
@@ -1076,6 +1121,15 @@ def main(argv=None):
     video = DemoVideo() if args.video == "demo" else None
     robot = build_robot(args)
     controller = Controller(seed=args.seed, battery_pct=args.battery, video=video, sound=args.sound, robot=robot)
+    session_log = None
+    if args.log_dir:
+        from .session_log import SessionLog
+        try:
+            session_log = SessionLog(args.log_dir)
+        except OSError as exc:
+            print(f"WARNING: session log off, cannot use {args.log_dir}: {exc}", flush=True)
+        else:
+            controller.attach_log(session_log)
     server = ControlServer((args.host, args.port), controller, token, args.verbose, ui_dir=args.ui_dir, access=access)
     server.start_loop()
 
@@ -1103,6 +1157,9 @@ def main(argv=None):
         if robot is not None:
             with controller.lock:  # no tick may use the link while it closes
                 robot.close()
+        if session_log is not None:
+            session_log.flush()
+            session_log.close()
         print("Stopped (latched emergency-stop).", flush=True)
 
 

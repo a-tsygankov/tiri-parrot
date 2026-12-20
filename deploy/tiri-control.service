@@ -13,6 +13,7 @@ WorkingDirectory=/opt/tiri-parrot
 Environment=TIRI_HOST=0.0.0.0
 Environment=TIRI_PORT=8765
 Environment=TIRI_TOKEN_FILE=/var/lib/tiri-control/token
+Environment=TIRI_LOG_DIR=/var/lib/tiri-control/sessions
 Environment=TIRI_VIDEO=demo
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 -m tiri_parrot.control_server

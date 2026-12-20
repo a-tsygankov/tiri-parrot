@@ -62,6 +62,8 @@ class ControllerBridgeTests(unittest.TestCase):
         self.assertEqual(s["robot"]["battery_pct"], 80)
         self.assertGreaterEqual(sumo.pcmd_received, 20)
         self.assertFalse(any(speed for _t, speed, _turn, _c in sumo.transitions))
+        self.assertEqual(s["robot"]["bench"], {"command_percent": 0, "motor_percent": 0, "posture": None,
+                                               "alert": None, "event_kinds": 2, "gate_reason": None})
 
     def test_play_moves_within_bench_limits_and_bursts_are_cut(self):
         ctl, clock, sumo, _ = make()
