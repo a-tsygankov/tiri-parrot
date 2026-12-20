@@ -1,0 +1,10 @@
+tire_boot     x2   49.6 g  bbox 116.6 x 116.6 x 28.4 mm
+fender_right  x1   47.5 g  bbox 126.6 x 96.3 x 114.1 mm
+fender_left   x1   47.5 g  bbox 126.6 x 96.3 x 114.1 mm
+bridge        x1   15.4 g  bbox 29.6 x 51.6 x 29.0 mm
+total guards      160.1 g (solid; slicer weight is similar at 100% infill)
+booted tread OD   116.6 mm; fender inner radius 61.3 mm; radial clearance 3.0 mm
+overall width     197.2 mm (robot 188 mm); height 123.3 mm (robot 115 mm)
+edge fillets      all outside edges rounded
+latch             tongue 15 x 8 x 2.0 mm, barb 1.2 mm: root strain 1.6 % (PETG keep under 2.5 %), click-in force ~11 N
+side plate to wheel face 3.0 mm; plate bottom 10.0 mm above the floor

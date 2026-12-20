@@ -204,6 +204,19 @@
 - Commands and results: `cd ui && npm run typecheck` OK; `npm test` 39 pass 0 fail; `npm run build` stamped UI 0.2.0+b634e5cf25b3. `python -m unittest discover -s tests` 210 tests OK (5 skipped). `python -m tiri_parrot.demo` 0.15/0/0.15/0/0 m/s at 0.0/0.5/4.0/4.2/5.0 s, ended latched. `node ui/tools/pwa-update-check.mjs` (two real builds behind the real server on localhost): 22 checks, all passed on two consecutive runs: first install without notice, failed precache leaves no waiting worker, notice for a new release, Reload disabled while armed and enabled after STOP, dismiss, typed link needs a second tap, only the tapping tab reloads, an untouched old tab keeps its typed text and shows the notice, old app caches removed and a foreign cache kept, offline launch serves the new release without an update claim, rollback named.
 - Limitations: Docker daemon unavailable in the container, so the image build and smoke test run only in CI. Not verified: iOS Safari, installed standalone app on a phone, the real HA box deployment. Network-first navigation means a tab opened while a new worker waits already runs the new files; it then shows only "a new version of the app is ready" until the worker activates.
 - Next: after merge, on the HA box `git pull`, `npm ci && npm run build`, restart, then check `/version.json` and `/api/v1/version` there.
+## 2026-12-20 08:45 UTC — printable wheel guards
+
+- Owner reported Tiri bites the wheels and asked for a printable guard design plus material and thickness advice. Sizes from his tape photos: tread diameter ~115 mm, width ~26 mm, track ~188 mm with wheels extended. The wheels are open rings with thin red spokes, so the design adds a fixed side plate over each wheel. Body-top height is an estimate (38 mm above the axle).
+- Added `hardware/wheel-guards/` (CadQuery 2.8.0, Python 3.13, Linux cloud container): `pip install cadquery`, `python hardware/wheel-guards/wheel_guards.py`. Report: fenders 47.9 g each, bridge 18.0 g, boots 2 × 24.8 g (163.3 g total, solid); radial and side clearance 3.0 mm; side plate 10 mm above the floor; all outside edges rounded. Intersection checks: 0 mm³ overlap between each fender and the booted wheel grown by 2.9 mm, 0 mm³ below floor + 9.9 mm. 3MF files are unit=millimeter.
+- `python -m unittest discover -s tests`: 207 tests OK (5 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. No robot contact.
+- Limitations: tape-measure sizes (±2 to 3 mm); body mount untested; guards nearly double robot mass. Next: caliper wheel diameter and body-top height, print one fender plus bridge in PETG, hand-spin fit check, then a bench stop-distance re-check before any cat session.
+
+## 2026-12-20 09:20 UTC — tool-free latch for the wheel guards
+
+- Owner asked for a latch version. Default joint is now `snap`: dovetail rails, centre stop and a 15 × 8 × 2 mm PETG tongue per side whose 1.2 mm barb clicks into a window in the fender strap. Report: root strain 1.6 %, click-in force ~11 N, bridge 15.4 g. Screw version kept (`--set joint=screw`, files in `print/screw/`).
+- Interference checks (CadQuery): fender ∩ bridge 0 mm³ latched and with ±0.25 mm X / +0.25 mm Z shifts; pulling a fender out 1 mm overlaps the barb by 6.7 mm³ (locked); pushing in 0.5 mm overlaps the stop (13.5 mm³). Not printed yet.
+- Next: print the bridge and one fender to test the click, then measure the body for a clip-on bridge that replaces the tape.
+
 
 ## 2026-12-20 UTC — offline PCMD check and bench receive inventory
 

@@ -10,6 +10,7 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 | Python package and control server | `tiri_parrot/__init__.py` | 0.3.0 |
 | Control API wire schema | `SCHEMA` in `tiri_parrot/control_server.py`, `schema` in every status and event | 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |
+| Wheel guard model (printable parts) | `MODEL_VERSION` in `hardware/wheel-guards/wheel_guards.py`, copied into `print/params.json` | 0.2.0 (0.1.0 screws, 0.2.0 snap latch) |
 | Robot firmware | stock Parrot firmware, not built here (observed 1.0.101 on 2026-12-12) | external |
 
 The Python package holds the control server, bench driver, diagnostics, video and sound code and the deploy files that run them; it ships as one unit, so it has one version. There is no database and no migration numbering. `tests/test_control_server.py` checks that the table above matches `ui/package.json`, `ui/package-lock.json` and `tiri_parrot.__version__`.

@@ -28,6 +28,10 @@ PCMD encoding matches Parrot's jpsumo.xml and libARNetwork and a working third-p
 3. Save the sanitized settings line. Inspect discovery, peer datagram count, `request_ack_observed`, `settings_end_observed`, and each returned value. Missing fields stay unknown. If the adapter or route check fails, retain the error and stop. Record the observed result in [JOURNAL.md](JOURNAL.md). The [Windows bench guide](BENCH-WINDOWS.md) also covers the single-adapter option.
 4. If a documented read-only interface provides a device-side PCM listing, summarize a private saved copy with `python -m tiri_parrot.pcm_inventory local/pcm.txt`. Playback, flashing, motor activation and animal trials remain outside this milestone.
 
+## Wheel guards (2026-12-20)
+
+Printable PETG fenders, bridge and optional TPU tire boots are in [hardware/wheel-guards](../hardware/wheel-guards/README.md). Sizes come from tape photos; caliper the wheel diameter and body-top height, then rebuild before printing all parts. The full set adds about 163 g to a 180 g robot, so re-check stop distance and battery on the bench before any cat session.
+
 ## Implementation and evidence
 
 Main through PR #12 (`b899ac9`) contains the deterministic simulator, read-only state and settings diagnostics, Windows wrapper, offline firmware inventory, and PCM listing summarizer. Tests cover latched safety stops, protocol parsing, request acknowledgments, partial responses, adapter checks and interrupted reports. Raw bench files live in ignored `local/`; older synthetic reports carry a fixture marker.
