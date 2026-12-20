@@ -84,9 +84,33 @@ Geometry is a pinhole model. Bearing comes from the box centre and the horizonta
 
 Cost: in the approach scenario the tracker reports a cat on 8.6 % of the frames after it has left the view (the coast window), against 0.7 % for the per-frame estimator. That errs toward "cat present", which never lets the robot move toward an unseen cat. In the retreat scenario (fast approach, pause, back off) the filter lags and overshoots, so distance error is higher there. The noise model is a guess; these figures rank the estimators, they do not predict robot performance.
 
-### Real video
+### Real video (2026-12-20)
 
-`python -m tiri_parrot.video analyze some-cat-video.mp4 --detector yolox --overlay local/overlay.mp4 --summary` reads any file OpenCV opens (downscaled to 640 wide and re-encoded as JPEG, as the robot would send), runs YOLOX plus the tracker and writes an annotated copy with track ids, distances and the observation line. `--tracks` prints per-frame track lists. A check on a public cat video could not be run from the cloud container on 2026-12-20 (Wikimedia and Openverse rate-limited the container's address); run it on the laptop with any cat clip.
+`python -m tiri_parrot.video analyze cat.mp4 --detector rtdetr --overlay local/overlay.mp4 --summary` reads any file OpenCV opens (downscaled to 640 wide and re-encoded as JPEG, as the robot would send), runs a detector plus the tracker and writes an annotated copy with track ids, distances and the observation line. `--tracks` prints per-frame track lists.
+
+Clips used (downloaded into the container only, never committed; licences do not allow redistribution):
+
+- 128 clips from the Hugging Face dataset [Evave7/Cat_Videos](https://huggingface.co/datasets/Evave7/Cat_Videos) (no licence stated; the clips are watermarked stock previews), 8 per behaviour label for the 16 labels with at least 30 clips, seed 1. All 448x448 at 8 fps, 6 s each, 6139 frames. The labels describe behaviour, not whether a cat is in every frame, so a few clips have frames with no cat in view.
+- Google's public sample bucket: `cloud-samples-data/video/cat.mp4` (one cat sitting, 372 frames) and `video/animals.mp4` (a zoo film: tigers, giraffes, elephants, sea lions, otters, deer, people, a cartoon fox; 2352 frames) as a false-alarm check.
+
+Reproduce with `python scripts/eval_real_clips.py <clip dir> --detector rtdetr > results.jsonl` and `--summary results.jsonl`. Result on the 128 clips (frame-weighted; "usable" = the play logic would classify the observation as present at confidence 0.6):
+
+| Detector | Frames with a cat box >= 0.4 | Usable, per-frame estimator | Usable, tracking | Present/not flips per 6 s clip (tracking) | CPU time per frame |
+|---|---|---|---|---|---|
+| YOLOX-Nano | 32 % | 15 % | 34 % | 3.7 | 24 ms |
+| YOLOX-Tiny | 45 % | 30 % | 47 % | 3.7 | 47 ms |
+| YOLOX-S | 52 % | 38 % | 52 % (tracker before the fix below) | 4.9 | 149 ms |
+| RT-DETRv2 R18 | 74 % | 56 % | 75 % | 3.3 | 155 ms |
+
+Frame times: one process on the 4-core cloud container, 640x360 frames, decode included; the laptop and the HA box will differ. RT-DETR at 155 ms is about 6 frames a second. YOLOX-S is not offered: as slow as RT-DETR and far weaker. A spot check of 24 random frames where YOLOX-Tiny found nothing showed a clearly visible cat in about 20 of them, so the missing share is mostly detector misses, not empty frames. Watermarks and low light hurt every model.
+
+What the real clips changed in the tracker: detectors often add a second, partial box on a cat they already found (RT-DETR on lying cats). The nearer partial box became the target and its weak confidence made the observation unusable. Tracks that mostly overlap the target (70 % of the smaller box) now count as the same cat: nearest distance, strongest confidence. On one lying-cat clip this took usable frames from 26 to 44 of 48; over the 128 clips with RT-DETR, from 68 % to 75 %, with fewer flips (4.3 to 3.3 per clip).
+
+False alarms on the zoo film (RT-DETR plus tracking, 2352 frames): usable "cat" on 175 frames. Most are tigers, which COCO has no class for and which are fine to call cats here. The rest, about 19 frames (1 % of the non-tiger footage) in bursts of 1 to 7 frames: a warthog close up, a sea lion, an otter in a tube, a hand on a bucket, one frame of a cartoon fox. YOLOX-Nano flagged tigers only. A false cat makes the play logic hold or retreat, never chase.
+
+Sitting cat (`cat.mp4`, YOLOX-Nano): one track for all 372 frames, usable on every frame. Distances are meaningless here (the camera is not the robot's), but on a still cat the reported closing speed had a spread of 0.07 m/s with 14 of 370 frames above 0.2 m/s, which is the noise floor the play logic's speed thresholds see from box jitter.
+
+Recommendation: use `rtdetr` where the CPU allows (the laptop for bench sessions), `yolox` where it does not. Nothing here is robot footage: the robot's camera sits at floor height, at about 640x480 and an unknown frame rate.
 
 ## Detectors
 
@@ -94,6 +118,8 @@ Cost: in the approach scenario the tracker reports a cat on 8.6 % of the frames 
 |---|---|---|
 | `annotations` | stdlib | replays JSONL labels: `{"frame": i, "objects": [{"label": "cat", "bbox": [x, y, w, h], "confidence": 1.0}]}` or `{"t": seconds, ...}`. Unlabeled frames are unknown. |
 | `haar` | OpenCV 4.x | bundled frontal cat-face cascade, no download. Faces only, so absence confidence is 0.3 and its "no cat" always stops the play logic. Box height assumed 0.08 m for distance. |
+| `rtdetr` | OpenCV 4.x, NumPy, onnxruntime, weights | RT-DETRv2 R18 COCO (Apache-2.0, [PekingU/rtdetr_v2_r18vd](https://huggingface.co/PekingU/rtdetr_v2_r18vd), ONNX from [onnx-community/rtdetr_v2_r18vd-ONNX](https://huggingface.co/onnx-community/rtdetr_v2_r18vd-ONNX) at revision `936f90b6`), 640x640 stretched RGB input, sigmoid scores, boxes from 0.2. 81 MB, sha256 `583a236a...e7e2`; `fetch-model --name rtdetr`. Best recall on real cat video, about 10x slower than YOLOX-Nano. |
+| `yolox-tiny` | OpenCV 4.x, NumPy, weights | YOLOX-Tiny, same release and decoding as YOLOX-Nano, 20 MB, sha256 `427cc366...b0f7`; `fetch-model --name yolox-tiny`. |
 | `yolox` | OpenCV 4.x, NumPy, weights | returns boxes from score 0.2 (the estimators start a cat at 0.4). YOLOX-Nano COCO (Apache-2.0, [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0)), 416x416 input, COCO class 15. Weights 3.6 MB, sha256 `c789161e...0b7d`, fetched into `local/models`. Absence confidence 0.7 is a placeholder. |
 
 Why these: the core must stay stdlib-only and CI offline, so pixel work is isolated in one module that nothing else imports. OpenCV's `cv2.dnn` runs ONNX models on a laptop CPU without PyTorch. YOLOX is permissively licensed (Ultralytics YOLO models are AGPL) and its nano model is small. The Haar cascade gives a zero-download fallback. OpenCV 5 wheels dropped the cascades, so the requirement pins 4.x.
@@ -108,7 +134,7 @@ python -m tiri_parrot.video simulate --observations            # plus every obse
 python -m tiri_parrot.video simulate --record local/recordings/sim1
 python -m tiri_parrot.video analyze local/recordings/sim1 --labels labels.jsonl
 pip install -r requirements-vision.txt
-python -m tiri_parrot.video fetch-model
+python -m tiri_parrot.video fetch-model                        # or --name yolox-tiny / rtdetr
 python -m tiri_parrot.video analyze <clip-or-jpeg-folder> --detector yolox [--hfov 70 --cat-height 0.25]
 python -m tiri_parrot.video analyze cat.mp4 --detector yolox --overlay local/overlay.mp4 --summary
 python -m tiri_parrot.video analyze <clip> --detector yolox --tracks         # per-frame track lists

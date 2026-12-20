@@ -12,7 +12,7 @@ Session logs (`--log-dir`, on in the systemd unit and container) with a Past ses
 
 ## Cat tracking (2026-12-20)
 
-`tracking.TrackingEstimator` is now the default video estimator: track ids, alpha-beta filtered box and distance, 0.4 s coasting with decaying confidence, size gating, closing speed per track. Same CatObservation schema 1. On noisy synthetic ground truth it keeps a cat "present" for the play logic on 83-87 % of in-view frames against 43-54 % per-frame, and cuts two-cat speed error from 1.5 to 0.14 m/s ([VIDEO.md](VIDEO.md#tracking)). `video analyze cat.mp4 --detector yolox --overlay out.mp4` runs YOLOX plus tracking on any video file. Not yet run on real cat video or robot footage; next: run it on a few clips on the laptop, then on bench footage.
+`tracking.TrackingEstimator` is the default video estimator: track ids, alpha-beta filtered box and distance, 0.4 s coasting, size gating, same-cat grouping of overlapping boxes, closing speed per track; CatObservation schema 1 unchanged. On 128 real cat clips (Hugging Face Evave7/Cat_Videos, local only) the play logic gets a usable cat on 75 % of frames with `--detector rtdetr` (RT-DETRv2 R18, onnxruntime, 155 ms a frame on 4 cores) and 34 % with YOLOX-Nano (24 ms). False "cat" on about 1 % of a zoo film's non-cat frames. Details in [VIDEO.md](VIDEO.md#real-video-2026-12-20). Next: robot footage at floor height, then decide which detector runs where.
 
 ## Game modes (2026-12-20)
 

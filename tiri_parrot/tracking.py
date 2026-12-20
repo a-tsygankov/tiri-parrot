@@ -33,7 +33,10 @@ Rules kept from the per-frame estimator (docs/VIDEO.md):
   unless a track is coasting.
 - A frame the detector cannot judge (None) gives detected=None. Tracks are kept
   but not updated, so they age and expire on their own.
-- The nearest track is reported (nearest is the safe choice).
+- The nearest track is reported (nearest is the safe choice). Tracks whose boxes
+  mostly overlap it (`same_cat_overlap`, of the smaller box) are taken as the same
+  cat seen twice by the detector: the observation keeps the nearest distance but
+  takes the strongest confidence (and that track's speed) of the group.
 
 Nothing here is calibrated against the real camera or Tiri.
 """
@@ -53,6 +56,15 @@ def iou(a, b):
         return 0.0
     inter = iw * ih
     return inter / (a[2] * a[3] + b[2] * b[3] - inter)
+
+
+def overlap_of_smaller(a, b):
+    """Intersection area divided by the smaller box's area (1 = one box inside the other)."""
+    iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    return iw * ih / max(min(a[2] * a[3], b[2] * b[3]), 1e-9)
 
 
 def center_distance(a, b):
@@ -125,6 +137,7 @@ class TrackingEstimator:
     min_iou: float = 0.1
     max_center_distance: float = 0.6  # gate for small, fast boxes that no longer overlap
     max_size_ratio: float = 1.6  # box height may change at most this much from the prediction
+    same_cat_overlap: float = 0.7  # tracks whose boxes overlap this much (of the smaller box) are one cat
     max_coast_s: float = 0.4
     coast_half_life_s: float = 0.2
     hit_decay: float = 0.7  # weight of past evidence in the noisy-OR track confidence
@@ -250,22 +263,36 @@ class TrackingEstimator:
             # No extrapolation: a filter rate that overshoots would invent a nearer cat.
             return min(track.range_m.value, track.measured_m)
 
+        def report_confidence(track):
+            if track.hit_this_frame:
+                # A brand new track reports the detection's own confidence; it cannot
+                # be more certain than the single frame that made it.
+                value = track.confidence if track.hits > 1 else track.detection_confidence
+            else:
+                value = self._coast_confidence(track, now)
+            return value * (self.truncated_confidence_scale if track.truncated else 1.0)
+
+        def speed_of(track):
+            if track.hits >= self.speed_min_hits and track.range_m.updates >= self.speed_min_hits - 1 \
+                    and now - track.last_hit <= self.max_speed_gap_s:
+                return -track.range_m.rate
+            return None
+
         target = min(self.tracks, key=lambda t: (report_distance(t), t.id))
         self.target_id = target.id
         distance = max(report_distance(target), 0.01)
-        if target.hit_this_frame:
-            # A brand new track reports the detection's own confidence; it cannot
-            # be more certain than the single frame that made it.
-            confidence = target.confidence if target.hits > 1 else target.detection_confidence
-        else:
-            confidence = self._coast_confidence(target, now)
-        if target.truncated:
-            confidence *= self.truncated_confidence_scale
-        speed = None
-        if target.hits >= self.speed_min_hits and target.range_m.updates >= self.speed_min_hits - 1 \
-                and now - target.last_hit <= self.max_speed_gap_s:
-            speed = -target.range_m.rate
+        # Detectors often return a second, partial box on the same cat (a head, or the
+        # body without the tail). Tracks whose boxes mostly overlap the nearest one are
+        # taken as the same cat: the nearest distance stands, the confidence is the
+        # strongest of the group, and speed comes from the strongest track that has one.
         box = target.current_box()
+        group = [t for t in self.tracks if t is target or overlap_of_smaller(box, t.current_box()) >= self.same_cat_overlap]
+        strongest = max(group, key=report_confidence)
+        confidence = report_confidence(strongest)
+        speed = speed_of(target)
+        if speed is None or strongest is not target:
+            with_speed = [t for t in sorted(group, key=report_confidence, reverse=True) if speed_of(t) is not None]
+            speed = speed_of(with_speed[0]) if with_speed else speed
         chosen = Detection("cat", round(min(1.0, confidence), 4), box, target.reference_height_m, target.id)
         result = observation(now, True, round(distance, 3), None if speed is None else round(speed, 3),
                              round(self.camera.retreat_bearing_deg(chosen), 2), round(min(1.0, confidence), 4))
@@ -290,4 +317,4 @@ def snapshot(tracker: TrackingEstimator):
             for t in tracker.tracks]
 
 
-__all__ = ["AlphaBeta", "Track", "TrackingEstimator", "center_distance", "iou", "snapshot"]
+__all__ = ["AlphaBeta", "Track", "TrackingEstimator", "center_distance", "iou", "overlap_of_smaller", "snapshot"]

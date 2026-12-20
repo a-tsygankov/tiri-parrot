@@ -80,6 +80,37 @@ class OpenCvTests(unittest.TestCase):
             self.assertEqual((summary["frames"], summary["detected_true"], summary["tracks"]), (8, 8, 1))
             self.assertEqual(len(list(detectors_cv.read_video(out))), 8)
 
+    def test_rtdetr_postprocessing_with_a_fake_session(self):
+        class FakeSession:
+            def __init__(self):
+                self.inputs = None
+
+            def run(self, _outputs, feeds):
+                self.inputs = feeds
+                logits = np.full((1, 300, 80), -9.0, np.float32)
+                boxes = np.zeros((1, 300, 4), np.float32) + 0.1
+                logits[0, 0, 15], boxes[0, 0] = 2.0, (0.5, 0.6, 0.4, 0.5)  # cat, sigmoid ~0.88
+                logits[0, 1, 15], boxes[0, 1] = 1.5, (0.51, 0.6, 0.4, 0.5)  # duplicate, suppressed
+                logits[0, 2, 16], boxes[0, 2] = 5.0, (0.2, 0.2, 0.1, 0.1)  # a dog, ignored
+                logits[0, 3, 15], boxes[0, 3] = -2.0, (0.9, 0.9, 0.1, 0.1)  # weak cat, below 0.2
+                return logits, boxes
+
+        session = FakeSession()
+        detector = detectors_cv.RtDetrDetector(session=session)
+        result = detector.detect(Frame(render_scene(320, 240, None), 0.0))
+        self.assertEqual(session.inputs["pixel_values"].shape, (1, 3, 640, 640))
+        self.assertLessEqual(float(session.inputs["pixel_values"].max()), 1.0)
+        self.assertEqual(len(result), 1)
+        self.assertAlmostEqual(result[0].confidence, 1 / (1 + np.exp(-2.0)), places=4)
+        self.assertEqual(tuple(round(v, 3) for v in result[0].bbox), (0.3, 0.35, 0.4, 0.5))
+        self.assertIsNone(detector.detect(Frame(b"\xff\xd8bad\xff\xd9", 0.0)))
+
+    def test_model_registry_is_pinned(self):
+        for name, (url, sha256, path) in detectors_cv.MODELS.items():
+            self.assertTrue(url.startswith("https://"), name)
+            self.assertEqual(len(sha256), 64, name)
+            self.assertEqual(path.parent, Path("local/models"), name)
+
 
 if __name__ == "__main__":
     unittest.main()
