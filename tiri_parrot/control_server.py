@@ -24,6 +24,7 @@ import secrets
 import signal
 import socket
 import struct
+import subprocess
 import threading
 import time
 from collections import deque
@@ -33,8 +34,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import __version__
 from .cf_access import AccessDenied, AccessVerifier
-from .perception import CatObservation
+from .perception import SCHEMA_VERSION as OBSERVATION_SCHEMA, CatObservation
 from .play import GateLimits, Interlocks, PlaySession, PreyState
 from .sound_cues import AplayBackend, AudioBackend, NullBackend, SoundDirector
 from .sounds import make_library
@@ -55,6 +57,21 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MJPEG_PATH = "/api/v1/video.mjpeg"
 SOUND_PATH = "/api/v1/sounds/"  # + <clip>.wav, allowlisted clips only
 SOUND_BACKENDS = ("browser", "aplay", "none")
+UI_VERSION_FILE = "dist/version.json"  # written by ui/tools/stamp.mjs --finish, last step of the UI build
+
+
+def server_build(env=None):
+    """Build id of this server: TIRI_BUILD, else the git commit of the checkout, else "dev"."""
+    env = os.environ if env is None else env
+    raw = (env.get("TIRI_BUILD") or "").strip()
+    if not raw:
+        try:
+            raw = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "--short=12", "HEAD"], cwd=Path(__file__).resolve().parent,
+                                 capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            raw = ""
+    raw = raw[:40]
+    return raw if raw and all(c.isalnum() or c in "._-" for c in raw) else "dev"
 
 
 # --------------------------------------------------------------------------- world
@@ -642,6 +659,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, {"ok": True, "schema": SCHEMA, "source": "simulator"})
             if path == "/api/v1/status":
                 return self._send_json(200, self.ctl.status())
+            if path == "/api/v1/version":
+                return self._send_json(200, {
+                    "server": {"version": __version__, "build": self.server.build},
+                    "api_schema": SCHEMA,
+                    "observation_schema": OBSERVATION_SCHEMA,
+                    "ui": self.server.deployed_ui(),
+                })
             if path == "/api/v1/events":
                 q = parse_qs(url.query)
                 try:
@@ -721,6 +745,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("", "/"):
             path = "/index.html"
         extra = {}
+        if path == "/version.json":  # deployed UI release; checked network-only by the app
+            path = "/" + UI_VERSION_FILE
         if path == "/sw.js":  # served from the root so its scope covers the whole app
             path = "/dist/sw.js"
             extra["Service-Worker-Allowed"] = "/"
@@ -743,7 +769,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        # The version manifest must never be served from any cache; the rest revalidates.
+        self.send_header("Cache-Control", "no-store" if target.name == "version.json" else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         for name, value in extra.items():
             self.send_header(name, value)
@@ -862,10 +889,21 @@ class ControlServer(ThreadingHTTPServer):
         self.access = access  # cf_access.AccessVerifier or None
         self.controller, self.token, self.verbose = controller, token, verbose
         self.ui_dir = Path(ui_dir)
+        self.build = server_build()
         self.stopping = threading.Event()
         self._workers = [threading.Thread(target=controller.run, args=(self.stopping,), daemon=True)]
         if controller.video is not None:
             self._workers.append(threading.Thread(target=controller.video.run, args=(self.stopping,), daemon=True))
+
+    def deployed_ui(self):
+        """The UI release in the served directory ({"ui", "build"}), or None if not built."""
+        try:
+            data = json.loads((self.ui_dir / UI_VERSION_FILE).read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("ui"), str):
+            return None
+        return {k: data[k] for k in ("ui", "build") if isinstance(data.get(k), str)}
 
     def start_loop(self):
         for thread in self._workers:

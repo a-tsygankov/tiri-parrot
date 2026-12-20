@@ -1,15 +1,20 @@
 # Tiri control app, SIMULATION ONLY. Multi-stage: build the TypeScript UI, then
 # run the stdlib Python server. No robot contact; see docs/DEPLOY-HA.md.
 FROM node:22-alpine AS ui
+# Build id (git commit) stamped into the UI and reported by the server; the build
+# context has no .git. Pass --build-arg TIRI_BUILD=$(git rev-parse --short=12 HEAD).
+ARG TIRI_BUILD=dev
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci
 COPY ui/tsconfig.json ui/tsconfig.sw.json ./
 COPY ui/src ./src
 COPY ui/sw ./sw
-RUN npm run build
+COPY ui/tools/stamp.mjs ./tools/stamp.mjs
+RUN TIRI_BUILD="$TIRI_BUILD" npm run build
 
 FROM python:3.13-slim
+ARG TIRI_BUILD=dev
 RUN useradd --system --create-home --uid 10001 tiri \
  && mkdir -p /data && chown tiri:tiri /data
 WORKDIR /app
@@ -22,6 +27,7 @@ ENV TIRI_HOST=0.0.0.0 \
     TIRI_TOKEN_FILE=/data/token \
     TIRI_UI_DIR=/app/ui \
     TIRI_VIDEO=demo \
+    TIRI_BUILD=$TIRI_BUILD \
     PYTHONUNBUFFERED=1
 USER tiri
 EXPOSE 8765
