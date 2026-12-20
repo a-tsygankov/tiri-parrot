@@ -7,7 +7,7 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 | Module | Version source | Version |
 |---|---|---|
 | Control UI (PWA) | `ui/package.json` | 0.2.0 |
-| Python package and control server | `tiri_parrot/__init__.py` | 0.2.0 |
+| Python package and control server | `tiri_parrot/__init__.py` | 0.3.0 |
 | Control API wire schema | `SCHEMA` in `tiri_parrot/control_server.py`, `schema` in every status and event | 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |
 | Robot firmware | stock Parrot firmware, not built here (observed 1.0.101 on 2026-12-12) | external |
