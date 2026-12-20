@@ -54,6 +54,7 @@ input[type="checkbox"] { width: 22px; height: 22px; }
 
 .banner { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #4a3a14; color: #ffe2a0; }
 .banner.error { background: #4a1717; color: #ffc4c4; }
+.badge.live-robot { background: #5a2a00; color: #ffd7a8; }
 /* Release notice: in the flow under STOP, never over the controls. */
 .banner.update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: #17324a; color: #cfe6ff; }
 .banner.update[hidden] { display: none; }

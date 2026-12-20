@@ -39,7 +39,7 @@ export interface Status {
   schema: 1;
   server_time: number;
   monotonic: number;
-  source: "simulator" | "bench" | "robot" | string;
+  source: "simulator" | "robot-bench" | string;
   robot: {
     connected: boolean;
     battery_pct: number | null;

@@ -6,6 +6,10 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 Control UI 0.2.0 and Python package 0.2.0, versioned independently per [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
 
+## Bench mode (2026-12-20)
+
+`python -m tiri_parrot.control_server --robot bench --wheels-off-floor --robot-ip 192.168.2.1 --robot-bind 192.168.2.2` drives the real robot from the phone app, wheels up, simulated cat, within the bench limits ([BENCH-ROBOT.md](BENCH-ROBOT.md)). Tested only against the fake robot. First live use: zero-only bench run first, then this mode with the owner watching.
+
 ## Wheels did not move (2026-12-12): offline check done 2026-12-20
 
 PCMD encoding matches Parrot's jpsumo.xml and libARNetwork and a working third-party controller; see [PCMD-CHECK.md](PCMD-CHECK.md). Most likely cause: 5 %/0.3 s is too weak. Bench reports now include `posture_last`, `alert_last` and `received_commands`. Next live step: zero-only run to read those, then one 10 %/0.5 s pulse. A higher ceiling needs Andrey's approval.
