@@ -55,6 +55,11 @@ input[type="checkbox"] { width: 22px; height: 22px; }
 .banner { margin: 0 16px 10px; padding: 10px 14px; border-radius: 8px; background: #4a3a14; color: #ffe2a0; }
 .banner.error { background: #4a1717; color: #ffc4c4; }
 .badge.live-robot { background: #5a2a00; color: #ffd7a8; }
+.sessions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sessions-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sessions-list .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sessions-list .outcome { flex: 1 1 12em; }
+.sessions-list a { color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; }
 /* Release notice: in the flow under STOP, never over the controls. */
 .banner.update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: #17324a; color: #cfe6ff; }
 .banner.update[hidden] { display: none; }
@@ -99,7 +104,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .deadman[aria-pressed="true"] { background: var(--accent); border-style: solid; color: #fff; }
 .row.game { color: var(--muted); }
 .video-source { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--warn); }
-.local-sound { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.local-sound { display: flex; gap: 8px; align-items: center; margin-top: 4px; min-height: 44px; }
 .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
 
 .battery { position: relative; height: 34px; border-radius: 8px; background: #262a34; overflow: hidden; }
@@ -118,9 +123,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .events-list time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .events-list li.ev-stop { color: #ffb0b0; }
 
-.faults summary { cursor: pointer; color: var(--muted); }
+.faults summary { cursor: pointer; color: var(--muted); padding: 12px 0; }
 .fault-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.fault-list label { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.fault-list label { display: flex; gap: 6px; align-items: center; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
 
 /* Phones: one column, the controls first, STOP pinned to the bottom edge where
    a thumb reaches it, above the home indicator. */
@@ -138,7 +143,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .robot { order: 5; }
   .sound { order: 6; }
   .events { order: 7; }
-  .faults { order: 8; }
+  .sessions { order: 8; }
+  .faults { order: 9; }
   .stop-bar {
     position: fixed; top: auto; bottom: 0; left: 0; right: 0;
     padding: 8px 10px calc(8px + env(safe-area-inset-bottom));

@@ -2,13 +2,13 @@
 import { ApiError, ControlClient, type LinkState } from "./api.js";
 import { Deadman } from "./deadman.js";
 import {
-  batteryLevel, canArm, describeSource, hasSimFaults, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
+  batteryLevel, benchViews, sessionRows, canArm, describeSource, hasSimFaults, canEnd, describeCat, describeSoundBackend, isAllowedSoundUrl, describeEvent, describeReason, describeRefusal, describeState, fmtDuration, fmtNumber,
   interlockViews, isStale, takeTokenFromHash, wsUrl,
 } from "./format.js";
 import { UI_BUILD, UI_VERSION } from "./build-info.js";
 import { buzz, isStandalone, parseTokenInput, WakeLockKeeper, wantsWakeLock, type WakeLockLike } from "./phone.js";
 import { releaseLabel, UpdateManager, type Notice } from "./update.js";
-import { FAULT_KINDS, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
+import { FAULT_KINDS, type SessionsResponse, type AppEvent, type Detection, type FaultKind, type ServerMessage, type Status } from "./types.js";
 
 const TOKEN_KEY = "tiri-control-token";
 const MAX_EVENTS = 50;
@@ -71,6 +71,7 @@ function onLink(state: LinkState): void {
   if (reconnected) {
     updates.check();
     void loadServerVersion();
+    scheduleSessions();
   }
   if (state !== "live") {
     authenticated = false;
@@ -120,10 +121,48 @@ function handleSoundEvent(e: AppEvent): void {
   void localAudio.play().catch(() => showBanner("This browser blocked sound. Tap the page, then try again."));
 }
 
+// --- past sessions (server keeps them only with --log-dir)
+let sessionsTimer: number | null = null;
+function scheduleSessions(): void {
+  if (sessionsTimer !== null) return;
+  sessionsTimer = window.setTimeout(() => { sessionsTimer = null; void loadSessions(); }, 500);
+}
+async function loadSessions(): Promise<void> {
+  let data: SessionsResponse;
+  try {
+    const res = await fetch("/api/v1/sessions", { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return;
+    data = (await res.json()) as SessionsResponse;
+  } catch {
+    return; // offline: keep what is shown
+  }
+  const list = $("sessions");
+  const rows = sessionRows(data.sessions ?? []).slice(0, 10);
+  setText("sessions-hint", !data.enabled ? "The server is not keeping session logs (start it with --log-dir)."
+    : rows.length === 0 ? "No sessions recorded yet." : "Newest first. Download a log to review a session.");
+  list.replaceChildren(...rows.map((r) => {
+    const li = document.createElement("li");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = `${r.when} · ${r.length}`;
+    const outcome = document.createElement("span");
+    outcome.className = "outcome";
+    outcome.textContent = r.outcome;
+    const a = document.createElement("a");
+    a.href = r.href;
+    a.textContent = "Download";
+    a.setAttribute("download", `tiri-${r.id}.jsonl`);
+    a.setAttribute("aria-label", `Download log of the session at ${r.when}`);
+    li.append(when, outcome, a);
+    return li;
+  }));
+}
+
 function pushEvent(e: AppEvent): void {
   if (e.seq <= lastSeq) return;
   lastSeq = e.seq;
   if (live) handleSoundEvent(e);
+  if (live && (e.kind === "session-end" || e.kind === "stop" || e.kind === "session-start")) scheduleSessions();
   events.unshift(e);
   events.length = Math.min(events.length, MAX_EVENTS);
 }
@@ -332,6 +371,9 @@ function render(): void {
   setText("robot-link", s.robot.connected ? "connected" : "lost");
   setText("cmd-speed", fmtNumber(s.robot.commanded_speed_mps, 2, "m/s"));
   setText("meas-speed", fmtNumber(s.robot.measured_speed_mps, 2, "m/s"));
+  const bench = benchViews(s.robot.bench);
+  $("bench-evidence").hidden = bench === null;
+  if (bench) for (const [id, text] of Object.entries(bench)) setText(id, text);
 
   for (const input of faultBox.querySelectorAll<HTMLInputElement>("input")) {
     input.checked = s.faults.includes(input.dataset["kind"] ?? "");
@@ -416,4 +458,5 @@ if (!token) showBanner("Read-only view. STOP still works.");
 updates.start();
 client.connect();
 void loadInitialEvents().finally(() => { live = true; });
+void loadSessions();
 setInterval(render, 250); // keeps the staleness indicator honest when frames stop

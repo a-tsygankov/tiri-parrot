@@ -100,6 +100,13 @@
         <span class="kv">Commanded <b id="cmd-speed">—</b></span>
         <span class="kv">Measured <b id="meas-speed">—</b></span>
       </div>
+      <div class="kv-list bench-evidence" id="bench-evidence" hidden>
+        <span class="kv">Sent <b id="bench-cmd">—</b></span>
+        <span class="kv">Motors <b id="bench-motor">—</b></span>
+        <span class="kv">Posture <b id="bench-posture">—</b></span>
+        <span class="kv">Alert <b id="bench-alert">—</b></span>
+        <span class="kv">Event kinds <b id="bench-kinds">—</b></span>
+      </div>
     </section>
 
     <section class="card sound">
@@ -125,6 +132,12 @@
     <section class="card events">
       <h2>Events</h2>
       <ol id="events" class="events-list"></ol>
+    </section>
+
+    <section class="card sessions">
+      <h2>Past sessions</h2>
+      <p class="hint" id="sessions-hint">Loading…</p>
+      <ol id="sessions" class="sessions-list"></ol>
     </section>
 
     <details class="card faults" id="faults-card">

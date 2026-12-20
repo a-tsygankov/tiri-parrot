@@ -35,6 +35,15 @@ export interface VideoInfo {
   source?: string | null;
 }
 
+export interface BenchStatus {
+  command_percent: number;
+  motor_percent: number | null;
+  posture: string | null;
+  alert: string | null;
+  event_kinds: number;
+  gate_reason: string | null;
+}
+
 export interface Status {
   schema: 1;
   server_time: number;
@@ -46,6 +55,8 @@ export interface Status {
     battery_ok: boolean;
     commanded_speed_mps: number;
     measured_speed_mps: number | null;
+    /** Bench mode only (source "robot-bench"); absent from older servers. */
+    bench?: BenchStatus | null;
   };
   safety: {
     state: SafetyState;
@@ -119,4 +130,21 @@ export type ClientMessage =
 export interface ApiErrorBody {
   error: string;
   detail: string;
+}
+
+/** GET /api/v1/sessions item (session_log.summarize). */
+export interface SessionSummary {
+  id: string;
+  started_at: number | null;
+  ended_at: number | null;
+  end_reason: string | null;
+  stops: (string | null)[];
+  events: number;
+  seed: number | null;
+  source: string | null;
+}
+
+export interface SessionsResponse {
+  enabled: boolean;
+  sessions: SessionSummary[];
 }
