@@ -46,6 +46,18 @@ class Params:
     ground_clear: float = 10.0    # side plate stops this far above the floor
     front_deg: float = -15.0      # fender start, degrees from forward-horizontal (negative = below)
     rear_deg: float = 195.0       # fender end (180 = rear horizontal)
+    # ---- Joint between fenders and bridge: "snap" (tool-free latch) or "screw" (4 x M3) ----
+    joint: str = "snap"
+    snap_root: float = 6.0        # latch tongue starts this far from the centre line
+    snap_len: float = 15.0        # tongue length (longer = softer click, less strain)
+    snap_w: float = 8.0
+    snap_t: float = 2.0           # tongue thickness
+    barb_h: float = 1.2           # how far the barb pokes up into the strap window
+    snap_slot: float = 0.8        # cut around the tongue
+    fit_c: float = 0.3            # sliding clearance in the rails
+    rail_w: float = 3.5
+    dovetail: float = 1.5         # 45 degree chamfer on the strap edges that the rails hold
+    stop_half: float = 2.0        # centre stop block the straps butt against
     # ---- Bridge ----
     tab_w: float = 22.0           # width (front to back) of the top strap
     tab_t: float = 3.5
@@ -131,8 +143,17 @@ def fender_right(p: Params):
     # Top strap: from the centre line onto the fender crown.
     z0 = p.r_out - 1.0
     y_strap_end = y_in + p.strap_overlap
-    strap = (cq.Workplane("XY").box(p.tab_w, y_strap_end - 0.5, p.tab_t, centered=(True, False, False))
-             .translate((0, 0.5, z0)))
+    if p.joint == "snap":
+        # Dovetail-edged strap that slides into the bridge rails from outside.
+        hw, dv = p.tab_w / 2, p.dovetail
+        y_start = p.stop_half + p.fit_c
+        strap = (cq.Workplane("XZ")
+                 .polyline([(-hw, z0), (hw, z0), (hw, z0 + p.tab_t - dv), (hw - dv, z0 + p.tab_t),
+                            (-hw + dv, z0 + p.tab_t), (-hw, z0 + p.tab_t - dv)]).close()
+                 .extrude(-(y_strap_end - y_start)).translate((0, y_start, 0)))
+    else:
+        strap = (cq.Workplane("XY").box(p.tab_w, y_strap_end - 0.5, p.tab_t, centered=(True, False, False))
+                 .translate((0, 0.5, z0)))
     # Fill the gap between the flat strap and the curved crown.
     web = (cq.Workplane("XY").box(p.tab_w, p.strap_overlap, p.r_out - p.r_in + 1.0,
                                   centered=(True, False, False))
@@ -144,12 +165,23 @@ def fender_right(p: Params):
              "strap": min(1.0, p.tab_t * 0.3)}
     for nm, r in radii.items():
         try:
-            pieces[nm] = pieces[nm].edges().fillet(r)
+            if nm == "strap" and p.joint == "snap":
+                # Keep the dovetail edges crisp for the rails; round only the strap ends.
+                pieces[nm] = pieces[nm].edges("not |Y").fillet(0.4)
+            else:
+                pieces[nm] = pieces[nm].edges().fillet(r)
             FILLETED.add(f"fender {nm}")
         except Exception:
             pass
     shell, lip, strap = pieces["shell"], pieces["lip"], pieces["strap"]
     part = shell.union(lip).union(strap).union(web)
+    if p.joint == "snap":
+        # Window the latch barb clicks into. Release: press the barb down
+        # through the window with a small screwdriver and slide the fender out.
+        tip = p.snap_root + p.snap_len
+        win = (cq.Workplane("XY").box(p.snap_w + 0.8, 3.8, p.tab_t + 4, centered=(True, False, True))
+               .translate((0, tip - 3.3, z0 + p.tab_t / 2)))
+        return part.cut(win)
     for off in p.hole_offsets:
         hole = (cq.Workplane("XY").circle(p.hole_d / 2).extrude(p.tab_t + 4)
                 .translate((0, off, z0 - 2)))
@@ -162,6 +194,78 @@ def fender_left(p: Params):
 
 
 def bridge(p: Params):
+    return bridge_snap(p) if p.joint == "snap" else bridge_screw(p)
+
+
+def bridge_snap(p: Params):
+    """Plate with dovetail rails, a centre stop and one latch tongue per side, plus the foot.
+
+    Each fender strap slides in from outside along the rails, pushes the barb
+    down, and the barb clicks up into the strap window. The barb's square back
+    face stops the strap from sliding out; the rails stop it lifting; the
+    centre stop stops it sliding further in.
+    """
+    zt = p.r_out - 1.0                       # strap underside = plate top
+    t, c, dv = p.tab_t, p.fit_c, p.dovetail
+    hw = p.tab_w / 2
+    inner = hw + c
+    wb = 2 * (inner + p.rail_w)
+    a, ln, w, sl = p.snap_root, p.snap_len, p.snap_w, p.snap_slot
+    half_len = a + ln + sl + 4
+    plate = cq.Workplane("XY").box(wb, 2 * half_len, t).translate((0, 0, zt - t / 2))
+    try:
+        plate = plate.edges("|Z").fillet(1.0)
+        FILLETED.add("bridge plate")
+    except Exception:
+        pass
+    top = zt + t + 1.2
+    rail_r = (cq.Workplane("XZ")
+              .polyline([(inner, zt - 0.01), (inner + p.rail_w, zt - 0.01), (inner + p.rail_w, top),
+                         (hw - dv + c, top), (hw - dv + c, zt + t), (inner, zt + t - dv)]).close()
+              .extrude(half_len, both=True))
+    try:
+        rail_r = rail_r.edges("|Y").fillet(0.4)
+    except Exception:
+        pass
+    part = plate.union(rail_r).union(rail_r.mirror("YZ"))
+    stop = cq.Workplane("XY").box(2 * inner, 2 * p.stop_half, t).translate((0, 0, zt + t / 2))
+    part = part.union(stop)
+    for side in (1, -1):
+        def m(shape):
+            return shape if side > 0 else shape.mirror("XZ")
+        cut = (cq.Workplane("XY").box(w + 2 * sl, ln + sl, t + 2, centered=(True, False, True))
+               .translate((0, a, zt - t / 2)))
+        tongue = cq.Workplane("XY").box(w, ln, t + 2, centered=(True, False, True)).translate((0, a, zt - t / 2))
+        thin = (cq.Workplane("XY").box(w + 2 * sl, ln + sl + 2, t, centered=(True, False, False))
+                .translate((0, a - 2, zt - t - p.snap_t)))
+        part = part.cut(m(cut.cut(tongue))).cut(m(thin))
+        tip = a + ln
+        barb = (cq.Workplane("YZ")
+                .polyline([(tip - 3, zt - 0.01), (tip, zt - 0.01), (tip, zt + 0.2),
+                           (tip - 2, zt + p.barb_h), (tip - 3, zt + p.barb_h)]).close()
+                .extrude(w / 2, both=True))
+        part = part.union(m(barb))
+    foot_h = zt - t - p.body_top_z
+    if foot_h > 0.5:
+        foot = (cq.Workplane("XY").box(wb - 2, 2 * (a - 1.5), foot_h)
+                .translate((0, 0, p.body_top_z + foot_h / 2)))
+        try:
+            foot = foot.edges("|Z").fillet(1.5)
+        except Exception:
+            pass
+        part = part.union(foot)
+    return part
+
+
+def snap_numbers(p: Params):
+    """Strain at the tongue root and the force to click it in (PETG, E ~ 2000 MPa)."""
+    strain = 1.5 * p.snap_t * p.barb_h / p.snap_len ** 2
+    inertia = p.snap_w * p.snap_t ** 3 / 12
+    force = 3 * 2000 * inertia * p.barb_h / p.snap_len ** 3
+    return strain, force
+
+
+def bridge_screw(p: Params):
     """Splice under both straps with slotted holes, plus a foot down to the body top."""
     z_top = p.r_out - 1.0            # underside of the straps
     span = 2 * (max(p.hole_offsets) + p.slot_len / 2 + 5)
@@ -195,8 +299,10 @@ def print_orientation(name, shape, p: Params):
         shape = shape.rotate((0, 0, 0), (1, 0, 0), -90)
     elif name == "fender_left":     # side plate (-Y) goes to -Z
         shape = shape.rotate((0, 0, 0), (1, 0, 0), 90)
-    elif name == "bridge":          # plate on the bed, foot up
+    elif name == "bridge" and p.joint != "snap":   # plate on the bed, foot up
         shape = shape.rotate((0, 0, 0), (1, 0, 0), 180)
+    # The snap bridge prints as used (foot on the bed) with supports under the plate,
+    # so the rails, stop and barbs need no support.
     bb = shape.val().BoundingBox()
     return shape.translate((-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin))
 
@@ -231,6 +337,12 @@ def report(p: Params, parts):
     missing = [w for w in want if w not in FILLETED]
     lines.append("edge fillets      " + ("all outside edges rounded" if not missing
                                           else "NOT rounded: " + ", ".join(missing) + " - break those edges by hand"))
+    if p.joint == "snap":
+        strain, force = snap_numbers(p)
+        lines.append(f"latch             tongue {p.snap_len:.0f} x {p.snap_w:.0f} x {p.snap_t:.1f} mm, barb {p.barb_h:.1f} mm: "
+                     f"root strain {strain * 100:.1f} % (PETG keep under 2.5 %), click-in force ~{force:.0f} N")
+    else:
+        lines.append("joint             4 x M3 screws in slots")
     lines.append(f"side plate to wheel face {p.clear:.1f} mm; plate bottom {p.ground_clear:.1f} mm above the floor")
     return "\n".join(lines)
 
@@ -248,7 +360,14 @@ def main():
         k, v = kv.split("=", 1)
         if k not in types:
             raise SystemExit(f"unknown parameter {k}")
-        setattr(p, k, tuple(float(x) for x in v.split(",")) if k == "hole_offsets" else float(v))
+        if k == "hole_offsets":
+            setattr(p, k, tuple(float(x) for x in v.split(",")))
+        elif k == "joint":
+            if v not in ("snap", "screw"):
+                raise SystemExit("joint must be snap or screw")
+            p.joint = v
+        else:
+            setattr(p, k, float(v))
     if p.clear >= 4.0:
         raise SystemExit("clear must stay under 4 mm so a claw or tooth cannot enter the gap")
     out = Path(args.out)

@@ -203,3 +203,9 @@
 - Added `hardware/wheel-guards/` (CadQuery 2.8.0, Python 3.13, Linux cloud container): `pip install cadquery`, `python hardware/wheel-guards/wheel_guards.py`. Report: fenders 47.9 g each, bridge 18.0 g, boots 2 × 24.8 g (163.3 g total, solid); radial and side clearance 3.0 mm; side plate 10 mm above the floor; all outside edges rounded. Intersection checks: 0 mm³ overlap between each fender and the booted wheel grown by 2.9 mm, 0 mm³ below floor + 9.9 mm. 3MF files are unit=millimeter.
 - `python -m unittest discover -s tests`: 207 tests OK (5 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. No robot contact.
 - Limitations: tape-measure sizes (±2 to 3 mm); body mount untested; guards nearly double robot mass. Next: caliper wheel diameter and body-top height, print one fender plus bridge in PETG, hand-spin fit check, then a bench stop-distance re-check before any cat session.
+
+## 2026-12-20 09:20 UTC — tool-free latch for the wheel guards
+
+- Owner asked for a latch version. Default joint is now `snap`: dovetail rails, centre stop and a 15 × 8 × 2 mm PETG tongue per side whose 1.2 mm barb clicks into a window in the fender strap. Report: root strain 1.6 %, click-in force ~11 N, bridge 15.4 g. Screw version kept (`--set joint=screw`, files in `print/screw/`).
+- Interference checks (CadQuery): fender ∩ bridge 0 mm³ latched and with ±0.25 mm X / +0.25 mm Z shifts; pulling a fender out 1 mm overlaps the barb by 6.7 mm³ (locked); pushing in 0.5 mm overlaps the stop (13.5 mm³). Not printed yet.
+- Next: print the bridge and one fender to test the click, then measure the body for a clip-on bridge that replaces the tape.
