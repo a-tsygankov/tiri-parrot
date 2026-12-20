@@ -10,6 +10,10 @@ UI and Python package are versioned independently; current versions are in [RELE
 
 Session logs (`--log-dir`, on in the systemd unit and container) with a Past sessions card and downloads; bench-mode robot reports on the Robot card; UI audit script `ui/tools/ui-audit-check.mjs` passes at phone and desktop sizes. UI 0.3.0, package 0.6.0.
 
+## Cat tracking (2026-12-20)
+
+`tracking.TrackingEstimator` is now the default video estimator: track ids, alpha-beta filtered box and distance, 0.4 s coasting with decaying confidence, size gating, closing speed per track. Same CatObservation schema 1. On noisy synthetic ground truth it keeps a cat "present" for the play logic on 83-87 % of in-view frames against 43-54 % per-frame, and cuts two-cat speed error from 1.5 to 0.14 m/s ([VIDEO.md](VIDEO.md#tracking)). `video analyze cat.mp4 --detector yolox --overlay out.mp4` runs YOLOX plus tracking on any video file. Not yet run on real cat video or robot footage; next: run it on a few clips on the laptop, then on bench footage.
+
 ## Game modes (2026-12-20)
 
 Simulation only: `tiri_parrot/play_modes.py` adds `nervous`, `skitter` (stop-and-go) and `sleepy` next to the default `mouse`, all inside the same gate limits, plus four cat-play scripts in `play_sim` (`--mode`, `--all` runs every mode). See [PLAY.md](PLAY.md#game-modes-tiri_parrotplay_modespy). The control app does not offer a mode choice yet.

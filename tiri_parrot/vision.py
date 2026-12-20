@@ -46,6 +46,7 @@ class Detection:
     confidence: float
     bbox: tuple
     reference_height_m: float | None = None  # real height of what the box covers, if not a whole cat
+    track_id: int | None = None  # set by tracking.TrackingEstimator; None for raw detector output
 
     def __post_init__(self):
         x, y, w, h = self.bbox
@@ -54,8 +55,11 @@ class Detection:
             raise ValueError(f"invalid detection {self!r}")
 
     def to_dict(self, distance_m=None):
-        return {"label": self.label, "confidence": round(self.confidence, 4),
-                "bbox": [round(v, 5) for v in self.bbox], "distance_m": distance_m}
+        out = {"label": self.label, "confidence": round(self.confidence, 4),
+               "bbox": [round(v, 5) for v in self.bbox], "distance_m": distance_m}
+        if self.track_id is not None:  # optional, additive field of the detection message
+            out["track_id"] = self.track_id
+        return out
 
 
 @dataclass(frozen=True)
@@ -215,9 +219,13 @@ class VideoPerception:
     never refreshes timestamps, so the play logic can judge staleness itself.
     """
 
-    def __init__(self, detector: Detector, estimator: CatEstimator | None = None, hub=None):
+    def __init__(self, detector: Detector, estimator=None, hub=None):
+        """estimator: tracking.TrackingEstimator (default) or the per-frame CatEstimator."""
         self.detector = detector
-        self.estimator = estimator or CatEstimator()
+        if estimator is None:
+            from .tracking import TrackingEstimator  # noqa: PLC0415 - tracking imports this module
+            estimator = TrackingEstimator()
+        self.estimator = estimator
         self.hub = hub
         self._lock = threading.Lock()
         self._latest = None
@@ -229,12 +237,14 @@ class VideoPerception:
         except Exception:  # a crashing detector means "cannot tell", never "no cat"
             detections = None
         observation, chosen = self.estimator.update(frame, detections, self.detector.absence_confidence)
+        display = getattr(self.estimator, "display_detections", None)
         with self._lock:
             if self._latest is None or observation.observed_at >= self._latest.observed_at:
                 self._latest = observation
             self.frames += 1
         if self.hub is not None:
-            self.hub.publish(frame, detections or [], observation, self.estimator.camera)
+            shown = display() if display is not None and detections is not None else (detections or [])
+            self.hub.publish(frame, shown, observation, self.estimator.camera)
         return observation
 
     def latest(self, now=None):
@@ -242,7 +252,7 @@ class VideoPerception:
             return self._latest
 
 
-def analyze(frames, detector: Detector, estimator: CatEstimator | None = None, hub=None):
+def analyze(frames, detector: Detector, estimator=None, hub=None):
     """Runs frames through a detector; yields CatObservations in order."""
     perception = VideoPerception(detector, estimator, hub)
     for frame in frames:
