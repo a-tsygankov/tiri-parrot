@@ -6,6 +6,10 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 Control UI 0.2.0 and Python package 0.2.0, versioned independently per [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.
 
+## Game modes (2026-12-20)
+
+Simulation only: `tiri_parrot/play_modes.py` adds `nervous`, `skitter` (stop-and-go) and `sleepy` next to the default `mouse`, all inside the same gate limits, plus four cat-play scripts in `play_sim` (`--mode`, `--all` runs every mode). See [PLAY.md](PLAY.md#game-modes-tiri_parrotplay_modespy). The control app does not offer a mode choice yet.
+
 ## Bench mode (2026-12-20)
 
 `python -m tiri_parrot.control_server --robot bench --wheels-off-floor --robot-ip 192.168.2.1 --robot-bind 192.168.2.2` drives the real robot from the phone app, wheels up, simulated cat, within the bench limits ([BENCH-ROBOT.md](BENCH-ROBOT.md)). Tested only against the fake robot. First live use: zero-only bench run first, then this mode with the owner watching.

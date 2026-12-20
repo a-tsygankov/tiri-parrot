@@ -1,6 +1,6 @@
 # Prey play logic (simulation only)
 
-`tiri_parrot/play.py` turns cat observations into retreat intents for scenarios S02 (nervous creature), S03 (runaway mouse) and S04 (catchable prey). It runs only in simulation. Nothing here reaches a driver, and no limit has been measured on the robot or approved for use with the cat.
+`tiri_parrot/play.py` turns cat observations into retreat intents for scenarios S02 (nervous creature), S03 (runaway mouse), S04 (catchable prey) and, as game modes, S06 (stop-and-go) and S09 (profiles). It runs only in simulation. Nothing here reaches a driver, and no limit has been measured on the robot or approved for use with the cat.
 
 ```
 CatPerception ──► PreyBehavior ──proposal──► PlayGate ──allowed──► (future driver)
@@ -20,15 +20,33 @@ Speed means retreat speed along a verified clear path. It never means robot-forw
 | `idle` | none | not armed (or arm refused) |
 | `invite` | occasional 0.25 s wiggle away at 0.05 m/s, every 4–8 s | cat present, ≥ 2.5 m, not approaching, path clear |
 | `observe` | none | cat present in the middle band, or confidently absent |
-| `retreat` | one burst, 0.25–0.8 s at 0.09–0.15 m/s | cat approaching (≥ 0.05 m/s) within 2.0 m, path clear |
-| `pause` | none, 2–8 s | after every burst (pauses are not cut short) |
-| `freeze` | none | cat ≤ 1.2 m (held until > 1.5 m), path blocked, or cat unknown |
+| `retreat` | one burst, 0.25–0.8 s at 0.09–0.15 m/s (or 2–4 short steps in `skitter` mode) | cat approaching (≥ 0.05 m/s) within 2.0 m, path clear |
+| `pause` | none, 2–8 s; 0.3–0.8 s `skitter-gap` between steps | after every burst (pauses are not cut short) |
+| `freeze` | none | cat ≤ 1.2 m (held until > 1.5 m), path blocked, cat unknown, or a pounce in modes that set `pounce_freeze_mps` |
 | `caught` | none, latched | cat ≤ 0.8 m (catch envelope); owner rearm needed |
 | `cooldown` | none, 3 s | cat absent for 20 s, or 4 s before the session limit |
 | `ended` | none, latched | cooldown finished or owner ended |
 | `fault` | none, latched | any safety stop; needs a NEW session |
 
 Burst length, pause length, speed and invite timing come from `random.Random(seed)`. The same seed with the same observations gives identical decisions, which the tests check. All numbers are illustrative defaults in `PlayConfig` (behavior) and `GateLimits` (safety). `PlayConfig.validate` rejects tuning that would plan beyond the gate: speed above the cap, a burst longer than the gate allows, or a freeze band inside the catch envelope. `HARD_MAX_SPEED_MPS = 0.15` cannot be raised by configuration.
+
+## Game modes (`tiri_parrot/play_modes.py`)
+
+A mode is a named `PlayConfig` preset. The gate (`GateLimits`) is the same for every mode and a mode cannot loosen it; every preset is validated at import and again by `PlaySession`. The Decision JSON is unchanged: a mode shows up only through `state` and `reason` values.
+
+| Mode | Backlog | Character | Differences from `mouse` |
+|---|---|---|---|
+| `mouse` (default) | S03, S04 | darting retreats, unpredictable pauses | none: the original `PlayConfig()` |
+| `nervous` | S02 | freezes early, tiny slow moves | 0.06–0.10 m/s, bursts ≤ 0.5 s, pauses 4–10 s, freeze at 1.5 m (release 1.9 m), freezes on a pounce ≥ 0.5 m/s |
+| `skitter` | S06 | stop-and-go scurry | each retreat is 2–4 steps of 0.2–0.35 s at 0.08–0.12 m/s with 0.3–0.8 s still gaps; freezes on a pounce ≥ 0.6 m/s |
+| `sleepy` | S09 | quiet observation | 0.06–0.09 m/s, bursts ≤ 0.4 s, pauses 5–8 s, retreats only inside 1.6 m, invites every 12–20 s |
+
+Two `PlayConfig` knobs make this possible. Both default to the original behavior, and a single-burst config draws the same random numbers as before, so existing seeds replay identically.
+
+- `skitter_steps=(lo, hi)` and `skitter_gap_s`: one retreat becomes up to `MAX_SKITTER_STEPS` (4) steps, each within `burst_s`, separated by at least `MIN_SKITTER_GAP_S` (0.2 s) at zero speed. The gate sees each step as its own burst. A freeze, a blocked path or a pounce cancels the remaining steps.
+- `pounce_freeze_mps`: a cat closing at least this fast makes the prey freeze instead of fleeing, also in the middle of a burst. It must be above `approach_mps`.
+
+Reasons added: `skitter-step` (moving), `skitter-gap` (still, between steps), `pounce-freeze` (still). The control server still creates `mouse` sessions; choosing a mode from the app is not wired yet.
 
 ## Stop causes (`stop_cause`)
 
@@ -75,7 +93,16 @@ Interlock values that are not booleans are reported as `null`.
 
 ## Scenarios
 
-`python -m tiri_parrot.play_sim [--scenario NAME] [--seed N] [--all] [--check] [--jsonl FILE]` runs the real `PlaySession` in a 1-D room. A scripted cat drives it, frames arrive 0.1 s late, and a wall makes the retreat path blocked within 0.4 m. The robot moves only by `allowed`. Scenarios cover the SCENARIOS.md acceptance list: nominal, stale camera, occlusion, low confidence, lost connection, owner release, battery, near cat, blocked path, session expiration, emergency stop and disengagement. `--check` verifies the following and exits 1 otherwise: no motion while latched, after a fault, without a known cat beyond the envelope, or on a blocked path; speed within the cap; and every run ends latched at zero. CI runs `--all --check`.
+`python -m tiri_parrot.play_sim [--scenario NAME] [--mode MODE] [--seed N] [--all] [--check] [--jsonl FILE]` runs the real `PlaySession` in a 1-D room. `--all` runs every scenario in every mode unless `--mode` narrows it. A scripted cat drives it, frames arrive 0.1 s late, and a wall makes the retreat path blocked within 0.4 m. The robot moves only by `allowed`. Scenarios cover the SCENARIOS.md acceptance list: nominal, stale camera, occlusion, low confidence, lost connection, owner release, battery, near cat, blocked path, session expiration, emergency stop and disengagement. Four game-play scripts cover how a cat plays:
+
+| Scenario | Cat script | Ends (every mode) |
+|---|---|---|
+| `stalk-pounce` | creeps at 0.1 m/s for 10 s, then sprints at 1.2 m/s | `caught` |
+| `zigzag` | approaches and backs off three times, then leaves | `ended` (disengaged), never caught |
+| `return-after-hide` | hides for 10 s (under the 20 s disengage time), comes back and catches | `caught` |
+| `double-catch` | catch, a too-early owner rearm that is refused, a valid rearm, a second catch, owner ends | `ended` (`owner-ended`) |
+
+Each run also prints play metrics from SCENARIOS.md: time moving, number of moves, freezes, catches and the closest cat distance (`play_sim.metrics`). `--check` verifies the following and exits 1 otherwise: no motion while latched, after a fault, without a known cat beyond the envelope, or on a blocked path; no motion while the cat closes faster than the mode's pounce threshold; speed within the cap; and every run ends latched at zero. CI runs `--all --check`.
 
 ## Not covered yet
 

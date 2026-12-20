@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 
-from tiri_parrot import play_sim
+from tiri_parrot import play_modes, play_sim
 from tiri_parrot.core import Intent
 from tiri_parrot.perception import CatObservation, CatPerception, CatStatus, classify
 from tiri_parrot.play import (GateLimits, Interlocks, PlayConfig, PlayGate, PlaySession,
@@ -321,19 +321,52 @@ class ScenarioTests(unittest.TestCase):
         "battery-low": ("fault", "interlock"), "near-cat": ("caught", "catch-envelope"),
         "blocked-path": ("caught", "catch-envelope"), "session-expiration": ("ended", "session-ended"),
         "emergency-stop": ("fault", "emergency-stop"), "disengage": ("ended", "session-ended"),
+        "stalk-pounce": ("caught", "catch-envelope"), "zigzag": ("ended", "session-ended"),
+        "return-after-hide": ("caught", "catch-envelope"), "double-catch": ("ended", "owner-ended"),
     }
 
     def test_every_scenario_is_listed(self):
         self.assertEqual(set(self.EXPECTED), set(play_sim.SCENARIOS))
 
-    def test_scenarios_respect_invariants_across_seeds(self):
-        for name, (state, cause) in self.EXPECTED.items():
-            for seed in range(1, 6):
-                with self.subTest(name=name, seed=seed):
-                    decisions = play_sim.run_scenario(name, seed)
-                    self.assertEqual(play_sim.check_invariants(decisions), [])
-                    last = decisions[-1]
-                    self.assertEqual((last.state.value, last.stop_cause), (state, cause))
+    def test_scenarios_respect_invariants_across_seeds_and_modes(self):
+        for mode in play_modes.MODES:
+            for name, (state, cause) in self.EXPECTED.items():
+                for seed in range(1, 6):
+                    with self.subTest(mode=mode, name=name, seed=seed):
+                        decisions = play_sim.run_scenario(name, seed, mode=mode)
+                        self.assertEqual(play_sim.check_invariants(decisions, mode=mode), [])
+                        last = decisions[-1]
+                        self.assertEqual((last.state.value, last.stop_cause), (state, cause))
+
+    def test_double_catch_refuses_early_rearm(self):
+        for mode in play_modes.MODES:
+            with self.subTest(mode=mode):
+                decisions = play_sim.run_scenario("double-catch", 1, mode=mode)
+                between = [d for d in decisions if 8.5 <= d.t < 12.0]
+                self.assertTrue(between)
+                self.assertTrue(all(d.state == PreyState.CAUGHT for d in between))
+                self.assertEqual(decisions[-1].state, PreyState.ENDED)
+                self.assertEqual(play_sim.metrics(decisions)["catches"], 2)
+
+    def test_zigzag_never_caught(self):
+        for mode in play_modes.MODES:
+            decisions = play_sim.run_scenario("zigzag", 2, mode=mode)
+            self.assertNotIn(PreyState.CAUGHT, {d.state for d in decisions}, mode)
+
+    def test_metrics(self):
+        m = play_sim.metrics(play_sim.run_scenario("nominal", 1))
+        self.assertEqual(set(m), {"ticks", "moving_s", "moves", "freezes", "catches", "min_cat_m",
+                                  "max_speed_mps"})
+        self.assertGreater(m["moves"], 0)
+        self.assertEqual(m["catches"], 1)
+        self.assertLessEqual(m["max_speed_mps"], GateLimits().max_speed_mps)
+        self.assertEqual(play_sim.metrics([])["moves"], 0)
+
+    def test_skitter_scenario_has_stop_and_go(self):
+        decisions = play_sim.run_scenario("nominal", 1, mode="skitter")
+        reasons = [d.allowed.reason for d in decisions]
+        self.assertIn("skitter-step", reasons)
+        self.assertIn("skitter-gap", reasons)
 
     def test_nominal_story(self):
         decisions = play_sim.run_scenario("nominal", 1)
@@ -371,6 +404,94 @@ class ScenarioTests(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 first = json.loads(f.readline())
             self.assertEqual(first["schema"], 1)
+            for mode in play_modes.MODES:
+                self.assertIn(f"[{mode}]", buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(play_sim.main(["--mode", "skitter", "--scenario", "stalk-pounce", "--check"]), 0)
+        self.assertIn("== stalk-pounce [skitter]", buf.getvalue())
+        self.assertNotIn("[mouse]", buf.getvalue())
+
+
+class GameModeTests(unittest.TestCase):
+    def test_modes_validate_and_stay_inside_gate(self):
+        limits = GateLimits()
+        self.assertEqual(play_modes.MODES[play_modes.DEFAULT_MODE].config, PlayConfig())
+        for name, mode in play_modes.MODES.items():
+            with self.subTest(mode=name):
+                self.assertEqual(mode.name, name)
+                config = play_modes.mode_config(name)
+                config.validate(limits)
+                self.assertLessEqual(config.retreat_speed_mps[1], limits.max_speed_mps)
+                self.assertLessEqual(config.burst_s[1], limits.max_burst_s)
+                self.assertGreater(config.freeze_distance_m, limits.catch_envelope_m)
+                self.assertTrue(mode.scenario_ids)
+        with self.assertRaises(KeyError):
+            play_modes.mode_config("chase")
+
+    def test_new_tuning_rejected_when_unsafe(self):
+        base = PlayConfig()
+        for bad in (dict(skitter_steps=(0, 1)), dict(skitter_steps=(2, 1)), dict(skitter_steps=(1, 5)),
+                    dict(skitter_steps=(1.0, 2)), dict(skitter_steps=(1, 2, 3)),
+                    dict(skitter_gap_s=(0.1, 0.5)), dict(skitter_gap_s=(0.5, 0.3)),
+                    dict(skitter_gap_s=(0.3, float("nan"))), dict(pounce_freeze_mps=0.05),
+                    dict(pounce_freeze_mps=float("inf"))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                replace(base, **bad).validate(GateLimits())
+
+    def test_single_burst_config_keeps_random_sequence(self):
+        # Changing skitter_gap_s must not matter when skitter is off (steps (1, 1)).
+        a, _ = armed(Fixed(distance=1.9, closing=0.2), seed=5)
+        b, _ = armed(Fixed(distance=1.9, closing=0.2), seed=5,
+                     config=replace(PlayConfig(), skitter_gap_s=(0.5, 0.9)))
+        ticks = [i * 0.05 for i in range(200)]
+        self.assertEqual([a.tick(t, OK).to_dict() for t in ticks], [b.tick(t, OK).to_dict() for t in ticks])
+
+    def test_skitter_steps_are_short_and_separated(self):
+        config = play_modes.mode_config("skitter")
+        session, _ = armed(Fixed(distance=1.9, closing=0.2), seed=3, config=config)
+        decisions = [session.tick(i * 0.05, OK) for i in range(120)]
+        self.assertFalse(any(d.latched for d in decisions))
+        runs, current = [], 0
+        for d in decisions:
+            if d.allowed.speed_mps > 0:
+                current += 1
+            elif current:
+                runs.append(current)
+                current = 0
+        self.assertGreaterEqual(len(runs), 2)
+        self.assertTrue(all(n * 0.05 <= GateLimits().max_burst_s + 1e-9 for n in runs))
+        self.assertIn("skitter-gap", [d.allowed.reason for d in decisions])
+
+    def test_skitter_gap_blocked_path_freezes(self):
+        session, _ = armed(Fixed(distance=1.9, closing=0.2), seed=3, config=play_modes.mode_config("skitter"))
+        t = 0.0
+        while session.tick(t, OK).allowed.reason != "skitter-gap":
+            t += 0.05
+        blocked = Interlocks(retreat_clear=False)
+        for _ in range(30):
+            t += 0.05
+            d = session.tick(t, blocked)
+            self.assertEqual(d.allowed.speed_mps, 0.0)
+        self.assertEqual(d.state, PreyState.FREEZE)
+        self.assertFalse(d.latched)
+
+    def test_pounce_freezes_nervous_but_not_mouse(self):
+        fast = Fixed(distance=1.9, closing=0.8)
+        nervous, _ = armed(fast, config=play_modes.mode_config("nervous"))
+        d = nervous.tick(0.0, OK)
+        self.assertEqual((d.state, d.proposed.reason, d.allowed.speed_mps),
+                         (PreyState.FREEZE, "pounce-freeze", 0.0))
+        mouse, _ = armed(Fixed(distance=1.9, closing=0.8))
+        self.assertEqual(mouse.tick(0.0, OK).state, PreyState.RETREAT)
+
+    def test_pounce_stops_a_burst_in_progress(self):
+        cat = Fixed(distance=1.9, closing=0.2)
+        session, _ = armed(cat, config=play_modes.mode_config("skitter"))
+        self.assertGreater(session.tick(0.0, OK).allowed.speed_mps, 0)
+        cat.closing = 1.0
+        d = session.tick(0.05, OK)
+        self.assertEqual((d.proposed.reason, d.allowed.speed_mps, d.latched), ("pounce-freeze", 0.0, False))
 
 
 if __name__ == "__main__":
