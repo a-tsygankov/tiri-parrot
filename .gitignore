@@ -8,3 +8,6 @@ __pycache__/
 captures/
 recordings/
 local/
+hardware/wheel-guards/print/*.stl
+hardware/wheel-guards/print/*.step
+hardware/wheel-guards/__pycache__/
