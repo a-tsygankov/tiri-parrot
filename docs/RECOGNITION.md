@@ -150,6 +150,15 @@ Results on the half kept aside, ranked by points. Shares of pictures; "right" ar
 
 What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (22 of them dogs or toys) filmed by a virtual moving camera, 44 videos without a cat, each as filmed, in "lamp light" and in "dim evening", at 8 pictures a second. RT-DETR ran on 115 to 123 of the 198 films, chosen by kind, so its numbers must not be compared with the YOLOX ones. In the clips a much stronger model (D-FINE-L) said where the cat is, checked by eye on samples; pictures where it saw nothing were left out. The kept-aside half was looked at several times while choosing between sets, so the gains are probably a little smaller in truth. The points are a choice, not a measurement. None of it is Tiri.
 
+## Pictures judged by a person
+
+`scripts/hard_pictures.py` makes the data for a review page: the pictures on which the models did worst, and for each model and rule set its confidence, the limit at that moment, the rule behind it and the decision. A person says whether there is a cat and where. The page, its stored answers and the pictures are kept outside the repository.
+
+- **First batch, `hard-1` (2026-12-22): 45 pictures**, 27 with a cat by the collection's labels and 18 without. They come from 303 openly licensed photos of COCO val2017, which the models were not trained on. A virtual camera pans over each for 2.5 s, 8 pictures a second, as filmed, in "lamp light" or in "dim evening". The picture to judge is the one from 1.5 s on that most settings got wrong.
+- **They are chosen because models fail, so shares on them say nothing about normal pictures.** Use them to compare settings, and check a change with the rule lab as well.
+- **Another model:** `find FOLDER --model NAME`, or write `finds/NAME.json` in the same form, then `build FOLDER`. The pictures stay the same, so earlier answers still count.
+- Finds below 20 % are shown, but the rules never get them, as on the robot.
+
 ## Saved sets
 
 `{"kind": "tiri-recognition-settings", "schema": 1, "name": ..., "settings": {"rule_just_seen": true, "rule_just_seen_seconds": 1.0, ...}}`, one file per set in `local/sim/settings/recognition`. The simulator page saves, loads and deletes them. On the command line:
