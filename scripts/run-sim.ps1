@@ -1,0 +1,59 @@
+# Starts the live simulator (docs/LIVE-SIM.md) and opens it in the browser. Never contacts a robot.
+#   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Phone] [-Small] [more live_sim options]
+# The first run makes .venv, installs the Python packages, downloads the cat models and builds the page.
+# Needs Python 3.11 or newer and Node.js 22 or newer.
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [switch]$Phone,      # let an iPhone on the same Wi-Fi be the camera through Safari
+    [switch]$Small,      # only the small, fast model (4 MB instead of 105 MB)
+    [switch]$SetupOnly,  # prepare everything, do not start
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
+)
+$ErrorActionPreference = "Stop"
+$Root = Split-Path $PSScriptRoot -Parent
+Set-Location $Root
+
+function Invoke-Step([string]$What, [scriptblock]$Step) {
+    Write-Host $What
+    & $Step
+    if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
+}
+
+$python = Join-Path $Root ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) {
+    Invoke-Step "Making .venv" { python -m venv .venv }
+}
+$marker = Join-Path $Root ".venv\tiri-sim-requirements.txt"  # what was installed last
+$wanted = (Get-Content requirements-vision.txt, requirements-sim.txt) -join "`n"
+if (-not (Test-Path $marker) -or ((Get-Content $marker -Raw).TrimEnd() -ne $wanted.TrimEnd())) {
+    Invoke-Step "Installing Python packages" { & $python -m pip install --disable-pip-version-check -q -r requirements-sim.txt }
+    Set-Content -Path $marker -Value $wanted
+}
+
+$models = [ordered]@{ "yolox-nano" = "yolox_nano.onnx" }
+if (-not $Small) {
+    $models["yolox-tiny"] = "yolox_tiny.onnx"
+    $models["rtdetr"] = "rtdetr_v2_r18vd.onnx"
+}
+foreach ($name in $models.Keys) {
+    if (-not (Test-Path (Join-Path "local\models" $models[$name]))) {
+        Invoke-Step "Downloading the $name model" { & $python -m tiri_parrot.video fetch-model --name $name }
+    }
+}
+
+Push-Location ui
+try {
+    $lock = "node_modules\.package-lock.json"
+    if (-not (Test-Path $lock) -or (Get-Item $lock).LastWriteTime -lt (Get-Item package-lock.json).LastWriteTime) {
+        Invoke-Step "Installing the page's build tools" { npm.cmd ci --no-fund --no-audit }
+    }
+    Invoke-Step "Building the page" { npm.cmd run build --silent }
+} finally {
+    Pop-Location
+}
+if ($SetupOnly) { Write-Host "Ready."; exit 0 }
+
+$simArgs = @("-m", "tiri_parrot.live_sim", "--open")
+if ($Phone) { $simArgs += "--phone" }
+if ($Rest) { $simArgs += $Rest }
+& $python @simArgs

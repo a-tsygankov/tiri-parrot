@@ -83,6 +83,27 @@ jobs:
       - name: Detector tests
         run: python -m unittest tests.test_detectors_cv -v
 
+  live-sim-windows:
+    # Runs the same script the owner runs on the laptop (small model only), then the
+    # simulator tests with every optional package installed. No camera, no robot.
+    name: Live simulator setup (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Set up with run-sim.ps1
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-sim.ps1 -SetupOnly -Small
+      - name: Simulator tests
+        shell: powershell
+        run: .venv\Scripts\python.exe -m unittest tests.test_live_sim -v
+
   ui:
     name: UI (TypeScript, Node ${{ matrix.node }})
     runs-on: ubuntu-latest

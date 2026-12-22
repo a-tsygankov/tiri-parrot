@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Tiri live simulator</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/sim/sim.css">
+  <script type="module" src="/dist/sim/main.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Tiri live simulator</h1>
+    <span class="badge">Virtual robot</span>
+    <p id="headline" role="status">Connecting.</p>
+    <button id="play" type="button" class="primary">Play</button>
+  </header>
+  <p id="problem" class="problem" role="alert" hidden></p>
+
+  <main>
+    <section class="camera" aria-label="Camera">
+      <h2>What the camera sees</h2>
+      <div class="picture" id="picture">
+        <img id="frame" alt="Latest analysed picture" hidden>
+        <svg id="boxes" aria-hidden="true"></svg>
+        <p id="no-frame">No picture yet</p>
+      </div>
+      <div class="row tabs" role="group" aria-label="Camera source">
+        <button type="button" data-source="camera">Camera on this laptop</button>
+        <button type="button" data-source="phone">iPhone in Safari</button>
+        <button type="button" data-source="file">Video file</button>
+      </div>
+      <div id="pane-camera">
+        <p class="hint">An iPhone running a webcam app (Camo, Iriun, DroidCam) shows up in this list too.</p>
+        <div class="row">
+          <select id="camera" aria-label="Camera"><option value="">Default camera</option></select>
+          <button type="button" id="camera-go">Start camera</button>
+        </div>
+      </div>
+      <div id="pane-phone" hidden>
+        <div id="phone-on" hidden>
+          <p class="hint">Scan with the iPhone on the same Wi-Fi. Safari warns about the certificate, because this laptop made it itself: tap Show Details, then visit this website.</p>
+          <div id="qr"></div>
+          <p id="phone-links" class="links"></p>
+        </div>
+        <p id="phone-off" class="hint" hidden>Restart the simulator with <code>--phone</code> to use this.</p>
+      </div>
+      <div id="pane-file" hidden>
+        <p class="hint">Plays in a loop. The file stays on this laptop.</p>
+        <input type="file" id="file" accept="video/*" aria-label="Video file">
+      </div>
+      <video id="video" playsinline muted loop hidden></video>
+      <div class="row marks">
+        <span>Was it right?</span>
+        <button type="button" data-verdict="good">Correct</button>
+        <button type="button" data-verdict="missed">Missed the cat</button>
+        <button type="button" data-verdict="false">Not a cat</button>
+        <span id="mark-note" role="status"></span>
+      </div>
+    </section>
+
+    <section class="scene" aria-label="Virtual robot">
+      <h2>What the robot does</h2>
+      <svg id="scene" role="img" aria-label="Top view of the robot and the cat"></svg>
+      <ol id="states" class="states"></ol>
+      <div class="row"><button type="button" id="put-back">Put the robot back</button></div>
+    </section>
+
+    <section class="flow" aria-label="From picture to movement">
+      <ol id="stages" class="stages"></ol>
+    </section>
+
+    <section aria-label="Decision">
+      <h2>Which rule won</h2>
+      <p class="hint">Checked from the top. The first one that fits decides.</p>
+      <ol id="rules" class="rules"></ol>
+    </section>
+
+    <section aria-label="Safety gate">
+      <h2>Safety gate</h2>
+      <p class="hint">Every check must pass, or the robot stops.</p>
+      <ul id="checks" class="checks"></ul>
+      <div class="switches">
+        <label><input type="checkbox" data-switch="owner"> Owner holds play</label>
+        <label><input type="checkbox" data-switch="link"> Robot link</label>
+        <label><input type="checkbox" data-switch="battery"> Battery OK</label>
+        <label><input type="checkbox" data-switch="path"> Path clear</label>
+      </div>
+    </section>
+
+    <section aria-label="History">
+      <h2>Last minute</h2>
+      <svg id="timeline" role="img" aria-label="Cat distance and robot state over the last minute"></svg>
+      <ol id="events" class="events"></ol>
+    </section>
+
+    <section class="settings" aria-label="Settings">
+      <h2>Settings</h2>
+      <div class="fields">
+        <label>Recognition model <select data-setting="detector"></select></label>
+        <label>Game
+          <select data-setting="mode">
+            <option value="mouse">Mouse</option><option value="nervous">Nervous</option>
+            <option value="skitter">Skitter</option><option value="sleepy">Sleepy</option>
+          </select></label>
+        <label>The camera is
+          <select data-setting="view">
+            <option value="front-camera">the robot's own eyes</option>
+            <option value="room-camera">watching the whole room</option>
+          </select></label>
+        <label>Oldest usable result (s) <input type="number" data-setting="max_age_s" min="0.1" max="2" step="0.05"></label>
+        <label>Room behind the robot (m) <input type="number" data-setting="room_m" min="0" max="10" step="0.5"></label>
+        <label>Camera view across long side (°) <input type="number" data-setting="fov_deg" min="20" max="130" step="1"></label>
+        <label>Cat height (m) <input type="number" data-setting="cat_height_m" min="0.05" max="0.8" step="0.01"></label>
+      </div>
+      <div class="row">
+        <label for="distance">Cat is really at</label>
+        <input id="distance" type="number" min="0.2" max="10" step="0.1" value="2"> m
+        <button type="button" id="calibrate">Set distance scale</button>
+      </div>
+      <div class="switches">
+        <label><input type="checkbox" data-switch="auto_restart"> Start again after a stop</label>
+        <label><input type="checkbox" data-switch="sound"> Robot sounds from this laptop</label>
+      </div>
+      <p id="too-old" class="hint"></p>
+      <div class="row mic">
+        <button type="button" id="mic">Turn on microphone</button>
+        <meter id="level" min="-80" max="0" value="-80" aria-label="Sound level"></meter>
+        <span id="level-text">off</span>
+      </div>
+      <p class="hint">The microphone only marks loud sounds in the log. The robot does not react to sound yet.</p>
+    </section>
+  </main>
+</body>
+</html>

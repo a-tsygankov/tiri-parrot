@@ -1,0 +1,5 @@
+# Live simulator (tiri_parrot/live_sim.py, docs/LIVE-SIM.md): the detectors, plus what
+# --phone needs. The simulator page itself works with requirements-vision.txt alone.
+-r requirements-vision.txt
+cryptography>=42
+segno>=1.5
