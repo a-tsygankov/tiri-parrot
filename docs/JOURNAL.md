@@ -290,6 +290,16 @@
 - Laptop (Windows, i9-13900H): `run-sim.ps1 -Phone` restarted on `952ee4e`, page and phone port answer. Recognition median at 640x480: RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms.
 - Limitations: real iPhone, webcam apps and the full result age on the laptop are untested. Next: Andrey tries it with an iPhone; compare the presets with the first clip the robot records.
 
+## 2026-12-22 UTC — live simulator: record, replay, compare
+
+- Task: Andrey asked for record and replay in the simulator, with a time to live, longer storage for unusual or interesting data, and recordings usable for testing and comparison. Branch `claude/project-thread-z44npn` on top of `claude/project-thread-ez47mi` (Parrot camera, PR 38). Cloud Linux container, Python 3.13.18, Node 22, Chromium via Playwright. No robot, iPhone, laptop or live cat contact.
+- Added `tiri_parrot/sim_recordings.py` (30 s parts, marks, expiry, size limit), `tiri_parrot/sim_replay.py` (live replay, comparison on a virtual clock, command line), `ui/src/sim/recordings.ts` and `recordings-text.ts`, `tests/test_sim_recordings.py`, `ui/test/sim-recordings.test.ts`. `live_sim.py` got small hooks; detector, tracker, play logic and gate are unchanged. UI 0.6.0 -> 0.7.0, Python package 0.11.0 -> 0.12.0.
+- Defaults chosen here: ordinary parts 7 days, parts marked by the simulator 30 days, parts kept by hand until deleted, 20 GB in all. Recording is off at every start.
+- Commands and results: `python -m unittest discover -s tests` ran 323, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. `python -m tiri_parrot.play_sim --all --check` exit 0. `cd ui && npm run typecheck` OK, `npm test` 57 pass.
+- Browser run: Google's sample `cat.mp4`, scaled to imitate an approach, as the video-file source. 68 s recorded as 896 pictures and 76 MB (about 4 GB an hour), none dropped. The replayed recorded settings gave 82 % of pictures with the cat found, the same as live; YOLOX-Nano on the same pictures 70 %, and missed the small, far cat. Comparing 68 s twice took 103 s. Two command-line comparisons with `--detect-ms 120` and the Parrot camera on wrote identical reports.
+- Limitations: the thresholds for "unusual" are guesses until there is footage of Tiri. Not tried on Windows by hand, with a real iPhone or over hours. The recorded cat does not react to the replayed robot.
+- User guide: record and replay section with screenshots (same CC0 cat photo) added to `docs/SIM-GUIDE.md` after merging that branch again.
+
 ## 2026-12-22 UTC — live simulator: user guide
 
 - Task: Andrey asked for a Markdown document with screenshots on how to use the simulator. Added `docs/SIM-GUIDE.md` and `docs/images/sim/`, linked from README, LIVE-SIM and HANDOFF. Docs only, no version change.

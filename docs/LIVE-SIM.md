@@ -12,8 +12,8 @@ On Linux or macOS: `pip install -r requirements-sim.txt`, `python -m tiri_parrot
 ## How it fits together
 
 ```
-iPhone or laptop camera, or a video file
-      | JPEG, at most 640 wide, one at a time
+iPhone or laptop camera, a video file or a recording
+      | JPEG, 640 wide (1280 with the Parrot camera or while recording), one at a time
       v
 live_sim.py on the laptop:  detector -> TrackingEstimator -> PlaySession and its safety gate -> virtual robot
       | whole state, 10 times a second
@@ -78,6 +78,40 @@ The RT-DETR clips are the first 12 of the 24, so compare down a column, not acro
 4. Press **Correct**, **Missed the cat** or **Not a cat**. The picture and what the model said go to `local/sim/marks` (never committed) for later tuning. With the Parrot camera on, the clean picture is saved next to it.
 5. Press **Play** and watch the decision.
 
+## Record, replay, compare
+
+Nothing is stored until you press **Record** (top right). While it runs, a red "Recording" sign with time and size stays on the page, and the iPhone page says so too. Recording is off at every start. Only pictures and decisions are stored, never sound.
+
+- **What is stored:** the original camera pictures, before the Parrot camera spoils them, with the time each arrived; what the model found; what the robot decided; every settings change. Everything stays in `local/sim/recordings` on the laptop, which git ignores. While recording, the page sends pictures 1280 wide so that the Parrot camera can be tried on them later. One test recording took about 4 GB an hour.
+- **Parts and expiry:** a recording is cut into parts of 30 seconds, and each part expires by itself.
+
+| Part | Lasts | Change it |
+|---|---|---|
+| ordinary | 7 days | "How long recordings last" |
+| marked by the simulator as unusual | 30 days | same place |
+| kept by you | until you delete it | **Keep this moment** while recording, **Keep** in the list, or a verdict button |
+
+- **What counts as unusual:** the cat caught the robot, play stopped because the cat was lost, a fast approach (1 m/s or more on three results in a row), two tracked cats, recognition flickering between cat and no cat, recognition failing. The thresholds are first guesses. A mark also covers the 10 seconds before and 5 seconds after, so it can hold on to the neighbouring part.
+- **Disk space:** at most 20 GB by default. When that is full the oldest ordinary parts go first, then the oldest marked ones. Parts you kept are never removed; if they alone fill the space, or less than 2 GB is free on the disk, recording stops and says so.
+- **Replay** plays the pictures into the simulator at their original pace with your current settings, so you can change something and watch the same scene again. Field of view, cat height and camera position come from the recording. A verdict given during a replay is stored with the recording.
+- **Compare with current settings** runs the same pictures twice without the page, once with the settings they were recorded with and once with yours, and shows both next to what happened live. It lists the places where only one of them found the cat. **Correct**, **Missed the cat** and **Not a cat** become the answer key: the table counts how often each side agrees with you.
+
+The recorded cat does not react to the replayed robot. Recognition numbers are a fair comparison; the robot's moves only show how it would have begun.
+
+The marked pictures in `local/sim/marks` are separate and do not expire.
+
+### As test data
+
+The same comparison works on the command line, and `--detect-ms` fixes the recognition time so the result does not depend on how busy the computer is:
+
+```powershell
+.venv\Scripts\python.exe -m tiri_parrot.sim_replay list
+.venv\Scripts\python.exe -m tiri_parrot.sim_replay compare r-20261222-031500 --set detector=yolox-nano --set parrot=true --detect-ms 150 --json report.json
+.venv\Scripts\python.exe -m tiri_parrot.sim_replay keep r-20261222-031500-004
+```
+
+Each part is also an ordinary clip folder (`recording.py`), so `python -m tiri_parrot.video analyze local/sim/recordings/<part>` reads it. In Python, `sim_replay.simulate()` returns every result and decision for a list of pictures. Never commit recordings: they show the home.
+
 ## Where it is kinder than the robot
 
 - The gate rejects results older than 0.25 s. The simulator defaults to 1.0 s, because a slow model would otherwise stop play all the time. The Settings card shows how often the real limit would have been broken.
@@ -99,4 +133,4 @@ Webcam apps (Camo, Iriun, DroidCam). Safari on Andrey's iPhone delivered 330 pic
 
 1. Meow and purr recognition from the microphone, shown first and only then used by the play logic.
 2. Telling Tiri from other cats and people, from marked pictures.
-3. Record a session and replay it against changed settings.
+3. Use kept recordings of Tiri to choose the model and thresholds.

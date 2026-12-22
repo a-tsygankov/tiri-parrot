@@ -56,6 +56,11 @@ class ClipWriter:
         self.bytes += len(frame.jpeg)
         return True
 
+    def flush(self):
+        """Pictures before the index, so a crash never leaves an index line without its picture."""
+        self._data.flush()
+        self._index.flush()
+
     def close(self):
         self._data.close()
         self._index.close()

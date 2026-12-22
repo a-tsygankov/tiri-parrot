@@ -102,10 +102,34 @@ Put the phone near the floor, with the lens about 10 cm up, because the robot lo
 
 Each press saves that picture and what the model said to `local\sim\marks` on the laptop. These pictures help to improve recognition later.
 
+## 8. Record, replay and compare
+
+![Recording: the red sign and the buttons at the top right](images/sim/recording.jpg)
+
+1. Press **Record** at the top right. A red sign shows the time and size, and the iPhone page says so too. Recording is always off when the simulator starts.
+2. When something interesting happens, press **Keep this moment**. The ten seconds before it are kept too.
+3. Press **Stop recording**. The recording appears under **Recordings**.
+4. Press **Replay** to watch it again with your current settings, or **Back to live** to stop. The three mark buttons work during a replay too.
+5. To test a setting, change it, then press **Compare with current settings**. The same pictures run once with the recorded settings and once with yours. This takes about twice as long as the recording. Use **Compare** on a single part when you are in a hurry.
+
+![A comparison of two models on the same pictures, and the list of recorded parts](images/sim/recordings.jpg)
+
+"Never started" means that play did not begin: the model never saw the cat at least 1.5 m away, or, in the first column, play was off. The recorded cat does not react to the replayed robot, so trust the recognition rows more than the robot rows.
+
+A recording is cut into parts of 30 seconds, and each part is deleted by itself:
+
+| Part | Lasts |
+|---|---|
+| ordinary | 7 days |
+| marked by the simulator as unusual: robot caught, cat lost during play, fast approach, two cats, shaky recognition | 30 days |
+| kept or marked by you | until you delete it |
+
+Expect about 4 GB an hour. At 20 GB the oldest ordinary parts are deleted first. Change the days and the size under **How long recordings last**. For tests from the command line, see [LIVE-SIM.md](LIVE-SIM.md#as-test-data).
+
 ## A good ten-minute test
 
 1. Start with `-Phone`, connect the iPhone and set the distance scale.
-2. Put the phone near the floor, sideways, and press **Play**.
+2. Put the phone near the floor, sideways, and press **Play** and **Record**.
 3. Film the cat for a minute with **Parrot camera** off.
 4. Tick **Parrot camera**, choose **lamp light**, and film another minute.
 5. Mark every wrong box and every missed cat.
@@ -127,7 +151,7 @@ Each press saves that picture and what the model said to `local\sim\marks` on th
 | Robot sounds from this laptop | Plays the robot's prey sounds. Off by default. |
 | Turn on microphone | Marks loud sounds in the log. The robot does not react to sound. |
 
-Settings go back to the defaults when you restart the simulator.
+Settings go back to the defaults when you restart the simulator, except how long recordings last.
 
 ## When something doesn't work
 
@@ -144,7 +168,12 @@ Settings go back to the defaults when you restart the simulator.
 
 ## What happens to the pictures
 
-Pictures stay between the phone and the laptop and are not uploaded anywhere. Live pictures are only kept in memory for a moment. Files are written only when you press one of the three mark buttons, and git ignores that folder. To delete them, empty `local\sim\marks`. With **Parrot camera** on, the clean picture is saved too.
+Pictures stay between the phone and the laptop and are not uploaded anywhere. Live pictures are only kept in memory for a moment. Files are written only in two cases, and git ignores both folders:
+
+- **While you record:** pictures and decisions go to `local\sim\recordings`. They expire as described in step 8, or press **Delete** in the list.
+- **When you press one of the three mark buttons:** that picture goes to `local\sim\marks`. These do not expire; empty the folder to delete them. With **Parrot camera** on, the clean picture is saved too.
+
+Sound is never recorded.
 
 ---
 

@@ -2,6 +2,7 @@
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
 import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
+import { RecordingsPanel } from "./recordings.js";
 import type { SimState } from "./types.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
@@ -145,6 +146,9 @@ function render(s: SimState): void {
   problem("detector", s.detector_error && s.detector_error !== "loading" ? `Recognition is off: ${s.detector_error}.` : null);
   renderFrame(s);
   renderParrot(s);
+  panel.render(s);
+  problem("record", s.record_problem && `Recording stopped: ${s.record_problem}.`);
+  problem("replay", s.replay_problem && `Replay stopped: ${s.replay_problem}.`);
   html("scene", scene(s));
   const current = s.play.decision?.state ?? "";
   html("states", Object.entries(STATE_COLOURS).map(([name, colour]) =>
@@ -194,6 +198,7 @@ function log(t: number, text: string): void {
 // ---- camera
 
 const speaker = new Audio();
+const panel = new RecordingsPanel(post);
 const video = $<HTMLVideoElement>("video");
 const sender = new FrameSender(video, {}, (text) => problem("camera", text));
 let stream: MediaStream | null = null;
