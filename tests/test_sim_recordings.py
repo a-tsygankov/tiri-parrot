@@ -501,7 +501,7 @@ class StudioTests(unittest.TestCase):
         name = self.studio.recorder.id
         phone(0.3)  # it may have started only just now, without a picture yet
         self.sim.phone_stopped()
-        self.wait(lambda: self.studio.recorder is None)
+        self.wait(lambda: self.studio.recorder is None and name in str(self.studio.library.clips))  # written a moment later
         self.assertTrue(self.studio.library.get(name)[0]["keep"])
 
         self.studio.library.set_limits({"auto_record": False})
