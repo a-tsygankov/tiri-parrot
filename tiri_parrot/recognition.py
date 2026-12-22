@@ -12,7 +12,7 @@ What a rule can and cannot do:
 - A box that passes only because a rule lowered the limit gives an observation with
   `rule` set. perception.classify() calls that LIKELY, never PRESENT: the game goes on,
   but the robot stands still until it is sure again. play.GateLimits limits how long.
-- When rules disagree the strictest limit wins: the highest raised one beats all lowered ones.
+- When rules disagree the strictest limit wins: that of a careful rule beats all lowered ones.
 - A likely cat is never used as evidence for the next one. Only pictures that were clear
   by themselves are remembered, so weak ones cannot talk each other up.
 - A picture the detector could not judge stays unknown; rules are not asked.
@@ -27,6 +27,7 @@ The numbers are first guesses. They have not been tuned on enough footage of Tir
 import math
 from collections import deque
 from dataclasses import dataclass, replace
+from typing import ClassVar
 
 from .perception import classify
 from .plugins import Part, Registry, number
@@ -73,6 +74,8 @@ class Look:
 
 @dataclass(frozen=True)
 class Rule(Part):
+    careful: ClassVar[bool] = False  # its limit is the least that is needed, whatever other rules allow
+
     def limit(self, look: Look) -> float | None:
         """How sure the model must be of this box, or None when the rule does not apply."""
         return None
@@ -205,6 +208,7 @@ class ShortGap(Rule):
 @dataclass(frozen=True)
 class OtherThing(Rule):
     id = "other_thing"
+    careful = True
     title = "It looks more like something else"
     detail = "On a screen, or where the model sees a person or an object more clearly than a cat, weak finds do not count."
     confidence: float = number(0.6, 0.4, 1.0, "Then the cat must be this sure")
@@ -224,6 +228,7 @@ class OtherThing(Rule):
 @dataclass(frozen=True)
 class WholePicture(Rule):
     id = "whole_picture"
+    careful = True
     title = "The box covers most of the picture"
     detail = "Weak finds that large are usually the room, not a cat."
     share: float = number(0.5, 0.2, 1.0, "Share of the picture")
@@ -238,6 +243,7 @@ class WholePicture(Rule):
 @dataclass(frozen=True)
 class PoorLight(Rule):
     id = "poor_light"
+    careful = True
     title = "Be careful in the dark"
     detail = "In poor light the model sometimes is sure of a cat that is not there, so more is needed."
     light: float = number(0.2, 0.05, 1.0, "Dark means brightness below (1 = any light)")
@@ -369,11 +375,12 @@ class RuledEstimator:
         limit, lowered, raised = self.sure_confidence, None, None
         found = [(value, r.id) for r in self.rules if (value := r.limit(look)) is not None]
         self._votes += [(name, round(look.confidence, 3), round(value, 3)) for value, name in found]
-        low = min((x for x in found if x[0] < self.sure_confidence), default=None)
-        high = max((x for x in found if x[0] >= self.sure_confidence), default=None)
+        careful = {r.id for r in self.rules if r.careful}
+        low = min((x for x in found if x[1] not in careful and x[0] < self.sure_confidence), default=None)
+        high = max((x for x in found if x[1] in careful), default=None)
         if low is not None:
             limit, lowered = low
-        if high is not None:
+        if high is not None and (high[0] > limit or high[0] >= self.sure_confidence):
             limit, raised = high
         return limit, lowered, raised
 
@@ -443,7 +450,7 @@ class RuledEstimator:
         blocked, accepted = None, []
         for cat in sorted(cats, key=lambda d: -d.confidence):
             limit, lowered, raised = judge(cat.bbox, cat.confidence)
-            if raised is not None:
+            if raised is not None and (cat.confidence < limit or limit >= self.sure_confidence):
                 blocked = blocked or Verdict(limit, cat.confidence, blocked=raised)
             elif lowered is not None and cat.confidence >= limit:
                 accepted.append((cat, Verdict(limit, cat.confidence, accepted=lowered)))

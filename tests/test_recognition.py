@@ -155,6 +155,13 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(judge(["lower_limit"], [[cat(0.5)]]), [("likely", "lower_limit")])
         self.assertEqual(judge(["lower_limit"], [[cat(0.45)], []]), [("unknown", None)] * 2)
 
+    def test_a_careful_rule_can_ask_for_less_than_a_sure_cat(self):
+        rules = {"rule_lower_limit": True, "rule_lower_limit_confidence": 0.25, "rule_other_thing": True, "rule_other_thing_confidence": 0.4}
+        with_dog = lambda c: [([cat(c)], Scene(0.5, (Detection("dog", 0.7, PLACE),)))]
+        for confidence, scene, wanted in ((0.3, True, "unknown"), (0.45, True, "likely"), (0.3, False, "likely")):
+            with self.subTest(confidence=confidence, dog=scene):
+                self.assertEqual(self.numbers(**rules)(with_dog(confidence) if scene else [[cat(confidence)]])[0][0], wanted)
+
     def test_poor_light_needs_more(self):
         self.assertEqual([s for s, _ in judge(["poor_light"], [([cat(0.65)], DARK)])], ["unknown"])
         self.assertEqual(judge(["poor_light"], [([cat(0.65)], BRIGHT)] * 3), judge([], [([cat(0.65)], BRIGHT)] * 3))

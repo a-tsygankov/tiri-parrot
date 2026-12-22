@@ -12,7 +12,7 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 - **Without rules nothing changes.** The preset "Fixed 60 %" is the default, and a test compares its output with the plain tracker.
 - **A cat that counts only because of a rule is `likely`, never `present`.** The robot stands still, 5 s at most, see [PLAY.md](PLAY.md#a-likely-cat). A wrong guess costs a pause, not a movement.
-- **The strictest rule wins.** Rules that raise the limit beat rules that lower it.
+- **The strictest rule wins.** A careful rule (`other_thing`, `whole_picture`, `poor_light`) says what is needed at least, whatever the lowering ones allow. That can also be less than 60 %.
 - **Weak pictures are no evidence for each other.** Only pictures that were clear by themselves are remembered as "the cat was here".
 - **A picture that could not be judged stays unknown.**
 - Safety limits (distance, speed, freshness, stops) are not rules and cannot be plugged.
