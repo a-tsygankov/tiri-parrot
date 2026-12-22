@@ -22,6 +22,7 @@ export function whereLost(view: RunView, picture: number): string {
   const r = at.result, cut = r.boxes.some((b) => b[0]! <= 0.01 || b[1]! <= 0.01 || b[0]! + b[2]! >= 0.99 || b[1]! + b[3]! >= 0.99);
   if (r.found) {
     if (r.status === "present") return "Nothing was lost: the model found a cat, and play could use it.";
+    if (r.verdict?.waits) return "Nothing was lost: the cat is a new find, so a recognition rule waits for the next picture before the robot may move.";
     if (r.status === "likely") return "Nothing was lost: a recognition rule let this weak find count as likely the cat. The robot then stands still.";
     if (r.verdict?.blocked) return "The model found a cat, but a recognition rule did not let it count.";
     if (r.confidence < needs) {

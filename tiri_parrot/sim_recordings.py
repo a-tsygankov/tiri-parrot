@@ -411,13 +411,13 @@ class Library:
         return sorted(found.values(), key=lambda r: (r["id"] != LIVE, r["created"], r["id"]))
 
 
-COUNTS = ("analysed", "sure", "likely", "found", "confidence_sum", "lost", "runs", "caught", "stops")
+COUNTS = ("analysed", "sure", "likely", "confirmed", "unconfirmed", "found", "confidence_sum", "lost", "runs", "caught", "stops")
 
 
 def summarize(lines, index):
     """Counts and the best picture of one clip. `lines` and `index` use the clip's own time."""
     out = dict.fromkeys(COUNTS, 0) | {"played": False, "ms": None, "best": None}
-    status, times, millis = None, [e["t"] for e in index], []
+    status, times, millis, waiting = None, [e["t"] for e in index], [], 0
     for line in lines:
         if line["kind"] == "decision":
             out["played"] = True
@@ -433,6 +433,11 @@ def summarize(lines, index):
         out["likely"] += line["status"] == "likely"
         out["lost"] += status in ("present", "likely") and line["status"] == "unknown"
         status = line["status"]
+        if (line.get("verdict") or {}).get("waits"):
+            waiting += 1
+        else:  # this picture answers for the ones before it
+            out["confirmed" if status == "present" else "unconfirmed"] += waiting
+            waiting = 0
         millis.append(line["ms"])
         if not line["found"]:
             continue
@@ -448,7 +453,7 @@ def summarize(lines, index):
 
 def add_up(summaries):
     """One summary for several clips. The best picture stays with its clip, see the listing."""
-    # "sure" and "likely" are counted since 0.15.0
+    # "sure" and "likely" are counted since 0.15.0, "confirmed" and "unconfirmed" since 0.16.0
     out = {k: sum(s[k] for s in summaries) if all(k in s for s in summaries) else None for k in COUNTS}
     millis = sorted(s["ms"] for s in summaries if s["ms"] is not None)
     return out | {"confidence_sum": round(out["confidence_sum"], 3), "played": any(s["played"] for s in summaries),

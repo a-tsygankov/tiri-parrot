@@ -18,7 +18,7 @@ from tiri_parrot.perception import CatObservation, CatStatus, classify
 from tiri_parrot.play import GateLimits, PreyState
 from tiri_parrot.plugins import Part, Profiles, Registry, number
 from tiri_parrot.recognition import REGISTRY, RuledEstimator
-from tiri_parrot.sim_recordings import Recorder
+from tiri_parrot.sim_recordings import Recorder, summarize
 from tiri_parrot.sim_replay import Studio, replay_rules, rerun
 from tiri_parrot.tracking import TrackingEstimator
 from tiri_parrot.vision import Detection, Detector, Scene, VideoPerception
@@ -86,6 +86,35 @@ class RuleTests(unittest.TestCase):
         self.assertIn(("likely", "short_gap"), got[1:5])
         self.assertEqual([s for s, _ in got[5:]], ["unknown", "unknown"])
         self.assertNotIn("likely", [s for s, _ in judge(["short_gap"], [[], [], []])])
+
+    def test_a_new_find_waits_for_the_next_picture(self):
+        waits, sure = ("likely", "next_picture"), ("present", None)
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)], [cat(0.9)], [cat(0.9)]]), [waits, sure, sure])
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)], [cat(0.3)], [cat(0.9)], [cat(0.9)]])[2:], [waits, sure])
+        # a confirmed cat may blink: it is not asked about again while the tracker follows it
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[cat(0.3)], [cat(0.9)]])[-1], sure)
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[]] * 8 + [[cat(0.9)]])[-1], waits)
+
+    def test_a_find_that_the_next_picture_does_not_show_is_dropped(self):
+        elsewhere = (0.0, 0.0, 0.1, 0.1)
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)], []])[1][0], "unknown")
+        self.assertEqual(judge([], [[cat(0.9)], []])[1][0], "present")
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)], [cat(0.9, elsewhere)]])[1][0], "likely")
+        # and it is not remembered as the place where the cat was
+        steps = [[cat(0.9)]] + [[]] * 6 + [[cat(0.4)]]
+        self.assertEqual(judge(["just_seen"], steps)[-1], ("likely", "just_seen"))
+        self.assertEqual(judge(["next_picture", "just_seen", "short_gap"], steps)[1:], [("unknown", None)] * 7)
+
+    def test_a_false_find_that_stays_is_confirmed(self):
+        """The known limit of the rule: a table that looks like a cat twice passes."""
+        self.assertEqual(judge(["next_picture"], [[cat(0.7)], [cat(0.7)]])[1], ("present", None))
+
+    def test_counts_what_the_next_picture_said(self):
+        def line(status, waits=None):
+            return {"kind": "result", "status": status, "ms": 1, "found": False, "verdict": {"waits": waits}}
+        lines = [line("likely", "next_picture"), line("present"), line("likely", "next_picture"), line("unknown"), line("likely", "next_picture")]
+        got = summarize(lines, [])
+        self.assertEqual((got["confirmed"], got["unconfirmed"], got["likely"]), (1, 1, 3))
 
     def test_a_picture_that_cannot_be_judged_stays_unknown(self):
         self.assertEqual(judge(list(REGISTRY.parts), [([cat(0.9)], DARK), None])[1], ("unknown", None))
@@ -411,7 +440,7 @@ class SimulatorTests(unittest.TestCase):
         listing = ask("/api/rules")[1]
         self.assertEqual([p["id"] for p in listing["parts"]], list(REGISTRY.parts))
         self.assertEqual(ask("/api/rules/load", {"name": "Flexible"})[0], 200)
-        self.assertEqual(len(self.rig.sim.estimator.rules), len(REGISTRY.parts))
+        self.assertEqual(len(self.rig.sim.estimator.rules), len(REGISTRY.parts) - 1)
         self.assertEqual(ask("/api/settings", {"rule_just_seen_seconds": 2})[0], 200)
         self.assertEqual(list(ask("/api/rules/save", {"name": "Mine"})[1]["saved"]), ["Mine"])
         self.assertEqual(ask("/api/rules/load", {"name": "Fixed 60 %"})[0], 200)

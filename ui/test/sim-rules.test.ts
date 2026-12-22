@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { verdictText } from "../src/sim/explain.js";
-import { RunView, comparison, differences, pictures, runName } from "../src/sim/player-model.js";
+import { RunView, comparison, confirmedLater, differences, pictures, runName } from "../src/sim/player-model.js";
 import { active, rerunOptions, rulesChoice, setName, setOptions } from "../src/sim/rule-sets.js";
 import type { Counts, Detail, ResultLine, Run, RuleSets } from "../src/sim/types.js";
 
@@ -72,4 +72,16 @@ test("old results do not pretend to have been counted", () => {
   const rows = Object.fromEntries(comparison([run({}), run({ summary: old })], 10).map(([title, ...cells]) => [title, cells]));
   assert.deepEqual(rows["Sure enough to play"], ["50%", "not counted"]);
   assert.deepEqual(rows["Likely, robot holds still"], ["20%", "not counted"]);
+});
+
+test("a recording knows what the next picture said about a new find", () => {
+  const line = (t: number, status: ResultLine["status"], waits: string | null): ResultLine => ({ kind: "result", t, picture_t: t, ms: 9, found: true, best: 0.9,
+    boxes: [], status, confidence: 0.9, distance_m: 2, closing_speed_mps: null, tracks: 1, verdict: { limit: 0.6, confidence: 0.9, accepted: null, blocked: null, waits } });
+  const lines = [line(0, "likely", "next_picture"), line(1, "present", null), line(2, "likely", "next_picture"), line(3, "unknown", null), line(4, "likely", "next_picture")];
+  const view = new RunView(run({}, lines), []);
+  assert.deepEqual(lines.map((r) => confirmedLater(view, r)), [true, null, false, null, null]);
+  assert.match(verdictText(lines[0]!.verdict!, [part], 0.6), /^New find, 90% sure\. Only likely until/);
+  const rows = comparison([run({ summary: { ...counts, confirmed: 3, unconfirmed: 1 } }), run({ summary: counts })], 10);
+  assert.deepEqual(rows.find(([title]) => title.startsWith("New finds")), ["New finds confirmed by the next picture", "3 of 4", "not counted"]);
+  assert.ok(!comparison([run({ summary: counts })], 10).some(([title]) => title.startsWith("New finds")));
 });

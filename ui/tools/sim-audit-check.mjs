@@ -99,14 +99,14 @@ try {
         .every((el) => !el.checkVisibility() || el.dataset.on.split(" ").includes(name)), tab));
       if (tab === "recognition") { // a rule set switches every rule on, so all numbers are on screen for the checks
         await page.waitForSelector("#rule-list li");
-        await page.selectOption("#rule-set", "Flexible");
+        await page.selectOption("#rule-set", "Flexible, confirmed");
         await page.waitForFunction(() => [...document.querySelectorAll("#rule-list input[type=checkbox]")].every((el) => el.checked));
         await page.fill("#rule-set-name", `Audit ${label}`);
         await page.press("#rule-set-name", "Enter");
         await page.waitForFunction((name) => document.querySelector("#rule-set").value === name, `Audit ${label}`);
         await page.click("#rule-set-delete");
         await page.waitForSelector("#rule-set-delete", { state: "hidden" });
-        check(`rules-${label}: saved and deleted`, await page.inputValue("#rule-set") === "Flexible", await page.inputValue("#rule-set"));
+        check(`rules-${label}: saved and deleted`, await page.inputValue("#rule-set") === "Flexible, confirmed", await page.inputValue("#rule-set"));
         await page.locator("#recognition-rules").screenshot({ path: join(OUT, `rules-${label}.png`) });
       }
       check(`${tab}-${label}: Play in reach`, await page.isVisible("#play"));
@@ -116,7 +116,7 @@ try {
     await page.waitForSelector("#player-picture img");
     await audit(page, `player-${label}`);
     const before = await page.locator("#runs thead th").count(); // the recording is shared by all sizes
-    await page.selectOption("#rules-choice", label === "375" ? "=Flexible" : "=Fixed 60 %");
+    await page.selectOption("#rules-choice", label === "375" ? "=Flexible" : "=Fixed 60 %, confirmed");
     await page.click("#rules-go");
     await page.waitForFunction(() => document.querySelector("#rules-text").textContent.includes("done"), null, { timeout: 20000 });
     await page.waitForFunction((n) => document.querySelectorAll("#runs thead th").length >= n, Math.max(2, before));

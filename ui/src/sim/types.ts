@@ -37,7 +37,7 @@ export interface Comparison {
 }
 
 /** How the rules judged the newest picture (recognition.Verdict). */
-export interface Verdict { limit: number; confidence: number; accepted: string | null; blocked: string | null }
+export interface Verdict { limit: number; confidence: number; accepted: string | null; blocked: string | null; waits?: string | null }
 /** One pluggable rule and its numbers, described by the simulator (plugins.Registry.describe). */
 export interface RulePart {
   id: string; switch: string; title: string; detail: string;
@@ -53,6 +53,7 @@ export interface Mark { t: number; reason: string; by: "hand" | "simulator"; cat
 /** Counts over one clip or several (sim_recordings.summarize). */
 export interface Counts {
   analysed: number; sure?: number | null; likely?: number | null; // counted since 0.15.0
+  confirmed?: number | null; unconfirmed?: number | null; // since 0.16.0: what the next picture said about new finds
   found: number; confidence_sum: number; lost: number;
   runs: number; caught: number; stops: number; played: boolean; ms: number | null;
 }
