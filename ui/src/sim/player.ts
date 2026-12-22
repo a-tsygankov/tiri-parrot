@@ -1,14 +1,15 @@
 // The recording player: exact scrubbing, every model's result for each picture, reruns and comparison.
 import { STATE_COLOURS, scene } from "./draw.js";
 import {
-  RunView, around, comparison, confidence, confirmedLater, counted, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
+  RunView, around, comparison, confidence, confirmedLater, counted, differences, events, holes, lastAt, log, nearest, pictures, ruleChanges, sceneAt,
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
+import { traceText } from "./explain.js";
 import { rerunOptions, rulesChoice } from "./rule-sets.js";
 import { currentPlace, goTo } from "./tabs.js";
-import type { Detail, PictureWhy, RuleSets, SimState } from "./types.js";
+import type { Detail, PictureWhy, RulePart, RuleSets, SimState } from "./types.js";
 import { FOUND, pictureHtml, runHtml, whereLost } from "./why.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
@@ -21,6 +22,7 @@ export class Player {
   private detail: Detail | null = null;
   private shots: Picture[] = [];
   private views: RunView[] = [];
+  private parts: RulePart[] = [];
   private gaps: Band[] = [];
   private events: PlayerEvent[] = [];
   private log: { t: number; text: string }[] = [];
@@ -81,6 +83,7 @@ export class Player {
 
   /** The rule sets there are to choose from. */
   useRules(sets: RuleSets | null): void {
+    this.parts = sets?.parts ?? [];
     for (const [id, recorded] of [["rules-choice", false], ["rerun-rules", true]] as const) {
       const list = $<HTMLSelectElement>(id), chosen = list.value;
       list.innerHTML = rerunOptions(sets, recorded);
@@ -204,6 +207,10 @@ export class Player {
       : `<h3>Where they differ most</h3>` + (list.length ? `<ul class="gaps">${list.slice(0, 12).map((x) =>
         `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> only ${x.only === "a" ? view.name : second.name} ${found} the cat, for ${x.seconds.toFixed(1)} s</li>`).join("")}</ul>`
         : `<p>Both ${found} the cat at the same moments, give or take 0.4 s.</p>`);
+    const changed = ruleChanges(view), title = (id: string): string => this.parts.find((p) => p.id === id)?.title ?? id;
+    const word = (s: string): string => (s === "present" ? "sure" : s === "unknown" ? "not counted" : s);
+    $("rule-changes").innerHTML = changed.length === 0 ? "" : `<h3>What the rules changed in ${view.name}</h3><ul class="gaps">${changed.slice(0, 40).map((x) =>
+      `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> ${word(x.before)} to ${word(x.after)}, ${x.pictures} ${x.pictures === 1 ? "picture" : "pictures"}: ${title(x.rule)}</li>`).join("")}</ul>`;
     $("player-log").replaceChildren(...this.log.map((x) => {
       const item = document.createElement("li"), jump = document.createElement("button");
       jump.type = "button";
@@ -398,6 +405,8 @@ export class Player {
       const tone = v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : "";
       return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" class="${tone}">${v.name}</th><td>${cell}</td><td>${r?.status === "absent" ? "not there" : cat}${then}</td><td>${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
     }).join("");
+    const shown = this.view(this.first)?.at(i), verdict = shown?.own ? shown.result.verdict : null;
+    $("picture-trace").textContent = verdict ? traceText(verdict, this.parts) : "";
     const live = this.views[0]!, analysed = live.analysed(i);
     $("live-badge").textContent = analysed ? "Analysed live" : "Skipped live";
     $("live-badge").dataset["on"] = String(analysed);

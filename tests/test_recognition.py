@@ -1,5 +1,6 @@
 """Pluggable recognition rules: the parts themselves, saved settings, the "likely" level in play, and replays."""
 import contextlib
+import csv
 import io
 import json
 import tempfile
@@ -33,7 +34,8 @@ def cat(confidence, place=PLACE):
 
 def judge(rules, steps, dt=0.1):
     """(status, rule) per step. A step is (detections or None, scene) or only the detections."""
-    estimator = RuledEstimator(rules=REGISTRY.make(REGISTRY.settings(on=rules)))
+    made = rules if isinstance(rules, tuple) else REGISTRY.make(REGISTRY.settings(on=rules))
+    estimator = RuledEstimator(rules=made)
     out = []
     for i, step in enumerate(steps):
         found, scene = step if isinstance(step, tuple) else (step, None)
@@ -117,6 +119,57 @@ class RuleTests(unittest.TestCase):
         lines = [line("likely", "next_picture"), line("present"), line("likely", "next_picture"), line("unknown"), line("likely", "next_picture")]
         got = summarize(lines, [])
         self.assertEqual((got["confirmed"], got["unconfirmed"], got["likely"]), (1, 1, 3))
+
+    def test_an_average_needs_no_clear_picture_before(self):
+        # (tracking alone is sure of the second 45 % at one place, so these stay under what may start a track)
+        low = lambda c: self.numbers(rule_on_average_average=0.3)([[cat(c)]] * 4)
+        self.assertEqual([s for s, _ in low(0.35)], ["unknown", "unknown", "likely", "likely"])
+        self.assertEqual([s for s, _ in low(0.25)], ["unknown"] * 4)
+        gaps = self.numbers(rule_on_average_average=0.3)([[cat(0.35)], [], [cat(0.35)], [], [cat(0.35)]])
+        self.assertEqual([s for s, _ in gaps], ["unknown"] * 5)  # a picture without a find counts as 0
+
+    def test_other_tracking_numbers_only_make_likely_cats(self):
+        """Two finds of 45 % are sure by tracking alone. With less weight on the past they are not; with a lower start 30 % are likely."""
+        self.assertEqual([s for s, _ in judge([], [[cat(0.45)]] * 3)], ["unknown", "present", "present"])
+        self.assertEqual([s for s, _ in self.numbers(rule_tracking=True, rule_tracking_carry=0.0)([[cat(0.45)]] * 3)], ["unknown"] * 3)
+        got = self.numbers(rule_tracking=True, rule_tracking_start=0.2, rule_tracking_carry=0.95)([[cat(0.35)]] * 4)
+        self.assertEqual(got[-1], ("likely", "tracking"))
+        estimator = RuledEstimator(rules=REGISTRY.make({"rule_tracking": True, "rule_tracking_carry": 0.0}))
+        self.assertEqual(estimator.tracker.hit_decay, 0.0)
+        estimator.rules = ()
+        self.assertEqual((estimator.tracker.hit_decay, estimator.plain), (0.7, None))
+
+    @staticmethod
+    def numbers(**settings):
+        """judge() with other numbers; the rules named in them are on."""
+        on = [p for p in REGISTRY.parts if any(k.startswith(f"rule_{p}") for k in settings)]
+        rules = REGISTRY.make(REGISTRY.settings(on=on) | settings)
+        return lambda steps: judge(rules, steps)
+
+    def test_a_lower_limit_for_a_modest_model(self):
+        self.assertEqual(judge(["lower_limit"], [[cat(0.5)]]), [("likely", "lower_limit")])
+        self.assertEqual(judge(["lower_limit"], [[cat(0.45)], []]), [("unknown", None)] * 2)
+
+    def test_poor_light_needs_more(self):
+        self.assertEqual([s for s, _ in judge(["poor_light"], [([cat(0.65)], DARK)])], ["unknown"])
+        self.assertEqual(judge(["poor_light"], [([cat(0.65)], BRIGHT)] * 3), judge([], [([cat(0.65)], BRIGHT)] * 3))
+        self.assertEqual(judge(["poor_light", "lower_limit"], [([cat(0.55)], DARK)])[0][0], "unknown")  # raising wins
+
+    def test_the_trace_says_what_changed_and_why(self):
+        def trace(rules, steps):
+            estimator, out = RuledEstimator(rules=REGISTRY.make(REGISTRY.settings(on=rules))), []
+            for i, found in enumerate(steps):
+                estimator.update(Frame(b"", i / 10, i, None, 640, 480), found, 0.7, DARK)
+                out.append(estimator.verdict.to_dict())
+            return out
+        elsewhere = (0.1, 0.1, 0.15, 0.25)
+        clear, weak = trace(["just_seen"], [[cat(0.9)], [cat(0.4, elsewhere)]])
+        self.assertEqual((clear["before"], clear["after"], clear["votes"]), ("present", "present", []))
+        self.assertEqual((weak["before"], weak["after"], weak["accepted"]), ("unknown", "likely", "just_seen"))
+        self.assertEqual(weak["votes"], [["just_seen", 0.4, 0.25]])
+        self.assertEqual(weak["facts"], {"light": 0.1, "since_clear": 0.1, "clear": 0.9})
+        self.assertEqual(trace(["next_picture"], [[cat(0.9)]])[0]["votes"], [["next_picture", 0.9, "wait"]])
+        self.assertNotIn("before", trace([], [[cat(0.9)]])[0])  # without rules nothing to tell
 
     def test_a_picture_that_cannot_be_judged_stays_unknown(self):
         self.assertEqual(judge(list(REGISTRY.parts), [([cat(0.9)], DARK), None])[1], ("unknown", None))
@@ -377,6 +430,13 @@ class ReplayTests(Folder):
             with contextlib.redirect_stdout(out):
                 sim_replay.main(["--folder", str(self.folder), "rules", name, choice, "--run", run])
             self.assertIn("likely in", out.getvalue())
+        made = next(r["id"] for r in (x := sim_replay.Library(self.folder)).runs(x.get(name)) if r.get("reused"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sim_replay.main(["--folder", str(self.folder), "trace", name, "--run", made])
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+        changed = [r for r in rows if r["before"] != r["after"]]
+        self.assertTrue(changed and all(r["rule"] and r["votes"] and r["after"] == "likely" for r in changed))
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             sim_replay.main(["--folder", str(self.folder), "rules", name, "nothing"])
 
@@ -442,7 +502,7 @@ class SimulatorTests(unittest.TestCase):
         listing = ask("/api/rules")[1]
         self.assertEqual([p["id"] for p in listing["parts"]], list(REGISTRY.parts))
         self.assertEqual(ask("/api/rules/load", {"name": "Flexible"})[0], 200)
-        self.assertEqual(len(self.rig.sim.estimator.rules), len(REGISTRY.parts) - 1)
+        self.assertEqual(len(self.rig.sim.estimator.rules), 5)
         self.assertEqual(ask("/api/settings", {"rule_just_seen_seconds": 2})[0], 200)
         self.assertEqual(list(ask("/api/rules/save", {"name": "Mine"})[1]["saved"]), ["Mine"])
         self.assertEqual(ask("/api/rules/load", {"name": "Fixed 60 %"})[0], 200)

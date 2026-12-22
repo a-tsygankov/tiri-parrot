@@ -28,6 +28,7 @@ import math
 from collections import deque
 from dataclasses import dataclass, replace
 
+from .perception import classify
 from .plugins import Part, Registry, number
 from .tracking import TrackingEstimator, iou, overlap_of_smaller
 from .vision import Detection, Scene, observation
@@ -82,6 +83,11 @@ class Rule(Part):
         return True
 
 
+    def tracking(self) -> dict:
+        """Other values for fields of tracking.TrackingEstimator, while the rule is on."""
+        return {}
+
+
 REGISTRY = Registry("recognition", "rule")
 
 
@@ -113,12 +119,13 @@ class JustSeen(Rule):
     seconds: float = number(1.0, 0.1, 5.0, "For how long (s)", 0.1)
     before: float = number(0.75, 0.6, 0.95, "The clear picture was at least this sure")
     confidence: float = number(0.25, 0.2, 0.6, "Now enough")
+    reach: float = number(0.3, 0.05, 1.0, "May have moved by (share of the picture)")
 
     def limit(self, look):
         if look.box is None or look.since_sure > self.seconds or look.sure.confidence < self.before:
             return None
         # a jump can cross much of the picture, and the farther back the more of it
-        return self.confidence if near(look.box, look.sure.box, 0.3 + 0.5 * look.since_sure) else None
+        return self.confidence if near(look.box, look.sure.box, self.reach + 0.5 * look.since_sure) else None
 
 
 @REGISTRY.add
@@ -142,6 +149,43 @@ class WeakStreak(Rule):
 
 @REGISTRY.add
 @dataclass(frozen=True)
+class OnAverage(Rule):
+    id = "on_average"
+    title = "Sure enough on average"
+    detail = "Pictures of the last moments are averaged at one place, those without a find as 0. No clear picture is needed before."
+    seconds: float = number(1.0, 0.3, 4.0, "Over how long (s)", 0.1)
+    average: float = number(0.4, 0.15, 0.6, "Average needed")
+    pictures: float = number(3, 2, 20, "At least this many pictures", 1)
+
+    def limit(self, look):
+        if look.box is None:
+            return None
+        box, total, n = look.box, look.confidence, 1
+        for past in reversed(look.past):
+            if look.t - past.t > self.seconds:
+                break
+            here = [d for d in past.cats if near(d.bbox, box, 0.25)]
+            n += 1
+            if here:
+                best = max(here, key=lambda d: d.confidence)
+                box, total = best.bbox, total + best.confidence
+        return min(look.confidence, 0.59) if n >= self.pictures and total / n >= self.average else None
+
+
+@REGISTRY.add
+@dataclass(frozen=True)
+class LowerLimit(Rule):
+    id = "lower_limit"
+    title = "A lower limit for this model"
+    detail = "Some models are rarely very sure, even of a clear cat. From here on a single find counts as likely."
+    confidence: float = number(0.5, 0.2, 0.6, "Enough")
+
+    def limit(self, look):
+        return None if look.box is None else self.confidence
+
+
+@REGISTRY.add
+@dataclass(frozen=True)
 class ShortGap(Rule):
     id = "short_gap"
     title = "Lost for a blink"
@@ -159,12 +203,13 @@ class OtherThing(Rule):
     title = "It looks more like something else"
     detail = "On a screen, or where the model sees a person or an object more clearly than a cat, weak finds do not count."
     confidence: float = number(0.6, 0.4, 1.0, "Then the cat must be this sure")
+    share: float = number(1.0, 0.3, 1.0, "The other thing has at least this share of the cat's confidence")
 
     def limit(self, look):
         for other in look.scene.others if look.box is not None else ():
             inside = overlap_of_smaller(look.box, other.bbox) >= 0.8 \
                 and look.box[2] * look.box[3] < other.bbox[2] * other.bbox[3]
-            same = other.confidence > look.confidence and iou(look.box, other.bbox) >= 0.5
+            same = other.confidence > look.confidence * self.share and iou(look.box, other.bbox) >= 0.5
             if same or (inside and other.label in SCREENS):
                 return self.confidence
         return None
@@ -186,6 +231,38 @@ class WholePicture(Rule):
 
 @REGISTRY.add
 @dataclass(frozen=True)
+class PoorLight(Rule):
+    id = "poor_light"
+    title = "Be careful in the dark"
+    detail = "In poor light the model sometimes is sure of a cat that is not there, so more is needed."
+    light: float = number(0.2, 0.05, 1.0, "Dark means brightness below (1 = any light)")
+    confidence: float = number(0.7, 0.6, 0.95, "Then the cat must be this sure")
+
+    def limit(self, look):
+        if look.box is None or look.scene.light is None and self.light < 1:
+            return None
+        return self.confidence if self.light >= 1 or look.scene.light < self.light else None
+
+
+@REGISTRY.add
+@dataclass(frozen=True)
+class Tracking(Rule):
+    id = "tracking"
+    title = "How tracking adds up pictures"
+    detail = "Tracking makes several finds of the same cat surer than one. A cat that is sure only because of other numbers here counts as likely."
+    start: float = number(0.4, 0.2, 0.6, "A new cat starts from")
+    keep: float = number(0.2, 0.2, 0.6, "A known cat goes on from")
+    carry: float = number(0.7, 0.0, 0.95, "Weight of the pictures before")
+    hold: float = number(0.4, 0.0, 1.5, "Kept without a find for (s)", 0.1)
+    fade: float = number(0.2, 0.05, 1.0, "Half as sure after (s)")
+
+    def tracking(self):
+        return {"min_detection_confidence": max(self.start, self.keep), "low_confidence": self.keep, "hit_decay": self.carry,
+                "max_coast_s": self.hold, "coast_half_life_s": self.fade}
+
+
+@REGISTRY.add
+@dataclass(frozen=True)
 class NextPicture(Rule):
     id = "next_picture"
     title = "Ask the next picture"
@@ -197,9 +274,11 @@ class NextPicture(Rule):
         return look.confidence >= self.confidence and (look.known or in_a_row(look, round(self.pictures), self.confidence, 0.3))
 
 
+# These two stay as they are, so that older results keep their meaning.
+FLEXIBLE = ("just_seen", "weak_streak", "short_gap", "other_thing", "whole_picture")
 REGISTRY.presets |= {"Fixed 60 %": REGISTRY.settings(), "Fixed 60 %, confirmed": REGISTRY.settings(on=["next_picture"]),
-                     "Flexible": REGISTRY.settings(on=[p for p in REGISTRY.parts if p != "next_picture"]),
-                     "Flexible, confirmed": REGISTRY.settings(on=REGISTRY.parts)}
+                     "Flexible": REGISTRY.settings(on=FLEXIBLE),
+                     "Flexible, confirmed": REGISTRY.settings(on=(*FLEXIBLE, "next_picture"))}
 
 
 # ---------------------------------------------------------------------- running them
@@ -212,10 +291,17 @@ class Verdict:
     accepted: str | None = None  # the rule without which this would not count
     blocked: str | None = None  # the rule that raised the limit out of reach
     waits: str | None = None  # the rule that wants to see the cat again first
+    before: str | None = None  # the status without any rule
+    after: str | None = None  # the status with them
+    votes: tuple = ()  # (rule, confidence of the box it was asked about, limit it wants or "wait")
+    facts: dict | None = None  # what the rules knew: light, seconds since the last clear picture, how sure that was
 
     def to_dict(self):
-        return {"limit": round(self.limit, 3), "confidence": round(self.confidence, 3),
-                "accepted": self.accepted, "blocked": self.blocked, "waits": self.waits}
+        out = {"limit": round(self.limit, 3), "confidence": round(self.confidence, 3),
+               "accepted": self.accepted, "blocked": self.blocked, "waits": self.waits}
+        if self.facts is None:  # no rules
+            return out
+        return out | {"before": self.before, "after": self.after, "votes": [list(v) for v in self.votes], "facts": self.facts}
 
 
 class RuledEstimator:
@@ -223,8 +309,25 @@ class RuledEstimator:
 
     def __init__(self, tracker=None, rules=(), *, sure_confidence=0.6):
         self.tracker = TrackingEstimator() if tracker is None else tracker
-        self.rules, self.sure_confidence = tuple(rules), sure_confidence
+        self.plain = None  # tracking with its own numbers, beside a rule that changes them
+        self._own = {k: getattr(self.tracker, k) for k in Tracking().tracking()}
+        self.rules, self.sure_confidence = rules, sure_confidence
         self._forget()
+
+    @property
+    def rules(self):
+        return self._rules
+
+    @rules.setter
+    def rules(self, rules):
+        self._rules = tuple(rules)
+        numbers = {k: v for r in self._rules for k, v in r.tracking().items()}
+        if not numbers:
+            self.plain = None
+        elif self.plain is None:
+            self.plain = replace(self.tracker, **self._own)
+        for name, value in (self._own | numbers).items():
+            setattr(self.tracker, name, value)
 
     def _forget(self):
         self.past = deque()
@@ -232,13 +335,24 @@ class RuledEstimator:
         self.waiting = None  # the rule that has not confirmed the newest find yet
         self.confirmed = set()  # ids of the tracks that every rule agreed to
         self.verdict = None
+        self._votes = []
 
     def reset(self):
         self.tracker.reset()
+        if self.plain is not None:
+            self.plain.reset()
         self._forget()
 
     # the parts of the tracker that others use
-    camera = property(lambda self: self.tracker.camera, lambda self, value: setattr(self.tracker, "camera", value))
+    @property
+    def camera(self):
+        return self.tracker.camera
+
+    @camera.setter
+    def camera(self, value):
+        for tracker in filter(None, (self.tracker, self.plain)):
+            tracker.camera = value
+
     tracks = property(lambda self: self.tracker.tracks)
     target_id = property(lambda self: self.tracker.target_id)
 
@@ -249,6 +363,7 @@ class RuledEstimator:
         """(limit, rule that lowered it, rule that raised it) for one box."""
         limit, lowered, raised = self.sure_confidence, None, None
         found = [(value, r.id) for r in self.rules if (value := r.limit(look)) is not None]
+        self._votes += [(name, round(look.confidence, 3), round(value, 3)) for value, name in found]
         low = min((x for x in found if x[0] < self.sure_confidence), default=None)
         high = max((x for x in found if x[0] >= self.sure_confidence), default=None)
         if low is not None:
@@ -259,6 +374,8 @@ class RuledEstimator:
 
     def update(self, frame, detections, absence_confidence, scene=None):
         obs, chosen = self.tracker.update(frame, detections, absence_confidence)
+        plain = obs if self.plain is None else self.plain.update(frame, detections, absence_confidence)[0]
+        status = lambda o: classify(o, self.sure_confidence, ()).value
         scene = Scene() if scene is None else scene
         now = frame.captured_at
         self.verdict = None
@@ -267,7 +384,15 @@ class RuledEstimator:
         if detections is None:
             return obs, chosen
         cats = tuple(d for d in detections if d.label in self.tracker.labels)
+        sure, self._votes = self.sure, []
         obs, chosen = self._apply(now, obs, chosen, cats, scene)
+        if self.plain is not None and status(obs) == "present" and status(plain) != "present":
+            obs = replace(obs, rule=Tracking.id)
+            self.verdict = replace(self.verdict, accepted=Tracking.id)
+        if self.rules and self.verdict is not None:
+            facts = {"light": scene.light, "since_clear": None if sure is None else round(now - sure.t, 3),
+                     "clear": None if sure is None else round(sure.confidence, 3)}
+            self.verdict = replace(self.verdict, before=status(plain), after=status(obs), votes=tuple(self._votes), facts=facts)
         self.past.append(Past(now, cats, scene))
         while self.past[0].t < now - HISTORY_S:
             self.past.popleft()
@@ -290,6 +415,8 @@ class RuledEstimator:
             if finds:  # the confidence of this picture by itself, without what tracking adds
                 look = Look(now, chosen.bbox, max(finds), scene, self.sure, past, any(t.id in self.confirmed for t in tracks))
                 self.waiting = next((r.id for r in self.rules if not r.confirmed(look)), None)
+                if self.waiting is not None:
+                    self._votes.append((self.waiting, round(look.confidence, 3), "wait"))
             agreed = tracks if self.waiting is None else []
             self.confirmed = {t.id for t in self.tracker.tracks if t.id in self.confirmed or t in agreed}
             if self.waiting is not None:

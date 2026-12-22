@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { verdictText } from "../src/sim/explain.js";
-import { RunView, comparison, confirmedLater, differences, pictures, runName } from "../src/sim/player-model.js";
+import { traceText, verdictText } from "../src/sim/explain.js";
+import { RunView, comparison, confirmedLater, differences, pictures, ruleChanges, runName } from "../src/sim/player-model.js";
 import { active, rerunOptions, rulesChoice, setName, setOptions } from "../src/sim/rule-sets.js";
 import type { Counts, Detail, ResultLine, Run, RuleSets } from "../src/sim/types.js";
 
@@ -84,4 +84,19 @@ test("a recording knows what the next picture said about a new find", () => {
   const rows = comparison([run({ summary: { ...counts, confirmed: 3, unconfirmed: 1 } }), run({ summary: counts })], 10);
   assert.deepEqual(rows.find(([title]) => title.startsWith("New finds")), ["New finds confirmed by the next picture", "3 of 4", "not counted"]);
   assert.ok(!comparison([run({ summary: counts })], 10).some(([title]) => title.startsWith("New finds")));
+});
+
+test("the trace says what the rules changed and why", () => {
+  const verdict = (before: string, after: string, accepted: string | null): NonNullable<ResultLine["verdict"]> => ({ limit: 0.25, confidence: 0.31, accepted,
+    blocked: null, before, after, votes: accepted ? [["just_seen", 0.31, 0.25]] : [], facts: { light: 0.2, since_clear: 0.4, clear: 0.82 } });
+  assert.equal(traceText(verdict("unknown", "likely", "just_seen"), [part]), "Rules changed not counted to likely (The cat was here). " +
+    "The cat was here: 31% sure, 25% needed. Known: last clear picture 0.40 s before, 82%; brightness 20%.");
+  assert.match(traceText(verdict("present", "present", null), [part]), /^Rules changed nothing\. Known/);
+  assert.equal(traceText({ limit: 0.6, confidence: 0.9, accepted: null, blocked: null }, [part]), ""); // no rules, or an older result
+  const line = (t: number, v: ResultLine["verdict"]): ResultLine => ({ kind: "result", t, picture_t: t, ms: 9, found: false, best: 0.31, boxes: [], status: "unknown",
+    confidence: 0.31, distance_m: 2, closing_speed_mps: null, tracks: 1, verdict: v ?? null });
+  const up = verdict("unknown", "likely", "just_seen"), same = verdict("present", "present", null), gone = verdict("present", "unknown", null);
+  assert.deepEqual(ruleChanges(new RunView(run({}, [line(0, up), line(1, up), line(2, same), line(3, up), line(4, gone)]), [])), [
+    { t: 0, pictures: 2, before: "unknown", after: "likely", rule: "just_seen" }, { t: 3, pictures: 1, before: "unknown", after: "likely", rule: "just_seen" },
+    { t: 4, pictures: 1, before: "present", after: "unknown", rule: "next_picture" }]);
 });
