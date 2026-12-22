@@ -289,3 +289,9 @@
 - Clips (24 random from Hugging Face `Evave7/Cat_Videos`, local only; RT-DETR on the first 12): usable for play clean/daylight/lamp light/dim evening = 73/58/57/55 % with RT-DETR, 57/51/46/16 % with YOLOX-Tiny. No frame labels, so wrong boxes count too.
 - Laptop (Windows, i9-13900H): `run-sim.ps1 -Phone` restarted on `952ee4e`, page and phone port answer. Recognition median at 640x480: RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms.
 - Limitations: real iPhone, webcam apps and the full result age on the laptop are untested. Next: Andrey tries it with an iPhone; compare the presets with the first clip the robot records.
+
+## 2026-12-22 UTC — live simulator: user guide
+
+- Task: Andrey asked for a Markdown document with screenshots on how to use the simulator. Added `docs/SIM-GUIDE.md` and `docs/images/sim/`, linked from README, LIVE-SIM and HANDOFF. Docs only, no version change.
+- Screenshots come from the running simulator at `9dc711a` in Chromium (iPhone 15 emulation for the phone page), with a CC0 cat photo pasted into a drawn room as the fake camera. The QR code and link are covered and the test camera's file name is replaced. The calibrate, play, Parrot camera and mark steps were run in that session.
+- First iPhone run on Andrey's laptop, read from the simulator's state: 330 pictures, RT-DETR about 132 ms, 47.5 % of readings older than 0.25 s near the end of the video, play and Parrot camera off, one mark (correct, 0.92, estimated 1.18 m).
