@@ -953,6 +953,8 @@ def main(argv=None):
                     n = run["summary"]
                     known = "sure or likely not counted (older result)" if n["sure"] is None else \
                         f"sure in {n['sure']}, likely in {n['likely']}"
+                    if n["confirmed"] or n["unconfirmed"]:
+                        known += f" (waited for the next picture: {n['confirmed']} confirmed, {n['unconfirmed']} not)"
                     print(f"{run['id']:30} {run.get('rules') or 'as recorded':20} {n['analysed']} pictures, {known}, lost {n['lost']} times")
         elif args.command == "compare":
             if args.detect_ms is not None and not 0 <= args.detect_ms <= 10000:

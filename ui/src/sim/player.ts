@@ -1,7 +1,7 @@
 // The recording player: exact scrubbing, every model's result for each picture, reruns and comparison.
 import { STATE_COLOURS, scene } from "./draw.js";
 import {
-  RunView, around, comparison, confidence, counted, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
+  RunView, around, comparison, confidence, confirmedLater, counted, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
@@ -393,8 +393,10 @@ export class Player {
       const cell = at === null ? "not analysed" : at.own ? `<b>${said}</b>` : `not analysed<small>${at.behind_s.toFixed(2)} s before: ${said}</small>`;
       const cat = !r || !counted(r) || r.distance_m === null ? "unknown" : `${r.status === "likely" ? "likely, " : ""}${r.distance_m.toFixed(2)} m away` +
         (r.closing_speed_mps !== null && Math.abs(r.closing_speed_mps) >= 0.05 ? `<small>${r.closing_speed_mps > 0 ? "coming" : "leaving"} at ${Math.abs(r.closing_speed_mps).toFixed(2)} m/s</small>` : "");
+      const later = r ? confirmedLater(v, r) : null;
+      const then = later === null ? "" : `<small>${later ? "the next picture confirmed it" : "the next picture did not confirm it"}</small>`;
       const tone = v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : "";
-      return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" class="${tone}">${v.name}</th><td>${cell}</td><td>${r?.status === "absent" ? "not there" : cat}</td><td>${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
+      return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" class="${tone}">${v.name}</th><td>${cell}</td><td>${r?.status === "absent" ? "not there" : cat}${then}</td><td>${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
     }).join("");
     const live = this.views[0]!, analysed = live.analysed(i);
     $("live-badge").textContent = analysed ? "Analysed live" : "Skipped live";

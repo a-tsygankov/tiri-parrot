@@ -157,6 +157,14 @@ export function holes(shots: readonly Picture[]): Band[] {
 /** Whether the cat counted: for sure, or because of a recognition rule. */
 export const counted = (r: ResultLine): boolean => r.status === "present" || r.status === "likely";
 
+/** What later pictures said about a find that had to wait. Only a recording knows this; the robot does not see ahead.
+ *  "No" does not mean that there was no cat: it can also have hidden. Null: it did not wait, or the recording ends. */
+export function confirmedLater(view: RunView, r: ResultLine): boolean | null {
+  if (!r.verdict?.waits) return null;
+  const next = view.results.slice(view.results.indexOf(r) + 1).find((x) => !x.verdict?.waits);
+  return next ? next.status === "present" : null;
+}
+
 /** Stretches of at least 0.4 s where only one of two runs found the cat, longest first.
  *  With the same model on both sides the finds are the same, so what counted is compared. */
 export function differences(a: RunView, b: RunView, shots: readonly Picture[]): { t: number; seconds: number; only: "a" | "b" }[] {
@@ -187,6 +195,9 @@ export function comparison(runs: readonly Run[], frames: number): [string, ...st
     row("Cat found", (c) => (c.analysed ? percent(c.found / c.analysed) : "none")),
     row("Sure enough to play", (c) => share(c.sure, c)),
     row("Likely, robot holds still", (c) => share(c.likely, c)),
+    ...(runs.some((r) => r.summary.confirmed || r.summary.unconfirmed)
+      ? [row("New finds confirmed by the next picture", (c) => (c.confirmed == null || c.unconfirmed == null ? "not counted"
+          : c.confirmed + c.unconfirmed ? `${c.confirmed} of ${c.confirmed + c.unconfirmed}` : "did not wait"))] : []),
     row("Average confidence", (c) => (c.found ? percent(c.confidence_sum / c.found) : "none")),
     row("Pictures analysed", (c) => `${c.analysed} of ${frames}`),
     row("Times the cat was lost", (c) => String(c.lost)),

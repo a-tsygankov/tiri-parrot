@@ -63,6 +63,7 @@ class Look:
     scene: Scene
     sure: Sighting | None
     past: tuple  # Past, oldest first, without the current picture
+    known: bool = False  # the rules have agreed to this cat before, and the tracker still follows it
 
     @property
     def since_sure(self):
@@ -73,7 +74,12 @@ class Look:
 class Rule(Part):
     def limit(self, look: Look) -> float | None:
         """How sure the model must be of this box, or None when the rule does not apply."""
-        raise NotImplementedError
+        return None
+
+    def confirmed(self, look: Look) -> bool:
+        """Asked about a cat that is sure enough: may it count as sure already? False makes it wait.
+        look.confidence is that of this picture alone, look.known says that the rules agreed to this cat before."""
+        return True
 
 
 REGISTRY = Registry("recognition", "rule")
@@ -83,6 +89,17 @@ def near(a, b, reach):
     """Box centres at most `reach` apart, as a share of the picture in each direction."""
     return (abs(a[0] + a[2] / 2 - b[0] - b[2] / 2) <= reach
             and abs(a[1] + a[3] / 2 - b[1] - b[3] / 2) <= reach)
+
+
+def in_a_row(look, pictures, confidence, reach):
+    """Whether each of the last `pictures` pictures shows a cat at least this sure, near the one after it."""
+    box, t = look.box, look.t
+    for past in reversed(look.past[-pictures:]):
+        steady = [d for d in past.cats if d.confidence >= confidence and near(d.bbox, box, reach)]
+        if not steady or t - past.t > 1.0:
+            return False
+        box, t = max(steady, key=lambda d: iou(d.bbox, box)).bbox, past.t
+    return len(look.past) >= pictures
 
 
 # ---------------------------------------------------------------------- the rules
@@ -120,13 +137,7 @@ class WeakStreak(Rule):
             return None
         if self.light < 1 and (look.scene.light is None or look.scene.light >= self.light):
             return None
-        box, t, needed = look.box, look.t, round(self.pictures) - 1
-        for past in reversed(look.past[-needed:]):
-            steady = [d for d in past.cats if d.confidence >= self.confidence and near(d.bbox, box, 0.2)]
-            if not steady or t - past.t > 1.0:
-                return None
-            box, t = max(steady, key=lambda d: iou(d.bbox, box)).bbox, past.t
-        return self.confidence if len(look.past) >= needed else None
+        return self.confidence if in_a_row(look, round(self.pictures) - 1, self.confidence, 0.2) else None
 
 
 @REGISTRY.add
@@ -173,7 +184,22 @@ class WholePicture(Rule):
         return self.confidence if large else None
 
 
-REGISTRY.presets |= {"Fixed 60 %": REGISTRY.settings(), "Flexible": REGISTRY.settings(on=REGISTRY.parts)}
+@REGISTRY.add
+@dataclass(frozen=True)
+class NextPicture(Rule):
+    id = "next_picture"
+    title = "Ask the next picture"
+    detail = "A new find, or a weak picture of a known cat, is only likely until the next picture shows the cat too. If it does not, the find is dropped."
+    pictures: float = number(1, 1, 5, "Pictures that must agree", 1)
+    confidence: float = number(0.4, 0.2, 0.9, "Each at least this sure")
+
+    def confirmed(self, look):
+        return look.confidence >= self.confidence and (look.known or in_a_row(look, round(self.pictures), self.confidence, 0.3))
+
+
+REGISTRY.presets |= {"Fixed 60 %": REGISTRY.settings(), "Fixed 60 %, confirmed": REGISTRY.settings(on=["next_picture"]),
+                     "Flexible": REGISTRY.settings(on=[p for p in REGISTRY.parts if p != "next_picture"]),
+                     "Flexible, confirmed": REGISTRY.settings(on=REGISTRY.parts)}
 
 
 # ---------------------------------------------------------------------- running them
@@ -185,10 +211,11 @@ class Verdict:
     confidence: float  # how sure it was: the tracker for a sure cat, else the box itself
     accepted: str | None = None  # the rule without which this would not count
     blocked: str | None = None  # the rule that raised the limit out of reach
+    waits: str | None = None  # the rule that wants to see the cat again first
 
     def to_dict(self):
         return {"limit": round(self.limit, 3), "confidence": round(self.confidence, 3),
-                "accepted": self.accepted, "blocked": self.blocked}
+                "accepted": self.accepted, "blocked": self.blocked, "waits": self.waits}
 
 
 class RuledEstimator:
@@ -202,6 +229,8 @@ class RuledEstimator:
     def _forget(self):
         self.past = deque()
         self.sure = None
+        self.waiting = None  # the rule that has not confirmed the newest find yet
+        self.confirmed = set()  # ids of the tracks that every rule agreed to
         self.verdict = None
 
     def reset(self):
@@ -256,14 +285,29 @@ class RuledEstimator:
             if obs.confidence < limit:
                 self.verdict = Verdict(limit, obs.confidence, blocked=raised)
                 return observation(now, None), None
+            tracks = [t for t in self.tracker.tracks if overlap_of_smaller(t.current_box(), chosen.bbox) >= 0.5]
+            finds = [t.detection_confidence for t in tracks if t.hit_this_frame]
+            if finds:  # the confidence of this picture by itself, without what tracking adds
+                look = Look(now, chosen.bbox, max(finds), scene, self.sure, past, any(t.id in self.confirmed for t in tracks))
+                self.waiting = next((r.id for r in self.rules if not r.confirmed(look)), None)
+            agreed = tracks if self.waiting is None else []
+            self.confirmed = {t.id for t in self.tracker.tracks if t.id in self.confirmed or t in agreed}
+            if self.waiting is not None:
+                # a find that is waiting holds the robot still; a picture without it drops it
+                if not finds:
+                    return self._weak(now, observation(now, None), chosen, cats, scene, past, judge)
+                self.verdict = Verdict(limit, obs.confidence, waits=self.waiting)
+                return replace(obs, rule=self.waiting), chosen
             # The tracker stays sure through a few weak pictures. Only a picture that is clear by itself is remembered.
-            clear = max((t.detection_confidence for t in self.tracker.tracks
-                         if t.hit_this_frame and overlap_of_smaller(t.current_box(), chosen.bbox) >= 0.5), default=0.0)
+            clear = max(finds, default=0.0)
             if clear >= self.sure_confidence:
                 self.sure = Sighting(now, clear, chosen.bbox, obs.distance_m)
             self.verdict = Verdict(self.sure_confidence, obs.confidence)
             return obs, chosen
+        return self._weak(now, obs, chosen, cats, scene, past, judge)
 
+    def _weak(self, now, obs, chosen, cats, scene, past, judge):
+        """Nothing sure in this picture: does a rule let a weak find count?"""
         blocked, accepted = None, []
         for cat in sorted(cats, key=lambda d: -d.confidence):
             limit, lowered, raised = judge(cat.bbox, cat.confidence)

@@ -214,13 +214,14 @@ Normally the model and the tracking must be 60 % sure. On the **Recognition** ta
 | Lost for a blink | When nothing is found right after a clear picture, the cat is taken to be where it was, for 0.4 s. |
 | It looks more like something else | A weak cat on a screen, or where the model rather sees a person or an object, does not count. |
 | The box covers most of the picture | Weak finds that large do not count. |
+| Ask the next picture | A new find is only likely until the next picture shows a cat nearby too, at least 40 % sure. The robot does not move before that. A picture that is weaker than 40 % waits as well, also when the cat was there a moment ago. |
 
-- **Fixed 60 %** switches all rules off. **Flexible** switches all on. Tick rules and change numbers to make your own.
+- **Fixed 60 %** switches all rules off. **Flexible** switches on all but the last. The sets named **confirmed** add the last one, "Ask the next picture". Tick rules and change numbers to make your own.
 - **Save as** keeps your settings under a name, also after a restart. The simulator always starts with **Fixed 60 %**; choose your set again.
 - The line at the top says how the newest picture was judged, and the rule that decided it is highlighted.
 - A cat that counts only because of a rule is called **likely**. The robot then stands still, for 5 s at most, and plays on when it is sure again.
 
-**On an old recording:** open it, scroll down to **Try other recognition rules**, choose a set and press **Judge again**. It takes a moment, because it uses what the model found before. The new result stands next to the others, with the share of pictures that were sure and likely, and yellow marks in the time line. Recordings made before 22 December 2026 lack brightness and other things in the picture; for those use **Run recognition again** with the rules chosen there.
+**On an old recording:** open it, scroll down to **Try other recognition rules**, choose a set and press **Judge again**. It takes a moment, because it uses what the model found before. The new result stands next to the others, with the share of pictures that were sure and likely, and yellow marks in the time line. For a find that had to wait, the player says whether the next picture confirmed it. "Did not confirm" can also mean that the cat hid. Recordings made before 22 December 2026 lack brightness and other things in the picture; for those use **Run recognition again** with the rules chosen there.
 
 ## A good ten-minute test
 

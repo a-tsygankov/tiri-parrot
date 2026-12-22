@@ -124,7 +124,7 @@ export class RulesPanel {
       if (el.type === "checkbox") el.checked = values[el.name] === true;
       else if (el !== document.activeElement) el.value = String(values[el.name]);
     }
-    const decided = s.verdict?.accepted ?? s.verdict?.blocked ?? null;
+    const decided = s.verdict?.accepted ?? s.verdict?.blocked ?? s.verdict?.waits ?? null;
     for (const el of this.box.querySelectorAll<HTMLElement>("[data-rule]")) {
       const part = this.sets.parts.find((p) => p.id === el.dataset["rule"])!;
       el.classList.toggle("on", part.id === decided);

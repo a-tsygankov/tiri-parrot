@@ -62,6 +62,7 @@ export function verdictText(v: Verdict | null, parts: readonly RulePart[], norma
       : `Likely the cat: ${percent(v.confidence)} sure, ${percent(v.limit)} was enough. Rule: ${title(v.accepted)}.`;
   }
   if (v.blocked !== null) return `Not counted: ${percent(v.confidence)} sure, ${percent(v.limit)} needed. Rule: ${title(v.blocked)}.`;
+  if (v.waits) return `New find, ${percent(v.confidence)} sure. Only likely until the next picture shows the cat too. Rule: ${title(v.waits)}.`;
   if (v.confidence >= normal) return `Surely the cat: ${percent(v.confidence)} sure, ${percent(v.limit)} needed.`;
   return v.confidence > 0 ? `Not counted: ${percent(v.confidence)} sure, ${percent(v.limit)} needed.` : "No cat found.";
 }
