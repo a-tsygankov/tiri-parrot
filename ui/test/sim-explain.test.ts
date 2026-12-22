@@ -29,7 +29,7 @@ function sim(more: Partial<SimState> = {}): SimState {
     config: { freeze_distance_m: 1.2, freeze_release_m: 1.5, retreat_trigger_m: 2, invite_distance_m: 2.5, approach_mps: 0.05,
       pounce_freeze_mps: null, disengage_s: 20 },
     limits: { catch_envelope_m: 0.8, min_confidence: 0.6, max_age_s: 0.6, robot_max_age_s: 0.25, release_distance_m: 1.5 },
-    recording: null, record_problem: null, replay: null, replay_problem: null, compare: null, recordings_revision: 0,
+    recording: null, record_problem: null, replay: null, replay_problem: null, rerun: null, versions: { server: "0.13.0+x", ui: "0.8.0+x", phone: null }, recordings_revision: 0,
     events: [], cue: { n: 0, action: "stop", clip: null, gain: 0 },
     ...more,
   };

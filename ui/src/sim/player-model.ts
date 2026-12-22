@@ -1,0 +1,186 @@
+// What the player shows, worked out from a recording. No page access here, so node can test it.
+import { eventText, stopText } from "./explain.js";
+import { modelName, percent, reasonText } from "./recordings-text.js";
+import type { Counts, Detail, Mark, ResultLine, Run, TraceLine } from "./types.js";
+
+export const GAP_S = 2; // the camera paused, or parts in between were deleted
+const SETTLED_S = 1; // shorter appearances and losses are flicker, not events
+
+export interface Picture { t: number; clip: string; i: number }
+export interface PlayerEvent { t: number; kind: "cat" | "robot" | "stop" | "mark" | "settings"; title: string }
+export interface Band { from: number; to: number; value: string }
+
+export function pictures(detail: Detail): Picture[] {
+  return detail.clips.flatMap((c) => c.times.map((t, i) => ({ t, clip: c.id, i })));
+}
+
+/** Position of the last entry at or before t, or -1. `times` ascends. */
+export function lastAt<T>(list: readonly T[], t: number, time: (x: T) => number): number {
+  let low = 0, high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (time(list[middle]!) <= t) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+export function nearest<T>(list: readonly T[], t: number, time: (x: T) => number): number {
+  const i = lastAt(list, t, time);
+  if (i < 0) return 0;
+  return i + 1 < list.length && time(list[i + 1]!) - t < t - time(list[i]!) ? i + 1 : i;
+}
+
+/** One run's results, tied to the pictures they belong to. */
+export class RunView {
+  readonly results: ResultLine[];
+  readonly lines: TraceLine[]; // in order of time
+  readonly states: Band[];
+  readonly name: string;
+  private readonly byPicture = new Map<number, ResultLine>();
+
+  constructor(readonly run: Run & { lines: TraceLine[] }, private readonly shots: readonly Picture[]) {
+    this.name = runName(run);
+    this.lines = [...run.lines].sort((a, b) => a.t - b.t);
+    this.states = this.bands();
+    this.results = this.lines.filter((x): x is ResultLine => x.kind === "result").sort((a, b) => a.picture_t - b.picture_t);
+    for (const r of this.results) if (shots.length) this.byPicture.set(nearest(shots, r.picture_t, (p) => p.t), r);
+  }
+
+  /** The result for a picture. When it was not analysed: the last one before it, and how much older that is. */
+  at(picture: number): { result: ResultLine; own: boolean; behind_s: number } | null {
+    const own = this.byPicture.get(picture), t = this.shots[picture]?.t;
+    if (t === undefined) return null;
+    if (own) return { result: own, own: true, behind_s: 0 };
+    const last = this.results[lastAt(this.results, t, (r) => r.picture_t)];
+    return last && t - last.picture_t <= GAP_S ? { result: last, own: false, behind_s: t - last.picture_t } : null;
+  }
+
+  analysed(picture: number): boolean {
+    return this.byPicture.has(picture);
+  }
+
+  /** The nearest analysed picture after (or before) this one. */
+  nextAnalysed(picture: number, direction: 1 | -1): number | null {
+    for (let i = picture + direction; i >= 0 && i < this.shots.length; i += direction) if (this.byPicture.has(i)) return i;
+    return null;
+  }
+
+  /** What the robot was doing at t; null while play was off. */
+  stateAt(t: number): string | null {
+    const band = this.states[lastAt(this.states, t, (x) => x.from)];
+    return band && t <= band.to ? band.value : null;
+  }
+
+  private bands(): Band[] {
+    const out: Band[] = [];
+    for (const x of this.lines) {
+      const off = x.kind === "log" && x.event === "session" && x.text === "play switched off";
+      if (x.kind !== "decision" && !off) continue;
+      const last = out.at(-1);
+      if (last && last.to > x.t) last.to = x.t;
+      if (x.kind === "decision") out.push({ from: x.t, to: Infinity, value: x.state });
+    }
+    return out;
+  }
+}
+
+export function runName(run: Run): string {
+  if (run.id === "live") return `Live, ${modelName(run.model)}`;
+  const how = run.every ? "every picture" : "at live speed";
+  return `${modelName(run.model)}, ${how}${run.current ? ", other settings" : ""}`;
+}
+
+const STATE_EVENTS: Record<string, string> = {
+  retreat: "Robot runs away", caught: "Cat caught the robot", invite: "Robot invites the cat", freeze: "Robot freezes",
+};
+
+/** Stretches with and without a cat, leaving out those too short to matter. */
+function settled(results: readonly ResultLine[]): { from: number; found: boolean }[] {
+  const out: { from: number; to: number; found: boolean }[] = [];
+  for (const r of results) {
+    const last = out.at(-1);
+    if (last && r.picture_t - last.to <= GAP_S) last.to = r.picture_t;
+    if (!last || last.found !== r.found || r.picture_t > last.to) out.push({ from: r.picture_t, to: r.picture_t, found: r.found });
+  }
+  return out.filter((x) => x.to - x.from >= SETTLED_S);
+}
+
+/** The main events of one run, plus the marks of the recording, in order of time. */
+export function events(view: RunView, marks: readonly Mark[]): PlayerEvent[] {
+  const out: PlayerEvent[] = [];
+  let seen = false;
+  for (const x of settled(view.results)) {
+    if (x.found !== seen) out.push({ t: x.from, kind: "cat", title: x.found ? "Cat found" : "Cat no longer found" });
+    seen = x.found;
+  }
+  for (const x of view.lines) {
+    if (x.kind === "error") out.push({ t: x.t, kind: "stop", title: "Recognition failed" });
+    if (x.kind !== "decision") continue;
+    const title = STATE_EVENTS[x.state];
+    if (x.stop_cause && x.state !== "caught") out.push({ t: x.t, kind: "stop", title: `Robot stops: ${stopText(x.stop_cause)}` });
+    else if (title) out.push({ t: x.t, kind: "robot", title });
+  }
+  const said = new Set<string>();
+  for (const m of marks) {
+    const key = `${m.reason} ${m.t}`; // neighbouring parts repeat a mark as context
+    if (said.has(key)) continue;
+    said.add(key);
+    out.push({ t: m.t, kind: "mark", title: `Marked: ${reasonText(m.reason)}` });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+export function log(view: RunView): { t: number; text: string }[] {
+  return view.lines.flatMap((x) => (x.kind === "log" ? [{ t: x.t, text: eventText(x.event, x.text) }] : []));
+}
+
+/** Pauses in the pictures: the camera was off, or the parts are deleted. */
+export function holes(shots: readonly Picture[]): Band[] {
+  return shots.flatMap((p, i) => (i && p.t - shots[i - 1]!.t > GAP_S ? [{ from: shots[i - 1]!.t, to: p.t, value: "hole" }] : []));
+}
+
+/** Stretches of at least 0.4 s where only one of two runs found the cat, longest first. */
+export function differences(a: RunView, b: RunView, shots: readonly Picture[]): { t: number; seconds: number; only: "a" | "b" }[] {
+  const out: { t: number; seconds: number; only: "a" | "b" }[] = [];
+  let open: { t: number; only: "a" | "b" } | null = null, before = 0;
+  const close = (t: number): void => {
+    if (open !== null && t - open.t >= 0.4) out.push({ t: open.t, seconds: t - open.t, only: open.only });
+    open = null;
+  };
+  shots.forEach((p, i) => {
+    const [x, y] = [a.at(i)?.result.found, b.at(i)?.result.found];
+    const only = x === undefined || y === undefined || x === y ? null : x ? "a" : "b";
+    if (open !== null && (only !== open.only || p.t - before > GAP_S)) close(p.t - before > GAP_S ? before : p.t);
+    if (only !== null && open === null) open = { t: p.t, only };
+    before = p.t;
+  });
+  close(before);
+  return out.sort((p, q) => q.seconds - p.seconds);
+}
+
+/** Rows of the comparison: a title, then one cell a run. */
+export function comparison(runs: readonly Run[], frames: number): [string, ...string[]][] {
+  const row = (title: string, cell: (c: Counts, r: Run) => string): [string, ...string[]] => [title, ...runs.map((r) => cell(r.summary, r))];
+  const played = (c: Counts, v: number): string => (c.played ? String(v) : "never started");
+  return [
+    row("Cat found", (c) => (c.analysed ? percent(c.found / c.analysed) : "none")),
+    row("Average confidence", (c) => (c.found ? percent(c.confidence_sum / c.found) : "none")),
+    row("Pictures analysed", (c) => `${c.analysed} of ${frames}`),
+    row("Times the cat was lost", (c) => String(c.lost)),
+    row("Recognition time", (c) => (c.ms === null ? "none" : `${c.ms} ms`)),
+    row("Robot ran away", (c) => played(c, c.runs)),
+    row("Robot was caught", (c) => played(c, c.caught)),
+    row("Safety stops", (c) => played(c, c.stops)),
+  ];
+}
+
+/** Confidence of the cat box, or null when this model saw none. */
+export const confidence = (r: ResultLine): number | null => (r.boxes.length ? r.best : null);
+
+/** The part of the time line around the playhead, kept inside the recording. */
+export function around(t: number, width: number, start: number, end: number): [number, number] {
+  if (end - start <= width) return [start, Math.max(end, start + 0.1)];
+  const from = Math.min(Math.max(start, t - width / 2), end - width);
+  return [from, from + width];
+}

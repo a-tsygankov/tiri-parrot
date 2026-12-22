@@ -6,11 +6,13 @@ A recording is a row of clips of about 30 seconds, each in its own folder:
         clip.json     what it is: times, size, settings, marks, keep
         frames.mjpeg  the original camera pictures (recording.ClipWriter)
         index.jsonl   where each picture is and when it was taken
-        trace.jsonl   what the model found and what the robot decided
+        trace.jsonl   live: what the model found, what the robot decided, the log
+        run-*.jsonl   the same from later reruns, one file per model and settings
 
 Expiry works on clips, so a marked moment outlives the dull minutes around it:
 
-    plain clip                       limits["plain_days"] after it was made
+    started by itself (iPhone)       limits["auto_days"] after it was made, marked or not
+    plain clip                       limits["plain_days"]
     marked by the simulator          limits["marked_days"]
     kept by hand (keep: true)        never, only the owner deletes it
 
@@ -25,7 +27,8 @@ import re
 import shutil
 import threading
 import time
-from collections import Counter, deque
+from bisect import bisect_left
+from collections import Counter, OrderedDict, deque
 from pathlib import Path
 
 from .recording import ClipWriter
@@ -38,9 +41,11 @@ MAX_WAITING = 150  # pictures queued for a slow disk before new ones are dropped
 MIN_FREE_BYTES = 2 * 1024 ** 3
 CLIP_ID = re.compile(r"^(r-\d{8}-\d{6})-(\d{3,})$")
 RECORDING_ID = re.compile(r"^r-\d{8}-\d{6}$")
+RUN_ID = re.compile(r"^[a-z][a-z0-9-]{1,30}-[0-9a-f]{8}$")
+LIVE = "live"  # the run made while recording
 FILES = ("frames.mjpeg", "index.jsonl", "trace.jsonl", "clip.json", "clip.json.tmp")
-DEFAULT_LIMITS = {"plain_days": 7.0, "marked_days": 30.0, "max_gb": 20.0}
-LIMIT_RANGES = {"plain_days": (0.04, 365.0), "marked_days": (0.04, 3650.0), "max_gb": (0.5, 2000.0)}
+DEFAULT_LIMITS = {"auto_days": 1.0, "plain_days": 7.0, "marked_days": 30.0, "max_gb": 20.0, "auto_record": True}
+LIMIT_RANGES = {"auto_days": (0.04, 365.0), "plain_days": (0.04, 365.0), "marked_days": (0.04, 3650.0), "max_gb": (0.5, 2000.0)}
 
 
 def _write_json(path, data):
@@ -77,6 +82,7 @@ class Library:
         self.busy = Counter()  # ids in use by a replay: not deleted
         self.revision = 0  # changes whenever the list does
         self.limits = dict(DEFAULT_LIMITS)
+        self.indexes = OrderedDict()  # clip id -> index lines of the clips looked at last
         try:
             self.limits |= self._valid_limits(json.loads((self.folder / "limits.json").read_text("utf-8")))
         except (OSError, ValueError):
@@ -104,7 +110,11 @@ class Library:
         except (OSError, ValueError):
             return None
         good = isinstance(clip, dict) and clip.get("kind") == "tiri-sim-clip" and clip.get("schema") == SCHEMA
-        return clip if good and clip.get("id") == clip_id else None
+        if not good or clip.get("id") != clip_id:
+            return None
+        if not clip["open"] and "summary" not in clip:  # recorded before 0.13.0
+            clip["summary"] = summarize(self.trace(clip, own_time=True), self.index(clip_id))
+        return clip
 
     def _recover(self, clip):
         """Close a clip that was still being written when the simulator was killed."""
@@ -117,7 +127,8 @@ class Library:
         frames = [e for e in lines if "i" in e]
         (folder / "index.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines), encoding="utf-8")
         clip |= {"open": False, "frames": len(frames), "bytes": size,
-                 "duration_s": frames[-1]["t"] if frames else 0.0}
+                 "duration_s": frames[-1]["t"] if frames else 0.0,
+                 "summary": summarize(self.trace(clip, own_time=True), frames)}
         _write_json(folder / "clip.json", clip)
         return clip
 
@@ -154,6 +165,11 @@ class Library:
             raise ValueError("limits must be an object")
         clean = {}
         for key, value in changes.items():
+            if key == "auto_record":
+                if not isinstance(value, bool):
+                    raise ValueError("auto_record must be true or false")
+                clean[key] = value
+                continue
             if key not in LIMIT_RANGES:
                 raise ValueError(f"unknown limit {key}")
             low, high = LIMIT_RANGES[key]
@@ -173,7 +189,8 @@ class Library:
     def expires_at(self, clip):
         if clip["keep"]:
             return None
-        return clip["created"] + 86400 * self.limits["marked_days" if clip["marks"] else "plain_days"]
+        kind = "auto_days" if clip.get("auto") else "marked_days" if clip["marks"] else "plain_days"
+        return clip["created"] + 86400 * self.limits[kind]
 
     def used_bytes(self):
         with self.lock:
@@ -186,7 +203,7 @@ class Library:
             gone = [i for i, c in list(self.clips.items()) if (self.expires_at(c) or now + 1) <= now and self._delete(i)]
             budget = self.limits["max_gb"] * 1e9
             for clip in sorted((c for c in self.clips.values() if not c["keep"]),
-                               key=lambda c: (bool(c["marks"]), c["created"], c["id"])):
+                               key=lambda c: (bool(c["marks"]) and not c.get("auto"), c["created"], c["id"])):
                 if self.used_bytes() <= budget:
                     break
                 if self._delete(clip["id"]):
@@ -211,6 +228,7 @@ class Library:
                 return False
             self._remove_files(trash)
             self.clips.pop(clip_id, None)
+            self.indexes.pop(clip_id, None)
             self.revision += 1
             return True
 
@@ -218,7 +236,7 @@ class Library:
     def _remove_files(path):
         """Only files this module writes; anything else in there stays."""
         try:
-            for name in FILES:
+            for name in (*FILES, *(p.name for p in path.glob("run-*"))):
                 (path / name).unlink(missing_ok=True)
             path.rmdir()
         except OSError:
@@ -261,9 +279,65 @@ class Library:
         with self.lock:
             return [self.clips[i] for i in self.ids(any_id)]
 
-    def trace(self, clip):
-        """Trace lines with times on the recording's own time line."""
-        lines = _whole_lines(self.path(clip["id"]) / "trace.jsonl")
+    def index(self, clip_id):
+        """Where each picture of a clip is: {"i", "t", "offset", "size", ...}, t from the clip's start."""
+        with self.lock:
+            if clip_id not in self.indexes:
+                lines = _whole_lines(self.path(clip_id) / "index.jsonl")
+                self.indexes[clip_id] = [e for e in lines if "i" in e]
+                while len(self.indexes) > 8:
+                    self.indexes.popitem(last=False)
+            self.indexes.move_to_end(clip_id)
+            return self.indexes[clip_id]
+
+    def picture(self, clip_id, i):
+        """One JPEG, or None."""
+        if clip_id not in self.clips:
+            return None
+        index = self.index(clip_id)
+        if not 0 <= i < len(index):
+            return None
+        try:
+            with open(self.path(clip_id) / "frames.mjpeg", "rb") as fh:
+                fh.seek(index[i]["offset"])
+                return fh.read(index[i]["size"])
+        except OSError:
+            return None
+
+    # -- reruns
+    def save_run(self, clip_id, run, lines):
+        """Store another model's results next to the live ones. `lines` use the clip's own time.
+        A rerun with the same model and settings replaces the older one."""
+        if not RUN_ID.match(run["id"]):
+            raise ValueError("no such run")
+        with self.lock:
+            clip = self._read(clip_id)
+            if clip is None:
+                raise ValueError("the recording was deleted meanwhile")
+            path = self.path(clip_id) / f"run-{run['id']}.jsonl"
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines), encoding="utf-8")
+            os.replace(temporary, path)
+            clip.setdefault("runs", {})[run["id"]] = run | {"summary": summarize(lines, self.index(clip_id))}
+            self.save(clip)
+
+    def delete_run(self, any_id, run_id):
+        if not isinstance(run_id, str) or not RUN_ID.match(run_id):
+            raise ValueError("no such run")
+        with self.lock:
+            for clip_id in self.ids(any_id):
+                clip = self._read(clip_id)
+                if clip is not None and clip.get("runs", {}).pop(run_id, None) is not None:
+                    self.save(clip)
+                    (self.path(clip_id) / f"run-{run_id}.jsonl").unlink(missing_ok=True)
+
+    def trace(self, clip, run=LIVE, own_time=False):
+        """Trace lines of the live run or a rerun, with times on the recording's own time line."""
+        if run != LIVE and not RUN_ID.match(run):
+            raise ValueError("no such run")
+        lines = _whole_lines(self.path(clip["id"]) / ("trace.jsonl" if run == LIVE else f"run-{run}.jsonl"))
+        if own_time:
+            return lines
         for line in lines:
             for key in ("t", "picture_t"):
                 if key in line:
@@ -279,9 +353,67 @@ class Library:
             return {"limits": self.limits, "used_bytes": self.used_bytes(), "recordings": [
                 {"id": name, "created": clips[0]["created"], "bytes": sum(c["bytes"] for c in clips),
                  "duration_s": round(sum(c["duration_s"] for c in clips), 1),
-                 "clips": [{"id": c["id"], "start_s": c["start_s"], "duration_s": c["duration_s"], "keep": c["keep"],
-                            "marks": c["marks"], "expires_at": self.expires_at(c)} for c in clips]}
+                 "auto": bool(clips[0].get("auto")), "source": clips[0].get("source", "browser"),
+                 "frames": sum(c["frames"] for c in clips), "runs": self.runs(clips),
+                 "clips": [{k: c[k] for k in ("id", "start_s", "duration_s", "keep", "frames", "summary", "marks")}
+                           | {"expires_at": self.expires_at(c)} for c in clips]}
                 for name, clips in sorted(groups.items(), reverse=True)]}
+
+    @staticmethod
+    def runs(clips):
+        """The live run first, then reruns, oldest first; each with its summary over all clips."""
+        found = {LIVE: {"id": LIVE, "model": clips[0]["settings"].get("detector"), "created": clips[0]["created"],
+                        "every": False, "current": False, "changed": {}, "parrot": bool(clips[0]["settings"].get("parrot")),
+                        "detect_ms": None, "clips": len(clips), "summary": add_up([c["summary"] for c in clips])}}
+        for run_id in sorted({r for c in clips for r in c.get("runs", {})}):
+            parts = [c["runs"][run_id] for c in clips if run_id in c.get("runs", {})]
+            found[run_id] = parts[0] | {"clips": len(parts), "summary": add_up([p["summary"] for p in parts])}
+        return sorted(found.values(), key=lambda r: (r["id"] != LIVE, r["created"], r["id"]))
+
+
+COUNTS = ("analysed", "found", "confidence_sum", "lost", "runs", "caught", "stops")
+
+
+def summarize(lines, index):
+    """Counts and the best picture of one clip. `lines` and `index` use the clip's own time."""
+    out = dict.fromkeys(COUNTS, 0) | {"played": False, "ms": None, "best": None}
+    status, times, millis = None, [e["t"] for e in index], []
+    for line in lines:
+        if line["kind"] == "decision":
+            out["played"] = True
+            out["runs"] += line["state"] == "retreat"
+            out["caught"] += line["state"] == "caught"
+            out["stops"] += bool(line["stop_cause"]) and line["state"] != "caught"
+        if line["kind"] != "result":
+            continue
+        out["analysed"] += 1
+        out["lost"] += status == "present" and line["status"] == "unknown"
+        status = line["status"]
+        millis.append(line["ms"])
+        if not line["found"]:
+            continue
+        out["found"] += 1
+        out["confidence_sum"] = round(out["confidence_sum"] + line["best"], 3)
+        area = max((b[2] * b[3] for b in line["boxes"]), default=0.0)
+        rank = (round(line["best"], 2), area)  # the surest picture; among equals the largest cat
+        if times and (out["best"] is None or rank > (out["best"]["confidence"], out["best"]["area"])):
+            out["best"] = {"i": nearest(times, line["picture_t"]), "confidence": rank[0], "area": round(area, 4)}
+    out["ms"] = sorted(millis)[len(millis) // 2] if millis else None
+    return out
+
+
+def add_up(summaries):
+    """One summary for several clips. The best picture stays with its clip, see the listing."""
+    out = {k: sum(s[k] for s in summaries) for k in COUNTS}
+    millis = sorted(s["ms"] for s in summaries if s["ms"] is not None)
+    return out | {"confidence_sum": round(out["confidence_sum"], 3), "played": any(s["played"] for s in summaries),
+                  "ms": millis[len(millis) // 2] if millis else None}
+
+
+def nearest(times, t):
+    """Position of the entry of the ascending list `times` closest to t."""
+    i = bisect_left(times, t)
+    return min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t), default=0)
 
 
 def add_mark(clip, mark, keep=False):
@@ -335,7 +467,8 @@ class Interest:
 class Recorder:
     """Writes one recording. Callers only fill a queue, so a slow disk never delays play."""
 
-    def __init__(self, library, settings, *, clip_seconds=CLIP_SECONDS):
+    def __init__(self, library, settings, *, clip_seconds=CLIP_SECONDS, auto=False, source="browser"):
+        self.auto, self.source = auto, source  # auto: started by itself, so it expires sooner
         problem = library.full()
         if problem:
             library.expire()
@@ -352,6 +485,7 @@ class Recorder:
         self.queue = queue.Queue()
         self.interest = Interest()
         self.problem = None  # why it stopped by itself
+        self.keeping = False
         self.frames = self.bytes = self.dropped = 0
         self.seconds = 0.0
         self.t0 = self.last_t = None  # clock at the first and newest picture
@@ -376,6 +510,11 @@ class Recorder:
 
     def mark(self, t, reason, by="hand", cat=None):
         self.queue.put(("mark", t, reason, by, cat))
+
+    def keep_all(self):
+        """The whole recording stays: what is written already and what is still to come."""
+        self.keeping = True
+        self.queue.put(("keep_all",))
 
     def flush(self):
         self.queue.join()
@@ -435,7 +574,8 @@ class Recorder:
         start = round(t - self.t0, 3)
         self.clip = {"schema": SCHEMA, "kind": "tiri-sim-clip", "id": clip_id, "recording": self.id, "part": self.parts,
                      "created": round(self.library.now(), 1), "open": True, "start_s": start, "duration_s": 0.0,
-                     "frames": 0, "bytes": 0, "settings": self.settings, "marks": [], "keep": False}
+                     "frames": 0, "bytes": 0, "settings": self.settings, "marks": [], "keep": self.keeping,
+                     "auto": self.auto, "source": self.source}
         self.parts += 1
         self.writer = ClipWriter(folder, source="live-sim")
         self.trace_file = open(folder / "trace.jsonl", "w", encoding="utf-8", newline="\n")
@@ -453,6 +593,7 @@ class Recorder:
         self.trace_file.close()
         duration = round(self.last_t - self.clip_t0, 3)
         self.clip |= {"open": False, "duration_s": duration, "frames": writer.frames, "bytes": writer.bytes}
+        self.clip["summary"] = summarize(self.library.trace(self.clip, own_time=True), self.library.index(self.clip["id"]))
         self.library.save(self.clip)
         self.previous = (self.clip["id"], self.clip["start_s"] + duration)
         self.clip = None
@@ -469,6 +610,13 @@ class Recorder:
         self.trace_file.flush()
         for reason in self.interest.feed(kind, t, data):
             self._mark(t, reason, "simulator", None)
+
+    def _keep_all(self):
+        if self.clip is not None:
+            self.clip["keep"] = True
+            self.library.save(self.clip)
+        if self.previous is not None:
+            self.library.keep(self.id, True)
 
     def _mark(self, t, reason, by, cat):
         if self.clip is None:

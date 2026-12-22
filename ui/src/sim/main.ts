@@ -1,4 +1,5 @@
 // Live simulator page: feeds camera pictures in, shows how the robot decides.
+import { UI_BUILD, UI_VERSION } from "../build-info.js";
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
 import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
@@ -140,7 +141,19 @@ function renderSettings(s: SimState): void {
   filling = false;
 }
 
+const OWN = `${UI_VERSION}+${UI_BUILD}`;
+const short = (version: string): string => version.replace(/\+(\w{1,7})\w*$/, " ($1)");
+
+function renderVersions(s: SimState): void {
+  const v = s.versions, old = v.ui !== OWN;
+  $("versions").textContent = `This page ${short(OWN)}. Simulator ${short(v.server)}. iPhone page ${v.phone === null ? "not connected" : short(v.phone)}.`;
+  $("old-page").hidden = !old && (v.phone === null || v.phone === v.ui);
+  $("old-text").textContent = old ? `A newer page is ready (${short(v.ui)}).` : "The page on the iPhone is out of date. Reload it there.";
+  $("reload").hidden = !old;
+}
+
 function render(s: SimState): void {
+  renderVersions(s);
   $("headline").textContent = headline(s);
   $("play").textContent = s.play.on ? "Stop" : "Play";
   problem("detector", s.detector_error && s.detector_error !== "loading" ? `Recognition is off: ${s.detector_error}.` : null);
@@ -204,7 +217,7 @@ const sender = new FrameSender(video, {}, (text) => problem("camera", text));
 let stream: MediaStream | null = null;
 
 function stopCamera(): void {
-  sender.stop();
+  void sender.stop();
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;
@@ -317,6 +330,7 @@ async function startMic(): Promise<void> {
 
 // ---- controls
 
+$("reload").addEventListener("click", () => location.reload());
 $("mic").addEventListener("click", () => void startMic());
 $("play").addEventListener("click", () => void post("/api/play", { on: !state?.play.on }));
 $("put-back").addEventListener("click", () => void post("/api/put-back", {}));

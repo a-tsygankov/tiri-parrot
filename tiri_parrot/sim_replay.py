@@ -1,11 +1,13 @@
-"""Replay simulator recordings, and compare settings on exactly the same pictures.
+"""Replay simulator recordings, rerun recognition on them and compare the results.
 
     python -m tiri_parrot.sim_replay list
     python -m tiri_parrot.sim_replay compare r-20261222-031500 --set detector=yolox-nano --set parrot=true
+    python -m tiri_parrot.sim_replay rerun r-20261222-031500 yolox-nano
     python -m tiri_parrot.sim_replay keep r-20261222-031500-004
 
 Replaying feeds the recorded pictures into the running simulator at their original
-pace, as if the camera were there. Comparing runs the simulator's own code on a
+pace, as if the camera were there. Rerunning stores what another model finds next to
+the live results, in the same form. Both it and comparing run the simulator's own code on a
 virtual clock without a page: pictures arrive when they did, recognition takes a
 fixed time per picture, so the same input always gives the same result. That makes
 a kept clip usable as a test case (`compare` with --detect-ms, or simulate()).
@@ -14,6 +16,7 @@ The recorded cat does not react to the replayed robot. Recognition numbers are
 therefore fair comparisons; the robot's moves only show how it would have begun.
 """
 import argparse
+import hashlib
 import json
 import math
 import statistics
@@ -23,7 +26,7 @@ from collections import deque
 from pathlib import Path
 
 from .recording import read_clip
-from .sim_recordings import GAP_SECONDS, Library, Recorder
+from .sim_recordings import GAP_SECONDS, LIVE, Library, Recorder
 
 # These describe the camera, so they always come from the recording.
 CAMERA_SETTINGS = ("view", "fov_deg", "cat_height_m")
@@ -124,7 +127,9 @@ class _World:
 
     def detect(self, frame):
         self.step(self.now)
+        begin = time.perf_counter()
         found = self.inner.detect(frame)
+        self.real_ms = round((time.perf_counter() - begin) * 1000)
         self.advance(self.now + self.detect_s)
         return found
 
@@ -132,6 +137,8 @@ class _World:
         self.sim.start()
         while True:
             if self.sim.analyse_next(0):
+                if self.detect_s == 0:  # took no virtual time; say what it really took
+                    next(x for x in reversed(self.trace.lines) if x["kind"] == "result")["ms"] = self.real_ms
                 continue
             arrival = self.sim.link.next_arrival()
             if self.next_frame is None and arrival is None:
@@ -228,9 +235,8 @@ def settings_for(recorded, changes):
     return recorded | changes | ALWAYS
 
 
-def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, loader=None,
-            progress=lambda share: None, cancelled=lambda: False):
-    """Recorded settings (plus `base`) against the same plus `changes`, on the same pictures."""
+def models(loader):
+    """Loads each detector once; a missing one is a ValueError that says what to install."""
     if loader is None:
         from .live_sim import detector_status, load_detector
 
@@ -239,6 +245,57 @@ def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, load
             if problem:
                 raise ValueError(f"{name}: {problem}")
             return load_detector(name)
+    return loader
+
+
+def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, loader=None,
+          progress=lambda share: None, cancelled=lambda: False):
+    """Run recognition and play again with `model` and store the result as another run.
+
+    every: analyse every picture. Otherwise pictures are skipped while the model is
+    busy, as live. Returns the run's id; the same model and settings replace the last one."""
+    clips, changes = library.get(any_id), dict(changes or {})
+    total = sum(c["duration_s"] for c in clips) or 1.0
+    with Hold(library, clips):
+        detector = models(loader)(model)
+        sample = [f for _, (_, f) in zip(range(7), pictures(library, clips))]
+        seconds = measure(detector, sample) if detect_ms is None else detect_ms / 1000
+        recorded = clips[0]["settings"]
+        settings = settings_for(recorded, changes | {"detector": model})
+        key = hashlib.sha256(json.dumps([every, changes], sort_keys=True).encode()).hexdigest()[:8]
+        run = {"id": f"{model}-{key}", "model": model, "every": every, "current": bool(changes),
+               "parrot": bool(settings.get("parrot")), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1),
+               "changed": {k: [recorded.get(k), v] for k, v in settings.items() if k in changes and recorded.get(k) != v}}
+        done, results = 0.0, []
+        for group in runs(clips):
+            def step(t, before=done, start=group[0]["start_s"]):
+                if cancelled():
+                    raise Cancelled
+                progress(min(1.0, (before + t - start) / total))
+            trace = simulate((f for _, f in pictures(library, group)),
+                             settings_for(group[0]["settings"], changes | {"detector": model}), detector,
+                             detect_s=0.0 if every else seconds, step=step)
+            done += sum(c["duration_s"] for c in group)
+            results += [(clip, lines) for clip, lines in zip(group, split(trace, [c["start_s"] for c in group]))]
+        for clip, lines in results:
+            library.save_run(clip["id"], run, lines)
+    return run["id"]
+
+
+def split(trace, starts):
+    """Trace lines per clip, on each clip's own time. A result belongs to the clip that holds its picture."""
+    out = [[] for _ in starts]
+    for line in trace:
+        at = line.get("picture_t", line["t"]) + 1e-4
+        i = max((k for k, start in enumerate(starts) if start <= at), default=0)
+        out[i].append(line | {k: round(line[k] - starts[i], 3) for k in ("t", "picture_t") if k in line})
+    return out
+
+
+def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, loader=None,
+            progress=lambda share: None, cancelled=lambda: False):
+    """Recorded settings (plus `base`) against the same plus `changes`, on the same pictures."""
+    loader = models(loader)
     clips = library.get(any_id)
     groups = runs(clips)
     total = sum(c["duration_s"] for c in clips) or 1.0
@@ -351,27 +408,45 @@ class Studio:
         self.playing = None
         self.replay_problem = None
         self.restore = {}
-        self.job = None  # {"id", "progress", "error", "result", "cancel"}
+        self.job = None  # the newest rerun: {"id", "model", "running", "progress", "error", "run", "cancel"}
+        self.declined = False  # the owner stopped the automatic recording; wait for the next camera start
+        self._versions = (-math.inf, None)
 
     # -- recording
-    def record(self):
+    def record(self, auto=False):
         with self.lock:
             if self.playing is not None:
                 raise ValueError("stop the replay first; it is recorded already")
             if self.recorder is not None:
                 return
             self.record_problem = None
-            recorder = Recorder(self.library, self.sim.settings)
+            recorder = Recorder(self.library, self.sim.settings, auto=auto, source=self.sim.source())
             with self.sim.cond:
                 recorder.trace("settings", self.sim.clock(), dict(self.sim.settings))
                 self.sim.recorder = self.recorder = recorder
-                self.sim.event("recording", "recording started")
+                self.sim.event("recording", "iPhone recording started by itself" if auto else "recording started")
 
-    def stop_recording(self):
+    def follow_phone(self):
+        """Record the iPhone from its start to its stop, unless the owner said no."""
+        with self.lock:
+            sending = self.sim.phone_sending()
+            used = sending and self.sim.source() == "phone"
+            if not used and self.recorder is not None and self.recorder.auto:
+                self.stop_recording()
+            if not sending:
+                self.declined = False
+            elif used and self.recorder is None and not self.declined and self.library.limits["auto_record"]:
+                try:
+                    self.record(auto=True)
+                except ValueError as exc:
+                    self.record_problem, self.declined = str(exc), True
+
+    def stop_recording(self, by_owner=False):
         with self.lock:
             recorder, self.recorder = self.recorder, None
             if recorder is None:
                 return
+            self.declined = by_owner
             with self.sim.cond:
                 self.sim.recorder = None
                 self.sim.event("recording", "recording stopped")
@@ -379,11 +454,14 @@ class Studio:
             self.record_problem = recorder.problem
             self.library.expire()
 
-    def keep_moment(self):
+    def keep_moment(self, everything=False):
         with self.lock:
             if self.recorder is None:
                 raise ValueError("start recording first")
-            self.recorder.mark(self.sim.clock(), "kept")
+            if everything:
+                self.recorder.keep_all()
+            else:
+                self.recorder.mark(self.sim.clock(), "kept")
 
     def verdict(self, verdict, sequence):
         """Save the marked picture as before, and note the verdict in the recording it belongs to."""
@@ -443,49 +521,90 @@ class Studio:
             self.sim.configure({k: old for k, (old, used) in self.restore.items() if self.sim.settings[k] == used})
             self.sim.event("replay", "replay ended")
 
-    # -- comparing
-    def compare(self, any_id):
+    # -- rerunning recognition
+    def rerun(self, any_id, model, every=True, current=False):
+        """current: also use the page's other settings instead of the recorded ones."""
+        from .live_sim import DETECTORS
+        if model not in DETECTORS:
+            raise ValueError(f"model must be one of {', '.join(DETECTORS)}")
         with self.lock:
             if self.job is not None and self.job["running"]:
-                raise ValueError("a comparison is running already")
+                raise ValueError("a rerun is under way already")
             clips = self.library.get(any_id)
-            settings = {k: v for k, v in self.sim.settings.items() if k not in CAMERA_SETTINGS}
-            job = self.job = {"id": clips[0]["recording"], "running": True, "progress": 0.0, "error": None,
-                              "result": None, "cancel": threading.Event()}
+            changes = {k: v for k, v in self.sim.settings.items()
+                       if k not in CAMERA_SETTINGS and k not in ALWAYS and k != "detector"} if current else {}
+            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+                              "error": None, "run": None, "cancel": threading.Event()}
 
             def work():
                 try:
-                    job["result"] = compare(self.library, any_id, settings, loader=self.loader,
-                                            progress=lambda share: job.update(progress=round(share, 3)),
-                                            cancelled=job["cancel"].is_set)
+                    job["run"] = rerun(self.library, any_id, model, changes, every=every, loader=self.loader,
+                                       progress=lambda share: job.update(progress=round(share, 3)),
+                                       cancelled=job["cancel"].is_set)
                 except Cancelled:
                     job["error"] = "cancelled"
                 except Exception as exc:  # shown on the page; the simulator goes on
-                    job["error"] = f"{type(exc).__name__}: {exc}"
+                    job["error"] = str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}"
                 job["running"] = False
-            threading.Thread(target=work, name="sim-compare", daemon=True).start()
+            threading.Thread(target=work, name="sim-rerun", daemon=True).start()
 
-    def stop_comparing(self):
+    def stop_rerun(self):
         with self.lock:
-            if self.job is None:
-                return
-            if self.job["running"]:
-                self.job["cancel"].set()
-            else:
-                self.job = None
+            if self.job is not None:
+                if self.job["running"]:
+                    self.job["cancel"].set()
+                else:
+                    self.job = None
+
+    def detail(self, any_id):
+        """Everything the player shows about a recording, except the pictures."""
+        clips = self.library.get(any_id)
+        with Hold(self.library, clips):
+            shown, size = [], None
+            for clip in clips:
+                index = self.library.index(clip["id"])
+                size = size or (index[-1]["width"], index[-1]["height"]) if index else size
+                shown.append({"id": clip["id"], "start_s": clip["start_s"], "duration_s": clip["duration_s"],
+                              "keep": clip["keep"], "marks": clip["marks"], "expires_at": self.library.expires_at(clip),
+                              "times": [round(clip["start_s"] + e["t"], 3) for e in index]})
+            out = []
+            for run in self.library.runs(clips):
+                lines = [x for c in clips if run["id"] == LIVE or run["id"] in c.get("runs", {})
+                         for x in self.library.trace(c, run["id"]) if x["kind"] != "settings"]
+                for line in lines:
+                    line["t"] = round(line["t"], 3)
+                    if "picture_t" in line:
+                        line["picture_t"] = round(line["picture_t"], 3)
+                out.append(run | {"lines": lines})
+        return {"id": clips[0]["recording"], "created": clips[0]["created"], "size": size,
+                "auto": bool(clips[0].get("auto")), "source": clips[0].get("source", "browser"), "clips": shown, "runs": out}
 
     # -- for the page and the main program
+    def versions(self):
+        """What runs here and on the iPhone, so that an old page or an old checkout shows."""
+        from .live_sim import ui_release
+        if self._versions[1] is None:
+            from . import __version__
+            from .control_server import server_build
+            self.server_version = f"{__version__}+{server_build()}"
+        if time.monotonic() - self._versions[0] > 5.0:
+            self._versions = (time.monotonic(), ui_release() or "not built")
+        return {"server": self.server_version, "ui": self._versions[1],
+                "phone": self.sim.phone_version if self.sim.phone_sending() else None}
+
     def state(self):
         recorder, replay, job = self.recorder, self.playing, self.job
         return {
             "recording": None if recorder is None else {
                 "id": recorder.id, "seconds": round(recorder.seconds, 1), "bytes": recorder.bytes,
-                "pictures": recorder.frames, "dropped": recorder.dropped},
+                "pictures": recorder.frames, "dropped": recorder.dropped, "auto": recorder.auto,
+                "keeping": recorder.keeping},
             "record_problem": self.record_problem,
             "replay": None if replay is None else {
                 "id": replay.id, "t": round(replay.t, 1), "end_s": round(replay.end_s, 1), "repeat": replay.repeat},
             "replay_problem": self.replay_problem,
-            "compare": None if job is None else {k: v for k, v in job.items() if k != "cancel"},
+            "versions": self.versions(),
+            "rerun": None if job is None else {k: v for k, v in job.items() if k != "cancel"},
             "recordings_revision": self.library.revision}
 
     def run(self, stopping):
@@ -496,11 +615,12 @@ class Studio:
                 self.library.expire()
                 due = time.monotonic() + 600
             if self.recorder is not None and self.recorder.problem is not None:
-                self.stop_recording()
-            stopping.wait(1.0)
+                self.stop_recording(by_owner=True)  # do not start over against a full disk
+            self.follow_phone()
+            stopping.wait(0.2)
 
     def close(self):
-        self.stop_comparing()
+        self.stop_rerun()
         self.stop_replay()
         self.stop_recording()
 
@@ -565,6 +685,10 @@ def main(argv=None):
                    help="also change the side it is compared with")
     c.add_argument("--detect-ms", type=float, help="pretend recognition takes this long (default: measure it here)")
     c.add_argument("--json", type=Path, help="also write the full report to this file")
+    r = commands.add_parser("rerun", help="store what another model finds next to the live results")
+    r.add_argument("id")
+    r.add_argument("model")
+    r.add_argument("--as-live", action="store_true", help="skip pictures while the model is busy")
     commands.add_parser("keep", help="never expire").add_argument("id")
     commands.add_parser("unkeep", help="let it expire again").add_argument("id")
     args = parser.parse_args(argv)
@@ -577,6 +701,8 @@ def main(argv=None):
                     until = "kept" if clip["keep"] else time.strftime("until %Y-%m-%d", time.localtime(clip["expires_at"]))
                     marks = ", ".join(dict.fromkeys(m["reason"] for m in clip["marks"]))
                     print(f"  {clip['id']}  from {clip['start_s']:g} s  {until}  {marks}")
+        elif args.command == "rerun":
+            print(rerun(library, args.id, args.model, every=not args.as_live))
         elif args.command == "compare":
             if args.detect_ms is not None and not 0 <= args.detect_ms <= 10000:
                 raise ValueError("--detect-ms must be between 0 and 10000")

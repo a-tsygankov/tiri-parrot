@@ -11,8 +11,15 @@
 <body class="phone">
   <video id="video" playsinline muted></video>
   <div class="phone-bar">
+    <div id="old" class="old" hidden><span>This page is older than the simulator.</span> <button id="reload" type="button">Reload</button></div>
     <p id="status" role="status">Point the back camera at the play area, then start.</p>
+    <label class="quality">Picture
+      <select id="quality">
+        <option value="640x480">Smallest, 640 x 480</option>
+        <option value="1280x720">Sharper, 1280 x 720</option>
+      </select></label>
     <button id="go" type="button" class="primary">Start camera</button>
+    <p class="fine"><span id="camera-now"></span> <span id="version"></span></p>
   </div>
 </body>
 </html>

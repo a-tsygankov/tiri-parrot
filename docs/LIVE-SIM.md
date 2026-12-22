@@ -80,32 +80,35 @@ The RT-DETR clips are the first 12 of the 24, so compare down a column, not acro
 
 ## Record, replay, compare
 
-Nothing is stored until you press **Record** (top right). While it runs, a red "Recording" sign with time and size stays on the page, and the iPhone page says so too. Recording is off at every start. Only pictures and decisions are stored, never sound.
+Video from the iPhone page is recorded by itself from start to stop (`auto_record`, on by default). Other cameras are stored only after **Record** (top right). While it runs, a red "Recording" sign with time and size stays on the page, and the iPhone page says so too. Only pictures, results and decisions are stored, never sound.
 
-- **What is stored:** the original camera pictures, before the Parrot camera spoils them, with the time each arrived; what the model found; what the robot decided; every settings change. Everything stays in `local/sim/recordings` on the laptop, which git ignores. While recording, the page sends pictures 1280 wide so that the Parrot camera can be tried on them later. One test recording took about 4 GB an hour.
+- **What is stored:** the original camera pictures, before the Parrot camera spoils them, with the time each arrived; what the model found in each picture it analysed; what the robot decided; the log; every settings change. Everything stays in `local/sim/recordings` on the laptop, which git ignores. While recording, the page sends pictures up to 1280 wide so that the Parrot camera can be tried on them later; the iPhone page asks its camera for 640 x 480 unless you choose **Sharper**. A test recording at 1280 x 720 took about 4 GB an hour, one at 640 x 480 about 2.4 GB.
 - **Parts and expiry:** a recording is cut into parts of 30 seconds, and each part expires by itself.
 
 | Part | Lasts | Change it |
 |---|---|---|
-| ordinary | 7 days | "How long recordings last" |
+| recorded by itself, marked by the simulator or not | 1 day | "How long recordings last" |
+| ordinary | 7 days | same place |
 | marked by the simulator as unusual | 30 days | same place |
-| kept by you | until you delete it | **Keep this moment** while recording, **Keep** in the list, or a verdict button |
+| kept by you | until you delete it | **Keep this moment** or **Keep all of it** while recording, **Keep** in the list, or a verdict button |
 
 - **What counts as unusual:** the cat caught the robot, play stopped because the cat was lost, a fast approach (1 m/s or more on three results in a row), two tracked cats, recognition flickering between cat and no cat, recognition failing. The thresholds are first guesses. A mark also covers the 10 seconds before and 5 seconds after, so it can hold on to the neighbouring part.
 - **Disk space:** at most 20 GB by default. When that is full the oldest ordinary parts go first, then the oldest marked ones. Parts you kept are never removed; if they alone fill the space, or less than 2 GB is free on the disk, recording stops and says so.
 - **Replay** plays the pictures into the simulator at their original pace with your current settings, so you can change something and watch the same scene again. Field of view, cat height and camera position come from the recording. A verdict given during a replay is stored with the recording.
-- **Compare with current settings** runs the same pictures twice without the page, once with the settings they were recorded with and once with yours, and shows both next to what happened live. It lists the places where only one of them found the cat. **Correct**, **Missed the cat** and **Not a cat** become the answer key: the table counts how often each side agrees with you.
+- **Player:** shows every stored picture with the result each model gave for exactly that picture, and whether it was analysed live. See [SIM-GUIDE.md](SIM-GUIDE.md#9-look-at-a-recording).
+- **Run recognition again** runs the simulator's own code on a virtual clock with another model and stores results, decisions and log as `run-<model>-<settings>.jsonl` in each part, in the same form as the live `trace.jsonl`. "Every picture" analyses all of them as if recognition took no time; "at live speed" skips pictures while the model is busy, with its time measured on this computer. "As set on the page now" also takes your other settings, but keeps the recording's field of view, cat height and camera position. With the Parrot camera on, boxes are stored for their place on the original picture.
 
-The recorded cat does not react to the replayed robot. Recognition numbers are a fair comparison; the robot's moves only show how it would have begun.
+The recorded cat does not react to the robot in a rerun. Recognition numbers are a fair comparison; the robot's moves only show how it would have begun. A live run and "every picture" analyse different pictures, so compare two models with two reruns of the same kind.
 
 The marked pictures in `local/sim/marks` are separate and do not expire.
 
 ### As test data
 
-The same comparison works on the command line, and `--detect-ms` fixes the recognition time so the result does not depend on how busy the computer is:
+Reruns and a comparison of any setting also work on the command line. `compare` uses the marks **Correct**, **Missed the cat** and **Not a cat** as the answer key, and `--detect-ms` fixes the recognition time so the result does not depend on how busy the computer is:
 
 ```powershell
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay list
+.venv\Scripts\python.exe -m tiri_parrot.sim_replay rerun r-20261222-031500 yolox-nano
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay compare r-20261222-031500 --set detector=yolox-nano --set parrot=true --detect-ms 150 --json report.json
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay keep r-20261222-031500-004
 ```
@@ -127,7 +130,7 @@ The page shows the sound level and marks loud sounds in the log. The robot does 
 
 ## Not verified yet
 
-Webcam apps (Camo, Iriun, DroidCam). Safari on Andrey's iPhone delivered 330 pictures on 2026-12-22 (640x360, landscape, RT-DETR about 132 ms each); 47.5 % of the readings in the last seconds of that video were older than 0.25 s, and the cause has not been measured. Recognition alone takes there (i9-13900H, median of 20 runs at 640x480): RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms. Tested so far in Chromium with a real cat clip as a fake camera.
+Webcam apps (Camo, Iriun, DroidCam). Safari on Andrey's iPhone delivered 330 pictures on 2026-12-22 (640x360, landscape, RT-DETR about 132 ms each); 47.5 % of the readings in the last seconds of that video were older than 0.25 s, and the cause has not been measured. Recognition alone takes there (i9-13900H, median of 20 runs at 640x480): RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms. Tested so far in Chromium with a real cat clip as a fake camera. Automatic recording and the 640 x 480, 15 pictures a second request have not been tried on a real iPhone; Safari picks the nearest format it has, and the phone page shows what it got.
 
 ## Next steps
 

@@ -119,6 +119,16 @@ class Degrader:
         return cv2.add(image, noise.astype(np.int16), dtype=cv2.CV_8U)
 
 
+def to_source(box, look_fov_deg, source_fov_deg, width, height):
+    """A box (x, y, w, h as shares) on the robot-like picture, placed on the original width x height picture."""
+    ratio = (max(width, height) / 2 / math.tan(math.radians(source_fov_deg) / 2)) \
+        / (WIDTH / 2 / math.tan(math.radians(look_fov_deg) / 2))
+    share = lambda v, size, original: min(1.0, max(0.0, ((v - 0.5) * size * ratio + original / 2) / original))
+    x0, x1 = share(box[0], WIDTH, width), share(box[0] + box[2], WIDTH, width)
+    y0, y1 = share(box[1], HEIGHT, height), share(box[1] + box[3], HEIGHT, height)
+    return (x0, y0, x1 - x0, y1 - y0)
+
+
 class Link:
     """The Wi-Fi part of a Look: frame-rate cap, loss in bursts, delay. Standard library only."""
 
