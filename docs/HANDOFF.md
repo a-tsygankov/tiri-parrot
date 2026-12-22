@@ -2,6 +2,10 @@
 
 Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read with a ready battery. The robot's installed firmware, stock volume and theme are still unknown. The simulator, offline firmware inventory and read-only diagnostics run on Python 3.11+ with the standard library.
 
+## Live simulator (2026-12-22)
+
+`scripts/run-sim.ps1` starts `tiri_parrot/live_sim.py`: a real camera (laptop, iPhone or video file) feeds the unchanged detector, tracker and play logic, and a virtual robot reacts on a page that shows every decision. No robot code path. See [LIVE-SIM.md](LIVE-SIM.md). Next: Andrey tries it with an iPhone and Tiri; not yet run on a real iPhone or his laptop.
+
 ## Releases (2026-12-20)
 
 UI and Python package are versioned independently; current versions are in [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.

@@ -1,0 +1,66 @@
+# Live simulator
+
+A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. There is no code path to a robot in it.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1          # Windows; the first run installs and downloads
+powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 -Phone   # plus the iPhone camera page
+```
+
+On Linux or macOS: `pip install -r requirements-sim.txt`, `python -m tiri_parrot.video fetch-model --name rtdetr`, `cd ui && npm ci && npm run build`, then `python -m tiri_parrot.live_sim --phone --open`.
+
+## How it fits together
+
+```
+iPhone or laptop camera, or a video file
+      | JPEG, at most 640 wide, one at a time
+      v
+live_sim.py on the laptop:  detector -> TrackingEstimator -> PlaySession and its safety gate -> virtual robot
+      | whole state, 10 times a second
+      v
+browser page (TypeScript):  picture with boxes, top view, stages, winning rule, gate checks, last minute
+```
+
+Recognition, tracking, play logic and gate are the modules the robot uses (`detectors_cv`, `tracking`, `play`), unchanged. Only the camera and the robot are swapped. The robot's virtual retreat is added to the measured distance, so running away really gains distance; the camera itself does not move.
+
+## Camera choices
+
+| Source | How | Notes |
+|---|---|---|
+| iPhone as a webcam | Install a webcam app on the phone and its companion on the laptop (Camo, Iriun or DroidCam), then pick it under "Camera on this laptop" | Works over USB or Wi-Fi depending on the app. No certificate step. |
+| iPhone in Safari | Start with `-Phone`, scan the QR code, accept the certificate warning, tap Start camera | No app. Safari allows the camera only on HTTPS pages, so the laptop makes its own certificate in `local/sim`. |
+| Laptop webcam | "Camera on this laptop" | Quickest first try. |
+| Video file | "Video file" | Repeatable: the same clip for every model. |
+
+With `-Phone` the laptop listens on port 8771 on the home network. That listener serves only the camera page and accepts pictures only with the key in the QR code, which changes at every start. Windows Firewall asks once; allow private networks. The simulator page itself answers only on the laptop. Pictures stay on the home network. Keep the phone page and the simulator tab in front: browsers slow down hidden pages.
+
+## Trying recognition
+
+1. Start a camera and check the boxes. Dashed white is what the model found on this frame, green is the tracked cat, yellow is another tracked cat.
+2. Put the cat (or a printed or on-screen cat picture) at a known distance, whole body in view, and press **Set distance scale**. Without this, distance rests on a guessed field of view and a 0.25 m cat.
+3. Compare models. RT-DETR finds far more cats, YOLOX is faster.
+4. Press **Correct**, **Missed the cat** or **Not a cat**. The picture and what the model said go to `local/sim/marks` (never committed) for later tuning.
+5. Press **Play** and watch the decision.
+
+## Where it is kinder than the robot
+
+- The gate rejects results older than 0.25 s. The simulator defaults to 1.0 s, because a slow model would otherwise stop play all the time. The Settings card shows how often the real limit would have been broken.
+- After a stop it starts a new session by itself ("Start again after a stop"), and after a catch it rearms by itself. The real robot needs the owner for both.
+- "Owner holds play", link, battery and path are switches, not real inputs.
+- Result age counts from the picture's arrival at the laptop, so camera and Wi-Fi delay is not included.
+
+A stop when the cat leaves the picture is correct behavior: the robot's own eyes cannot tell "no cat" from "cat beside me". The "watching the whole room" option allows "no cat", but losing a track still passes through a few "cannot tell" frames, which stop play first.
+
+## Microphone and sound
+
+The page shows the sound level and marks loud sounds in the log. The robot does not react to sound and audio never leaves the page. "Robot sounds from this laptop" plays the prey sounds the robot would make, off by default.
+
+## Not verified yet
+
+A real iPhone (Safari's camera on a self-signed page, picture orientation, Camo and the other webcam apps) and frame rates on Andrey's laptop. Tested so far in Chromium with a real cat clip as a fake camera.
+
+## Next steps
+
+1. Meow and purr recognition from the microphone, shown first and only then used by the play logic.
+2. Telling Tiri from other cats and people, from marked pictures.
+3. Record a session and replay it against changed settings.
