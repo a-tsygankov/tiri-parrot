@@ -749,6 +749,10 @@ class LocalHandler(BaseHandler):
             elif path == "/api/rerun":
                 studio.rerun(data["id"], data.get("model"), data.get("every") is True, data.get("current") is True) \
                     if data.get("id") else studio.stop_rerun()
+            elif path == "/api/why":
+                result = studio.why(data.get("clip"), data.get("i"), data.get("run"))
+            elif path == "/api/why-all":
+                studio.why_all(data.get("id"), data.get("run"))
             elif path == "/api/recordings/delete-run":
                 studio.library.delete_run(data.get("id"), data.get("run"))
             elif path == "/api/recordings/keep":

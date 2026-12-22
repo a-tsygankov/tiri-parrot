@@ -331,3 +331,12 @@
 - Fix: `Library.trace` converts old live results while reading. The files are not changed.
 - Limitation: a new recording from a real iPhone with the Parrot camera on has not been compared yet.
 - Commands and results: `python -m unittest <modules>`, all test modules in four parallel groups, ran 332. Two errors, both in the tests: an incomplete line in the new test, and `test_iphone_is_recorded_by_itself_for_a_day` could stop a recording before its first picture. After correcting them `tests.test_sim_recordings` ran 30, OK, and the second one alone three more times, OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. UI type check clean, no UI change.
+
+## 2026-12-22 UTC — simulator: why was the cat missed
+- Task: Andrey asked for a "Why?" button after asking whether the models can say why a cat was not recognised. UI 0.9.0, package 0.14.0. No new dependency, nothing leaves the computer.
+- Added `tiri_parrot/sim_why.py` (one picture for all three models; the misses of a whole result, stored as `why-<run>.json` per part), `ui/src/sim/why.ts`, `/api/why`, `/api/why-all`, tests `tests/test_sim_why.py`. The Windows simulator job runs them with OpenCV.
+- `detectors_cv.py`: YOLOX and RT-DETR share `CocoDetector`, which also offers `candidates()` (cats from 5 %, other classes from 25 %). On 12 pictures the normal results of all three models are identical to before.
+- Tried on one cat photo made dark, small, blurred, turned and cut off: RT-DETR and YOLOX got the expected reason for dark, small, cut off and upside down. Blur was not recognised as such (reasons "confused" or "just under the limit"). Turning the picture sometimes raises the confidence by chance, so a turn must gain 25 points and the others 15.
+- Limits: the reason is a judgement from signs. The limits are estimates, not tuned on Tiri. A cat that no model noticed is not counted as missed. Covering parts of the picture to see where a model looked was left out.
+- Browser run on a recording with a cat clip: one picture 2.8 s, a 31 s recording (124 pictures without a find, 40 misses tried again) 29 s on 4 cloud cores.
+- Commands and results: `python -m unittest <modules>`, all test modules in four parallel groups, ran 341, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. In `ui`: `npm run typecheck` clean, `npm test` 67 passed, `node ui/tools/sim-audit-check.mjs` all passed.

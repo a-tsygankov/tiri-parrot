@@ -153,6 +153,7 @@ Each recording shows its clearest pictures of the cat and what was found: how of
 | Shift + ← → | one second |
 | Page Up, Page Down | to the previous or next event |
 | A, S | to the previous or next analysed picture |
+| W | why did a model miss the cat here? |
 | Space | play or pause |
 | Home, End | to the start or end |
 
@@ -169,6 +170,22 @@ Each recording shows its clearest pictures of the cat and what was found: how of
 The table compares all saved results, and the list below it shows where two of them differ most. Click a time to look at it.
 
 "Never started" means that play did not begin: the model never saw the cat at least 1.5 m away, or, for the live result, play was off. The recorded cat does not react to the robot in a rerun, so trust the recognition rows more than the robot rows. For tests from the command line, see [LIVE-SIM.md](LIVE-SIM.md#as-test-data).
+
+## 11. Why was the cat missed?
+
+![Reasons for one picture, for all three models](images/sim/why.jpg)
+
+**For one picture:** stop at it in the player and press **Why?**, or the W key. After a few seconds you see, for each model:
+
+- where the cat was lost: by the model itself, by tracking, or because play needs 60 %,
+- how sure the model was, even far below its limit. The dashed white box is this faint cat,
+- what it saw in the cat's place, such as a dog or a chair,
+- what happened when it tried again with the picture brighter, sharper, turned, closer, and without the Parrot camera. Underlined means that the cat was found,
+- the likely reason.
+
+**For a whole recording:** choose the result under **Show**, scroll down and press **Find reasons**. It counts the reasons for all misses, with times to click, and saves them with the recording. With more than 40 misses it looks at 40, spread over the recording.
+
+The models cannot say why. The reason is worked out from these signs, so take it as a hint, above all for a single picture. A cat that no model noticed is not counted as missed. Nothing leaves the laptop.
 
 ## A good ten-minute test
 

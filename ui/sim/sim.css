@@ -147,6 +147,7 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 .player-top { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 14px; }
 .player .picture { height: clamp(260px, calc(100dvh - 430px), 900px); }
 .player .picture rect { stroke-width: 3; } .player .shown rect { stroke: #00a888; } .player .second rect { stroke: #e76624; stroke-dasharray: 9 5; }
+.player .faint rect { stroke: #fff; stroke-width: 2; stroke-dasharray: 3 4; }
 .player .held rect { stroke: #9887ef; stroke-dasharray: 2 5; }
 .live-badge { position: absolute; left: 8px; top: 8px; padding: 3px 10px; border-radius: 4px; font-size: 13px; background: #000b; color: var(--muted); }
 .live-badge[data-on="true"] { background: #e8eaf0; color: #12141a; font-weight: 600; }
@@ -158,6 +159,11 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 #runs thead th { min-width: 150px; font-weight: 600; } #runs .row { margin: 6px 0 0; } #runs button { min-height: 32px; padding: 0 10px; font-weight: 400; color: var(--text); }
 #robot-now { margin: 8px 0 6px; }
 .now { flex: 1; min-height: 130px; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
+.now[hidden] { display: none; }
+.this-picture > .row { justify-content: space-between; margin: 0 0 6px; } .this-picture > .row h3 { margin: 0; } #why { min-height: 32px; padding: 0 14px; }
+.why { flex: 1; min-height: 130px; overflow-y: auto; font-size: 14px; } .why p { margin: 0 0 4px; } .why ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.why li { padding: 8px 0; border-top: 1px solid var(--line); } .why h4 { margin: 0 0 4px; font-size: 14px; } .why .helped { font-weight: 600; text-decoration: underline; }
+#why-run { margin: 8px 0 20px; }
 #player-scene { display: block; width: 100%; height: 170px; border-radius: 8px; background: #161922; }
 .player-log { position: relative; min-height: 0; overflow-y: auto; font-size: 13px; }
 .player-log button { width: 100%; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: pre-wrap; font-variant-numeric: tabular-nums; }

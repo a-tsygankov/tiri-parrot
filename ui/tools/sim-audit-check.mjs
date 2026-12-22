@@ -106,6 +106,11 @@ try {
       seen.push((await title()).match(/\d+/)[0]);
     }
     check(`player-${label}: keyboard steps`, seen.join() === "1,2,12,13,120", seen.join());
+    await page.keyboard.press("w"); // "Why?"; without the models it says what is missing
+    await page.waitForSelector("#why-picture ul", { timeout: 60000 });
+    await audit(page, `why-${label}`);
+    await page.keyboard.press("w");
+    check(`player-${label}: Why closes`, await page.isHidden("#why-picture"));
     await page.goto(phone);
     await audit(page, `iphone-${label}`);
     check(`${label}: no script errors`, errors.length === 0, errors.join("; "));
