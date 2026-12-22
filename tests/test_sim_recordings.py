@@ -13,6 +13,7 @@ from tests.test_live_sim import Rig
 from tiri_parrot import sim_replay
 from tiri_parrot.arstream import Frame
 from tiri_parrot.live_sim import LocalServer
+from tiri_parrot.parrot_camera import to_source
 from tiri_parrot.sim_recordings import Interest, Library, Recorder
 from tiri_parrot.sim_replay import Studio, compare, differences, rerun, runs, simulate
 from tiri_parrot.synthetic import render_scene
@@ -125,6 +126,28 @@ class StorageTests(Folder):
         library.keep(name, True)
         (entry,) = library.listing()["recordings"]
         self.assertEqual((entry["auto"], entry["source"], entry["clips"][0]["summary"]["analysed"]), (False, "browser", 0))
+
+    def test_old_parrot_boxes_are_moved_to_the_original_picture(self):
+        self.settings |= {"parrot": True, "parrot_fov_deg": 70.0, "fov_deg": 65.0}
+        seen = [0.62, 0.39, 0.14, 0.61]
+        recorder = Recorder(self.library, self.settings, clip_seconds=10)
+        for i in range(40):
+            recorder.frame(Frame(picture(0.2), i / 10, i, None, 360, 640))
+            line = {"picture_t": i / 10, "ms": 9, "found": True, "best": 0.79, "boxes": [seen], "status": "present",
+                    "confidence": 0.79, "distance_m": 0.24, "closing_speed_mps": None, "tracks": 1}
+            if i == 20:
+                recorder.trace("settings", 2.0, self.settings | {"parrot": False})
+            recorder.trace("result", i / 10, line if i != 10 else line | {"target": None})
+        recorder.stop()
+        self.assertIsNone(recorder.problem)
+        (clip,) = self.library.get(recorder.id)
+        before = (self.folder / clip["id"] / "trace.jsonl").read_bytes()
+        boxes = [x["boxes"][0] for x in self.library.trace(clip) if x["kind"] == "result"]
+        for got, want in zip(boxes[5], to_source(seen, 70.0, 65.0, 360, 640), strict=True):
+            self.assertAlmostEqual(got, want, places=4)
+        self.assertAlmostEqual(boxes[5][0] + boxes[5][2], 1.0, places=2)  # the cat at the right edge
+        self.assertEqual((boxes[10], boxes[30]), (seen, seen))  # already moved by 0.13.0; Parrot camera off
+        self.assertEqual((self.folder / clip["id"] / "trace.jsonl").read_bytes(), before)
 
     def test_ids_cannot_leave_the_folder(self):
         for bad in ("../x", "", None, "r-20260101-000000-000/..", ["x"]):
@@ -476,6 +499,7 @@ class StudioTests(unittest.TestCase):
         phone(0.5)
         self.studio.keep_moment(everything=True)
         name = self.studio.recorder.id
+        phone(0.3)  # it may have started only just now, without a picture yet
         self.sim.phone_stopped()
         self.wait(lambda: self.studio.recorder is None)
         self.assertTrue(self.studio.library.get(name)[0]["keep"])
