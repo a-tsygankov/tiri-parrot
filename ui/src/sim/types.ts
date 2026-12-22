@@ -69,15 +69,18 @@ export interface ResultLine {
   boxes: number[][]; // x, y, width, height as shares of the picture, confidence (missing before 0.13.0)
   target?: number[] | null; status: string; confidence: number;
   distance_m: number | null; closing_speed_mps: number | null; tracks: number;
+  bearing_deg?: number | null; offset_m?: number; // how far the robot had run, missing before 0.13.0
 }
-export interface DecisionLine { kind: "decision"; t: number; state: string; stop_cause: string | null; reason: string }
+export interface DecisionLine { kind: "decision"; t: number; state: string; stop_cause: string | null; reason: string; again?: boolean } // again: repeated at the start of a part
 export interface LogLine { kind: "log"; t: number; event: string; text: string }
 export interface ErrorLine { kind: "error"; t: number; text: string }
 export type TraceLine = ResultLine | DecisionLine | LogLine | ErrorLine;
+/** Distances of the game that was played, for the top view. */
+export interface SceneSettings { config: SimState["config"]; room_m: number; catch_envelope_m: number }
 export interface Detail {
   id: string; created: number; size: [number, number] | null; auto: boolean; source: string;
   clips: { id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null; times: number[] }[];
-  runs: (Run & { lines: TraceLine[] })[];
+  runs: (Run & { lines: TraceLine[]; scene: SceneSettings })[];
 }
 
 export interface Intent { speed_mps: number; reason: string }

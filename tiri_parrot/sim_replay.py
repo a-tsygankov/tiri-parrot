@@ -23,8 +23,12 @@ import statistics
 import threading
 import time
 from collections import deque
+from contextlib import closing
+from dataclasses import asdict
 from pathlib import Path
 
+from .play import GateLimits
+from .play_modes import DEFAULT_MODE, mode_config
 from .recording import read_clip
 from .sim_recordings import GAP_SECONDS, LIVE, Library, Recorder
 
@@ -63,6 +67,11 @@ def pictures(library, clips):
             yield clip, frame
 
 
+def first_frames(library, clips, count=7):
+    with closing(pictures(library, clips)) as source:
+        return [f for _, (_, f) in zip(range(count), source)]
+
+
 class Hold:
     """Keeps clips from being deleted while they are read."""
 
@@ -97,7 +106,7 @@ class _World:
     """Drives a LiveSim on a virtual clock. It is also the detector the simulator sees:
     while recognition "runs", pictures keep arriving and the play logic keeps ticking."""
 
-    def __init__(self, frames, settings, detector, detect_s, seed, step):
+    def __init__(self, frames, settings, detector, detect_s, seed, step, schedule):
         from .live_sim import LiveSim
         self.frames = iter(frames)
         self.next_frame = next(self.frames, None)
@@ -108,6 +117,10 @@ class _World:
         self.sim = LiveSim(detector=settings["detector"], seed=seed, clock=lambda: self.now,
                            loader=lambda name: self, status=lambda name: None)
         self.sim.recorder = self.trace = _Trace()
+        self.schedule = deque(schedule)
+        self.configure(settings)
+
+    def configure(self, settings):
         self.sim.configure({k: v for k, v in settings.items() if k in self.sim.settings} | ALWAYS)
         self.sim.compare_at = math.inf  # the clean-against-Parrot score is a second look nobody needs here
 
@@ -117,6 +130,8 @@ class _World:
             if at > until:
                 break
             self.now = max(self.now, at)
+            while self.schedule and self.schedule[0][0] <= self.now:
+                self.configure(self.schedule.popleft()[1])
             if self.next_frame and self.next_frame.captured_at <= at:
                 self.sim.submit(self.next_frame.jpeg, "browser")
                 self.next_frame = next(self.frames, None)
@@ -147,9 +162,20 @@ class _World:
                                            self.next_frame.captured_at if self.next_frame else math.inf)))
 
 
-def simulate(frames, settings, detector, *, detect_s=0.1, seed=0, step=lambda t: None):
-    """Trace of the simulator run on `frames` (ascending captured_at). Same input, same trace."""
-    return _World(frames, settings, detector, detect_s, seed, step).run()
+def simulate(frames, settings, detector, *, detect_s=0.1, seed=0, step=lambda t: None, schedule=()):
+    """Trace of the simulator run on `frames` (ascending captured_at). Same input, same trace.
+    schedule: (time, settings) of later changes."""
+    return _World(frames, settings, detector, detect_s, seed, step, schedule).run()
+
+
+def schedule_of(library, group, changes):
+    """The settings changes made while recording, with `changes` on top of each."""
+    out = []
+    for clip in group:
+        out.append((clip["start_s"], settings_for(clip["settings"], changes)))
+        out += [(x["t"], settings_for({k: v for k, v in x.items() if k not in ("t", "kind")}, changes))
+                for x in library.trace(clip) if x["kind"] == "settings"]
+    return out
 
 
 def labels_of(clips):
@@ -171,6 +197,7 @@ def metrics(traces, labels=()):
         moves += [x for x in trace if x["kind"] == "decision"]
     found = [x for x in results if x["found"]]
     stops = {}
+    played, moves = bool(moves), [x for x in moves if not x.get("again")]
     for x in moves:
         if x["stop_cause"] and x["state"] != "caught":
             stops[x["stop_cause"]] = stops.get(x["stop_cause"], 0) + 1
@@ -187,7 +214,7 @@ def metrics(traces, labels=()):
             "confidence": round(sum(x["best"] for x in found) / len(found), 3) if found else None,
             "known_share": round(known_s / total_s, 3) if total_s else None,
             "lost": lost, "labels": judged, "labels_right": right,
-            "played": bool(moves),
+            "played": played,
             "runs": sum(x["state"] == "retreat" for x in moves), "caught": sum(x["state"] == "caught" for x in moves),
             "stops": stops}
 
@@ -258,13 +285,13 @@ def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, l
     total = sum(c["duration_s"] for c in clips) or 1.0
     with Hold(library, clips):
         detector = models(loader)(model)
-        sample = [f for _, (_, f) in zip(range(7), pictures(library, clips))]
+        sample = first_frames(library, clips)
         seconds = measure(detector, sample) if detect_ms is None else detect_ms / 1000
         recorded = clips[0]["settings"]
         settings = settings_for(recorded, changes | {"detector": model})
         key = hashlib.sha256(json.dumps([every, changes], sort_keys=True).encode()).hexdigest()[:8]
         run = {"id": f"{model}-{key}", "model": model, "every": every, "current": bool(changes),
-               "parrot": bool(settings.get("parrot")), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1),
+               "parrot": any(settings_for(c["settings"], changes).get("parrot") for c in clips), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1),
                "changed": {k: [recorded.get(k), v] for k, v in settings.items() if k in changes and recorded.get(k) != v}}
         done, results = 0.0, []
         for group in runs(clips):
@@ -272,9 +299,10 @@ def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, l
                 if cancelled():
                     raise Cancelled
                 progress(min(1.0, (before + t - start) / total))
-            trace = simulate((f for _, f in pictures(library, group)),
-                             settings_for(group[0]["settings"], changes | {"detector": model}), detector,
-                             detect_s=0.0 if every else seconds, step=step)
+            with closing(pictures(library, group)) as source:  # Windows cannot delete a file that is still open
+                trace = simulate((f for _, f in source), settings_for(group[0]["settings"], changes | {"detector": model}),
+                                 detector, detect_s=0.0 if every else seconds, step=step,
+                                 schedule=schedule_of(library, group, changes | {"detector": model}))
             done += sum(c["duration_s"] for c in group)
             results += [(clip, lines) for clip, lines in zip(group, split(trace, [c["start_s"] for c in group]))]
         for clip, lines in results:
@@ -304,7 +332,7 @@ def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, load
     def ready(name):
         if name not in detectors:
             detectors[name] = loader(name)
-            sample = [f for _, (_, f) in zip(range(7), pictures(library, clips))]
+            sample = first_frames(library, clips)
             seconds[name] = measure(detectors[name], sample) if detect_ms is None else detect_ms / 1000
         return detectors[name]
 
@@ -326,8 +354,11 @@ def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, load
                         raise Cancelled
                     progress(min(1.0, (before + t - start) / (total * (1 if same else 2))))
                 detector = ready(settings["detector"])
-                traces[side].append(simulate((f for _, f in pictures(library, group)), settings, detector,
-                                             detect_s=seconds[settings["detector"]], seed=seed, step=step))
+                with closing(pictures(library, group)) as source:
+                    traces[side].append(simulate((f for _, f in source), settings, detector,
+                                                 detect_s=seconds[settings["detector"]], seed=seed, step=step,
+                                                 schedule=schedule_of(library, group, (base or {}) | (changes if side else {})
+                                                                      | {"detector": settings["detector"]})))
                 done += length
         if same:
             traces[1] = traces[0]
@@ -409,7 +440,7 @@ class Studio:
         self.replay_problem = None
         self.restore = {}
         self.job = None  # the newest rerun: {"id", "model", "running", "progress", "error", "run", "cancel"}
-        self.declined = False  # the owner stopped the automatic recording; wait for the next camera start
+        self.declined = None  # the camera start for which the owner stopped the automatic recording
         self._versions = (-math.inf, None)
 
     # -- recording
@@ -423,6 +454,10 @@ class Studio:
             recorder = Recorder(self.library, self.sim.settings, auto=auto, source=self.sim.source())
             with self.sim.cond:
                 recorder.trace("settings", self.sim.clock(), dict(self.sim.settings))
+                d = self.sim.decision
+                if self.sim.playing and d is not None:
+                    recorder.trace("decision", self.sim.clock(),
+                                   {"state": d.state.value, "stop_cause": d.stop_cause, "reason": d.proposed.reason})
                 self.sim.recorder = self.recorder = recorder
                 self.sim.event("recording", "iPhone recording started by itself" if auto else "recording started")
 
@@ -433,20 +468,19 @@ class Studio:
             used = sending and self.sim.source() == "phone"
             if not used and self.recorder is not None and self.recorder.auto:
                 self.stop_recording()
-            if not sending:
-                self.declined = False
-            elif used and self.recorder is None and not self.declined and self.library.limits["auto_record"]:
+            if used and self.recorder is None and self.declined != self.sim.phone_start \
+                    and self.library.limits["auto_record"]:
                 try:
                     self.record(auto=True)
                 except ValueError as exc:
-                    self.record_problem, self.declined = str(exc), True
+                    self.record_problem, self.declined = str(exc), self.sim.phone_start
 
     def stop_recording(self, by_owner=False):
         with self.lock:
             recorder, self.recorder = self.recorder, None
             if recorder is None:
                 return
-            self.declined = by_owner
+            self.declined = self.sim.phone_start if by_owner else None
             with self.sim.cond:
                 self.sim.recorder = None
                 self.sim.event("recording", "recording stopped")
@@ -569,13 +603,16 @@ class Studio:
                               "times": [round(clip["start_s"] + e["t"], 3) for e in index]})
             out = []
             for run in self.library.runs(clips):
+                settings = {"mode": DEFAULT_MODE, "room_m": 2.0} | clips[0]["settings"] | {k: v[1] for k, v in run["changed"].items()}
                 lines = [x for c in clips if run["id"] == LIVE or run["id"] in c.get("runs", {})
                          for x in self.library.trace(c, run["id"]) if x["kind"] != "settings"]
                 for line in lines:
                     line["t"] = round(line["t"], 3)
                     if "picture_t" in line:
                         line["picture_t"] = round(line["picture_t"], 3)
-                out.append(run | {"lines": lines})
+                out.append(run | {"lines": lines, "scene": {
+                    "config": asdict(mode_config(settings["mode"])), "room_m": settings["room_m"],
+                    "catch_envelope_m": GateLimits().catch_envelope_m}})
         return {"id": clips[0]["recording"], "created": clips[0]["created"], "size": size,
                 "auto": bool(clips[0].get("auto")), "source": clips[0].get("source", "browser"), "clips": shown, "runs": out}
 

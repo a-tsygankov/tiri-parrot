@@ -381,6 +381,8 @@ def summarize(lines, index):
     for line in lines:
         if line["kind"] == "decision":
             out["played"] = True
+            if line.get("again"):  # counted where it happened
+                continue
             out["runs"] += line["state"] == "retreat"
             out["caught"] += line["state"] == "caught"
             out["stops"] += bool(line["stop_cause"]) and line["state"] != "caught"
@@ -491,6 +493,7 @@ class Recorder:
         self.t0 = self.last_t = None  # clock at the first and newest picture
         self.clip = self.writer = self.trace_file = None
         self.previous = None  # (clip id, end on the recording's time line)
+        self.decision = None  # the newest one while play is on; every part begins with it
         self.carry = []  # marks so close to a clip's end that the next clip belongs to them
         self.parts = 0
         self.thread = threading.Thread(target=self._run, name="sim-recorder", daemon=True)
@@ -583,6 +586,8 @@ class Recorder:
             if start - at <= CONTEXT_AFTER:
                 add_mark(self.clip, {**mark, "context": True}, keep)
         self.carry = []
+        if self.decision is not None:
+            self._line({"t": 0.0, "kind": "decision", **self.decision, "again": True})
         self.library.save(self.clip)
 
     def _close(self):
@@ -601,21 +606,28 @@ class Recorder:
     def _trace(self, kind, t, data):
         if kind == "settings":
             self.settings = data
+        if kind == "decision":
+            self.decision = data
+        if kind == "log" and data["event"] == "session" and data["text"] == "play switched off":
+            self.decision = None
         if self.writer is None:
             return
         line = {"t": round(t - self.clip_t0, 3), "kind": kind, **data}
         if "picture_t" in line:
             line["picture_t"] = round(line["picture_t"] - self.clip_t0, 3)
-        self.trace_file.write(json.dumps(line, separators=(",", ":")) + "\n")
-        self.trace_file.flush()
+        self._line(line)
         for reason in self.interest.feed(kind, t, data):
             self._mark(t, reason, "simulator", None)
+
+    def _line(self, line):
+        self.trace_file.write(json.dumps(line, separators=(",", ":")) + "\n")
+        self.trace_file.flush()
 
     def _keep_all(self):
         if self.clip is not None:
             self.clip["keep"] = True
             self.library.save(self.clip)
-        if self.previous is not None:
+        if any(c["recording"] == self.id for c in list(self.library.clips.values())):  # unless deleted already
             self.library.keep(self.id, True)
 
     def _mark(self, t, reason, by, cat):

@@ -11,7 +11,6 @@ export class FrameSender {
   sent = 0;
   recording = false; // the simulator is storing these pictures
   autoDays: number | null = null; // ... by itself, and deletes them after so many days
-  serverUi: string | null = null; // version of the pages the simulator has now
 
   constructor(private readonly video: HTMLVideoElement, private readonly headers: Record<string, string>,
               private readonly onResult: (problem: string | null) => void) {}
@@ -42,13 +41,12 @@ export class FrameSender {
       const jpeg = await new Promise<Blob | null>((done) => this.canvas.toBlob(done, "image/jpeg", 0.85));
       if (jpeg === null) throw new Error("the browser could not encode a picture");
       const reply = await fetch("/api/frame", { method: "POST", body: jpeg, headers: this.headers });
-      const data = await reply.json() as { used?: boolean; long_side?: number; recording?: boolean; auto_days?: number | null; ui?: string | null; replaying?: boolean; error?: string };
+      const data = await reply.json() as { used?: boolean; long_side?: number; recording?: boolean; auto_days?: number | null; replaying?: boolean; error?: string };
       if (!reply.ok) throw new Error(data.error ?? `error ${reply.status}`);
       this.sent += 1;
       this.longSide = data.long_side ?? this.longSide;
       this.recording = data.recording ?? false;
       this.autoDays = data.auto_days ?? null;
-      this.serverUi = data.ui ?? null;
       this.onResult(data.used || data.replaying ? null : "The simulator is using another camera. Choose this one there.");
     } catch (err) {
       this.onResult(err instanceof Error ? err.message : String(err));

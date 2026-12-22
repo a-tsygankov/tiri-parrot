@@ -195,8 +195,7 @@ class ServerTests(unittest.TestCase):
     def test_frame_in_state_and_picture_out(self):
         status, reply = self.ask("POST", "/api/frame", JPEG)
         self.assertEqual(status, 200)
-        self.assertEqual({k: v for k, v in json.loads(reply).items() if k != "ui"},
-                         {"used": True, "long_side": 640, "recording": False, "auto_days": None, "replaying": False})
+        self.assertEqual(json.loads(reply), {"used": True, "long_side": 640, "recording": False, "auto_days": None, "replaying": False})
         self.rig.detector.height = 0.3
         self.assertTrue(self.rig.sim.analyse_next(0))
         self.assertEqual(self.ask("GET", "/api/frame.jpg?seq=1"), (200, JPEG))

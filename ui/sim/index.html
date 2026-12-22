@@ -126,6 +126,7 @@
         Everything stays in <code>local/sim/recordings</code> on this laptop. Sound is never recorded.</p>
       <div class="row"><span id="used"></span><label class="switch"><input type="checkbox" id="auto_record"> Record the iPhone by itself</label>
         <label class="switch"><input type="checkbox" id="repeat"> Repeat replays</label></div>
+      <p id="recordings-problem" class="problem" role="alert" hidden></p>
       <ul id="recordings"></ul>
       <details class="limits">
         <summary>How long recordings last</summary>
@@ -206,8 +207,10 @@
         <h3 id="picture-title"></h3>
         <table><thead><tr><th scope="col">Result of</th><th scope="col">This picture</th><th scope="col">Cat is</th><th scope="col">Took</th></tr></thead><tbody id="picture-results"></tbody></table>
         <p id="robot-now"></p>
-        <h3>Log</h3>
-        <ol id="player-log" class="player-log"></ol>
+        <div class="now">
+        <svg id="player-scene" role="img" aria-label="Top view of the robot and the cat at this picture"></svg>
+        <ol id="player-log" class="player-log" aria-label="Log"></ol>
+        </div>
       </section>
     </div>
     <div class="player-controls" role="group" aria-label="Playback">

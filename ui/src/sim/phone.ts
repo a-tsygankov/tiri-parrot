@@ -1,6 +1,6 @@
 // The page the iPhone opens: its back camera becomes the simulator's camera.
-import { UI_BUILD, UI_VERSION } from "../build-info.js";
 import { FPS, FrameSender, cameraProblem } from "./capture.js";
+import { OWN_ID, short, watchVersion } from "./version.js";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>("video");
@@ -8,8 +8,7 @@ const button = $<HTMLButtonElement>("go");
 const status = $("status");
 const quality = $<HTMLSelectElement>("quality");
 const key = location.hash.slice(1);
-const version = `${UI_VERSION}+${UI_BUILD}`;
-const headers = { "X-Tiri-Key": key, "X-Tiri-Version": version };
+const headers: Record<string, string> = { "X-Tiri-Key": key, "X-Tiri-Version": OWN_ID };
 let stream: MediaStream | null = null;
 let lock: WakeLockSentinel | null = null;
 
@@ -18,7 +17,6 @@ const sender = new FrameSender(video, headers, (problem) => {
   const recording = !sender.recording ? "The laptop is not recording."
     : sender.autoDays !== null ? `The laptop is recording and deletes it ${sender.autoDays === 1 ? "tomorrow" : `after ${sender.autoDays} days`}, unless you keep it there.` : "The laptop is recording.";
   status.textContent = problem ?? `Sending, ${sender.sent} pictures so far. ${recording} Keep this page open.`;
-  $("old").hidden = sender.serverUi === null || sender.serverUi === version;
   status.dataset["tone"] = problem === null ? "ok" : "bad";
 });
 
@@ -64,6 +62,7 @@ async function start(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false, video: { facingMode: { ideal: "environment" }, ...constraints() },
     });
+    headers["X-Tiri-Start"] = String(Date.now()); // tells a new start from a lost connection
     video.srcObject = stream;
     await video.play();
     sender.start();
@@ -88,8 +87,8 @@ quality.addEventListener("change", async () => {
   }
   showCamera();
 });
-$("reload").addEventListener("click", () => location.reload());
-$("version").textContent = `Page version ${UI_VERSION} (${UI_BUILD.slice(0, 7)})`;
+watchVersion();
+$("version").textContent = `Page version ${short(OWN_ID)}`;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && stream !== null) {
     void video.play();

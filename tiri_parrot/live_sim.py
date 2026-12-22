@@ -56,6 +56,7 @@ SOURCES = ("browser", "phone")
 VIEWS = ("front-camera", "room-camera")
 VERDICTS = ("missed", "false", "good")
 VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,60}$")
+SHARED_FILES = ("dist/build-info.js", "dist/update.js", "dist/version.json")  # both pages need them
 DETECTORS = ("rtdetr", "yolox-tiny", "yolox-nano")
 
 
@@ -124,6 +125,7 @@ class LiveSim:
         self.compare_at = 0.0
         self.received = {s: deque(maxlen=30) for s in (*SOURCES, "replay")}  # arrival times
         self.replaying = False  # pictures come from a recording; the cameras are ignored
+        self.phone_start = 0  # changes with every start of the camera: sent by the page, else the stops are counted
         self.phone_version = None  # of the page on the iPhone, as it said with its last picture
         self.recorder = None  # gets every original picture and trace line, see sim_recordings.Recorder
         self.numbers = 0
@@ -312,7 +314,8 @@ class LiveSim:
                    target=None if target is None else place(target.current_box()),
                    status=classify(obs, limits.min_confidence, limits.absence_sources).value,
                    confidence=round(obs.confidence, 3), distance_m=obs.distance_m,
-                   closing_speed_mps=obs.closing_speed_mps, tracks=len(self.estimator.tracks))
+                   closing_speed_mps=obs.closing_speed_mps, bearing_deg=obs.bearing_deg,
+                   offset_m=round(self.offset_m, 3), tracks=len(self.estimator.tracks))
 
     def _compare(self, detector, settings, sequence, clean, parrot_detections):
         """Run the same model on the clean version of the picture just analysed, and keep score."""
@@ -487,6 +490,8 @@ class LiveSim:
         """The iPhone page said that its camera is off."""
         with self.cond:
             self.received["phone"].clear()
+            if isinstance(self.phone_start, int):
+                self.phone_start += 1
 
     def cut(self):
         """The next picture has nothing to do with the last one: start tracking and play afresh."""
@@ -657,7 +662,7 @@ class BaseHandler(BaseHTTPRequestHandler):
         recording = recorder is not None
         self.reply(200, {"used": used, "long_side": 1280 if sim.settings["parrot"] or recording else 640,
                          "recording": recording, "auto_days": recorder.library.limits["auto_days"] if recording and recorder.auto else None,
-                         "replaying": sim.replaying, "ui": ui_release()})
+                         "replaying": sim.replaying})
 
 
 class LocalHandler(BaseHandler):
@@ -677,7 +682,7 @@ class LocalHandler(BaseHandler):
         path, sim = url.path, self.server.sim
         if path == "/":
             return self.static("sim/index.html")
-        if path in ("/sim/sim.css", "/icons/icon-192.png", "/dist/build-info.js") or (path.startswith("/dist/sim/") and path.endswith(".js")):
+        if path in ("/sim/sim.css", "/icons/icon-192.png", *(f"/{name}" for name in SHARED_FILES)) or (path.startswith("/dist/sim/") and path.endswith(".js")):
             return self.static(path.lstrip("/"))
         if path == "/api/state":
             return self.stream()
@@ -779,7 +784,8 @@ class PhoneHandler(BaseHandler):
     nothing but the page itself and, with the key from the QR code, sending frames."""
 
     FILES = {"/": "sim/phone.html", "/sim/sim.css": "sim/sim.css", "/dist/sim/phone.js": "dist/sim/phone.js",
-             "/dist/sim/capture.js": "dist/sim/capture.js", "/dist/build-info.js": "dist/build-info.js"}
+             "/dist/sim/capture.js": "dist/sim/capture.js", "/dist/sim/version.js": "dist/sim/version.js"}
+    FILES |= {f"/{name}": name for name in SHARED_FILES}
 
     def do_GET(self):
         relative = self.FILES.get(urlsplit(self.path).path)
@@ -799,6 +805,9 @@ class PhoneHandler(BaseHandler):
                 return self.reply(404, {"error": "no such command"})
             version = self.headers.get("X-Tiri-Version", "")
             self.server.sim.phone_version = version if VERSION.match(version) else None
+            start = self.headers.get("X-Tiri-Start", "")
+            if VERSION.match(start):
+                self.server.sim.phone_start = start
             return self.take_frame(body, "phone")
         except ValueError as exc:
             return self.reply(400, {"error": str(exc)})

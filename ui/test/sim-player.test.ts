@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RunView, around, comparison, differences, events, holes, log, nearest, pictures, runName } from "../src/sim/player-model.js";
+import { RunView, around, comparison, differences, events, holes, log, nearest, pictures, runName, sceneAt } from "../src/sim/player-model.js";
 import type { Counts, Detail, ResultLine, Run, TraceLine } from "../src/sim/types.js";
 
 const counts: Counts = { analysed: 4, found: 3, confidence_sum: 2.7, lost: 0, runs: 0, caught: 0, stops: 0, played: false, ms: 100 };
-const run = (lines: TraceLine[], more: Partial<Run> = {}): Run & { lines: TraceLine[] } => ({
+const scene = { config: { freeze_distance_m: 1.2, freeze_release_m: 1.5, retreat_trigger_m: 2, invite_distance_m: 2.5, approach_mps: 0.05,
+  pounce_freeze_mps: null, disengage_s: 20 }, room_m: 2, catch_envelope_m: 0.8 };
+const run = (lines: TraceLine[], more: Partial<Run> = {}): Detail["runs"][number] => ({
+  scene,
   id: "live", model: "rtdetr", created: 0, every: false, current: false, changed: {}, parrot: false, detect_ms: null, clips: 1, summary: counts, lines, ...more });
 const result = (picture_t: number, found: boolean): ResultLine => ({
   kind: "result", t: picture_t + 0.1, picture_t, ms: 100, found, best: found ? 0.9 : 0, boxes: found ? [[0.4, 0.4, 0.2, 0.2, 0.9]] : [],
@@ -43,6 +46,14 @@ test("events leave out flicker and name what the robot did", () => {
     ["2.0", "Cat found"], ["3.0", "Robot runs away"], ["5.0", "Marked: you kept it"], ["7.0", "Cat no longer found"], ["7.2", "Robot stops: lost sight of the cat"]]);
   assert.deepEqual([1, 3.2, 4, 7.5, 9].map((t) => view.stateAt(t)), [null, "retreat", "pause", "fault", null]);
   assert.deepEqual(log(view), [{ t: 8, text: "play switched off" }]);
+});
+
+test("the top view follows the recorded robot, when it was recorded", () => {
+  const shots = pictures(detail([0, 0.1]));
+  const view = new RunView(run([{ kind: "decision", t: 0, state: "retreat", stop_cause: null, reason: "burst" }, { ...result(0.1, true), offset_m: 0.4, bearing_deg: 10 }]), shots);
+  const top = sceneAt(view, 1, 0.1)!;
+  assert.deepEqual([top.robot.offset_m, top.play.decision?.state, top.observation?.distance_m, top.observation?.bearing_deg], [0.4, "retreat", 2, 10]);
+  assert.equal(sceneAt(new RunView(run([result(0.1, true)]), shots), 1, 0.1), null);
 });
 
 test("differences between two results", () => {

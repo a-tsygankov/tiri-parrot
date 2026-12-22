@@ -1,7 +1,7 @@
 // The recording player: exact scrubbing, every model's result for each picture, reruns and comparison.
-import { STATE_COLOURS } from "./draw.js";
+import { STATE_COLOURS, scene } from "./draw.js";
 import {
-  RunView, around, comparison, confidence, differences, events, holes, lastAt, log, nearest, pictures,
+  RunView, around, comparison, confidence, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
@@ -10,7 +10,7 @@ import type { Detail, SimState } from "./types.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 const GUTTER = 118, CACHE = 120, AHEAD = 12;
-const FIRST = "#3ccf7a", OTHER = "#ff9f5a", MUTED = "#a6adbd", LINE = "#363b49";
+const FIRST = "#00a888", OTHER = "#e76624", HELD = "#9887ef", MUTED = "#a6adbd", LINE = "#363b49";
 const EVENT_SIGNS: Record<PlayerEvent["kind"], string> = { cat: "🐾", robot: "▶", stop: "■", mark: "★", settings: "⚙" };
 
 export class Player {
@@ -32,8 +32,9 @@ export class Player {
   private job: SimState["rerun"] = null;
 
   constructor(private readonly post: Post, private readonly replay: (id: string, from: number) => void) {
+    $("player-scene").setAttribute("viewBox", "-3.4 -3.7 6.8 6");
     $("player-close").addEventListener("click", () => this.box.close());
-    this.box.addEventListener("close", () => { this.playing = false; this.images.clear(); });
+    this.box.addEventListener("close", () => { this.setPlaying(false); this.images.clear(); });
     $("player-replay").addEventListener("click", () => {
       this.box.close();
       this.replay(this.detail!.id, this.playhead);
@@ -74,6 +75,8 @@ export class Player {
     this.images.clear();
     if (!await this.fetch(id)) return;
     if (!this.box.open) this.box.showModal();
+    $("whole").focus({ preventScroll: true }); // so that the keys work at once
+    if (!this.job?.running) $("rerun-text").textContent = "";
     this.box.scrollTop = 0;
     const at = clip === null ? 0 : this.shots.findIndex((p) => p.clip === clip && p.i === i);
     this.choose(this.first, this.views.at(-1)!.run.id === "live" ? "" : this.views.at(-1)!.run.id);
@@ -108,8 +111,10 @@ export class Player {
   }
 
   private problem(text: string | null): void {
-    $("player-problem").hidden = text === null;
-    $("player-problem").textContent = text;
+    for (const id of ["player-problem", "recordings-problem"]) { // the second one is visible while the player is closed
+      $(id).hidden = text === null || (id === "recordings-problem") === this.box.open;
+      $(id).textContent = text;
+    }
   }
 
   private kept(): boolean {
@@ -157,9 +162,11 @@ export class Player {
       return item;
     }));
     $("legend").innerHTML = `<span style="--c:${FIRST}">${view.name}</span>${second ? `<span style="--c:${OTHER}">${second.name}</span>` : ""}
-      <span style="--c:#7fa6ff">Position held by the tracker</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+      <span style="--c:${HELD}">Position held by the tracker</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+    this.drawnMarkers = "";
     this.draw();
     this.describe(this.wanted);
+    if (this.box.open && !this.box.contains(document.activeElement)) $("whole").focus({ preventScroll: true }); // the button is gone
   }
 
   private async remove(id: string): Promise<void> {
@@ -306,6 +313,9 @@ export class Player {
     $("live-badge").dataset["on"] = String(analysed);
     const state = this.view(this.first)!.stateAt(shot.t);
     $("robot-now").textContent = state === null ? "Robot: play was off." : `Robot: ${state}.`;
+    const top = sceneAt(this.view(this.first)!, i, shot.t);
+    $("player-scene").toggleAttribute("hidden", top === null);
+    if (top) $("player-scene").innerHTML = scene(top);
     const line = lastAt(this.log, shot.t + 0.05, (x) => x.t), list = $("player-log");
     [...list.children].forEach((el, n) => el.classList.toggle("on", n === line));
     const on = list.children[line] as HTMLElement | undefined;
@@ -411,7 +421,11 @@ export class Player {
     c.font = "12px system-ui, sans-serif";
     c.textBaseline = "middle";
     const x = (t: number): number => GUTTER + (t - from) / (to - from) * (width - GUTTER);
-    const label = (text: string, y: number, colour = MUTED): void => { c.fillStyle = colour; c.fillText(text, 6, y); };
+    const label = (text: string, y: number, colour?: string): void => {
+      if (colour) { c.fillStyle = colour; c.fillRect(6, y - 5, 10, 10); }
+      c.fillStyle = MUTED;
+      c.fillText(text, colour ? 22 : 6, y);
+    };
     const low = Math.max(0, lastAt(this.shots, from, (p) => p.t)), high = Math.min(this.shots.length - 1, lastAt(this.shots, to, (p) => p.t) + 1);
 
     // which pictures were analysed while recording
@@ -430,7 +444,7 @@ export class Player {
       label(modelName(view.run.model), y + tall / 2, colour);
       c.fillStyle = "#161922";
       c.fillRect(GUTTER, y, width - GUTTER, tall);
-      const step = near ? Math.max(2, Math.min(12, (width - GUTTER) / Math.max(1, high - low) - 1)) : 1.2;
+      const step = near ? Math.max(2, Math.min(12, (width - GUTTER) / Math.max(1, high - low) - 2)) : 1.2;
       for (let i = Math.max(0, lastAt(view.results, from, (r) => r.picture_t)); i < view.results.length && view.results[i]!.picture_t <= to; i++) {
         const r = view.results[i]!, at = x(r.picture_t);
         if (at < GUTTER) continue;
@@ -445,8 +459,8 @@ export class Player {
       if (band.to < from || band.from > to) continue;
       const a = Math.max(GUTTER, x(band.from)), b = Math.min(width, x(Math.min(band.to, to)));
       c.fillStyle = STATE_COLOURS[band.value] ?? "#666";
-      c.fillRect(a, y, Math.max(1, b - a), 14);
-      if (near && b - a > 52) {
+      c.fillRect(a, y, Math.max(1, b - a - (near ? 2 : 0)), 14);
+      if (b - a > 60) {
         c.fillStyle = "#12141a";
         c.fillText(band.value, a + 5, y + 7.5);
       }
@@ -491,7 +505,7 @@ export class Player {
       const main = list.find((e) => e.kind === "mark") ?? list.find((e) => e.kind === "stop") ?? list[0]!;
       button.dataset["kind"] = main.kind;
       button.textContent = list.length > 1 ? String(list.length) : EVENT_SIGNS[main.kind];
-      button.setAttribute("aria-label", text);
+      button.setAttribute("aria-label", list.length > 1 ? `${list.length} events: ${text}` : text);
       button.style.left = `${x}px`;
       const show = (): void => this.tip(x, row.offsetTop, text);
       button.addEventListener("pointerenter", show);
@@ -507,6 +521,9 @@ export class Player {
   render(s: SimState): void {
     const before = this.job;
     this.job = s.rerun;
+    if (before?.running && s.rerun && !s.rerun.running && !this.box.open && s.rerun.error !== null && s.rerun.error !== "cancelled") {
+      this.problem(`Running ${modelName(s.rerun.model)} again failed: ${s.rerun.error}.`);
+    }
     if (!this.box.open) return;
     const models = s.detectors.map((d) => `<option value="${d.name}" ${d.problem ? "disabled" : ""}>${modelName(d.name)}${d.problem ? ", not installed" : ""}</option>`).join("");
     const select = $<HTMLSelectElement>("rerun-model");

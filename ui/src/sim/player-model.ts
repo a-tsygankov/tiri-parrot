@@ -1,6 +1,7 @@
 // What the player shows, worked out from a recording. No page access here, so node can test it.
 import { eventText, stopText } from "./explain.js";
 import { modelName, percent, reasonText } from "./recordings-text.js";
+import type { SceneInput } from "./draw.js";
 import type { Counts, Detail, Mark, ResultLine, Run, TraceLine } from "./types.js";
 
 export const GAP_S = 2; // the camera paused, or parts in between were deleted
@@ -39,7 +40,7 @@ export class RunView {
   readonly name: string;
   private readonly byPicture = new Map<number, ResultLine>();
 
-  constructor(readonly run: Run & { lines: TraceLine[] }, private readonly shots: readonly Picture[]) {
+  constructor(readonly run: Detail["runs"][number], private readonly shots: readonly Picture[]) {
     this.name = runName(run);
     this.lines = [...run.lines].sort((a, b) => a.t - b.t);
     this.states = this.bands();
@@ -78,11 +79,22 @@ export class RunView {
       const off = x.kind === "log" && x.event === "session" && x.text === "play switched off";
       if (x.kind !== "decision" && !off) continue;
       const last = out.at(-1);
+      if (x.kind === "decision" && x.again && last?.to === Infinity && last.value === x.state) continue;
       if (last && last.to > x.t) last.to = x.t;
       if (x.kind === "decision") out.push({ from: x.t, to: Infinity, value: x.state });
     }
     return out;
   }
+}
+
+/** The top view for a picture, or null when the recording does not say where the robot was. */
+export function sceneAt(view: RunView, picture: number, t: number): SceneInput | null {
+  const r = view.at(picture)?.result, s = view.run.scene;
+  if (r?.offset_m === undefined) return null;
+  const state = view.stateAt(t);
+  return { config: s.config, limits: { catch_envelope_m: s.catch_envelope_m }, robot: { offset_m: r.offset_m }, settings: { room_m: s.room_m },
+    play: { decision: state === null ? null : { state } }, cat_status: r.status,
+    observation: { distance_m: r.distance_m, closing_speed_mps: r.closing_speed_mps, bearing_deg: r.bearing_deg ?? null } };
 }
 
 export function runName(run: Run): string {
@@ -116,7 +128,7 @@ export function events(view: RunView, marks: readonly Mark[]): PlayerEvent[] {
   }
   for (const x of view.lines) {
     if (x.kind === "error") out.push({ t: x.t, kind: "stop", title: "Recognition failed" });
-    if (x.kind !== "decision") continue;
+    if (x.kind !== "decision" || x.again) continue;
     const title = STATE_EVENTS[x.state];
     if (x.stop_cause && x.state !== "caught") out.push({ t: x.t, kind: "stop", title: `Robot stops: ${stopText(x.stop_cause)}` });
     else if (title) out.push({ t: x.t, kind: "robot", title });

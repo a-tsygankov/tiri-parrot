@@ -118,7 +118,7 @@ Each press saves that picture and what the model said to `local\sim\marks` on th
 - **Keep all of it** for the whole recording, or
 - **Keep** later, in the list or in the player.
 
-**Stop recording** ends the recording and leaves the camera running. It starts again the next time you start the camera on the phone. To switch this off, untick **Record the iPhone by itself** under **Recordings**.
+**Stop recording** ends the recording and leaves the camera running. It starts again the next time you start the camera on the phone, not after a lost connection. To switch this off, untick **Record the iPhone by itself** under **Recordings**.
 
 The laptop's camera and video files are recorded only when you press **Record**.
 
@@ -141,8 +141,8 @@ Each recording shows its clearest pictures of the cat and what was found: how of
 
 ![The player with two results for the same picture](images/sim/player.jpg)
 
-- **Picture:** the green box is the result under **Show**, the dashed orange box the one under **Compare with**. A faded box is older: that model did not analyse this picture. The sign at the top left says whether the picture was analysed live or skipped.
-- **Table on the right:** what every model said about exactly this picture. Below it is the log. Click a line to go there.
+- **Picture:** the teal box is the result under **Show**, the dashed orange box the one under **Compare with**. A faded box is older: that model did not analyse this picture. The sign at the top left says whether the picture was analysed live or skipped.
+- **Table on the right:** what every model said about exactly this picture. Below it is a view from above, with the robot, its distance rings and the cat at that moment, and the log. Click a line of the log to go there.
 - **Round signs:** the main events. Point at one to read it, click it to go there. A number means several events close together.
 - **Upper strip:** the whole recording. White ticks are pictures analysed live. Bars show how sure the model was: coloured means cat found, grey means not found. The colours at the bottom are the robot's states.
 - **Lower strip:** the seconds around the white line, with every single picture. Drag in it for exact positions, and set its length with **Zoom**.

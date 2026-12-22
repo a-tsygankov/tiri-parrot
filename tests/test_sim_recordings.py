@@ -308,6 +308,34 @@ class CompareTests(Folder):
         self.library.delete(name)
         self.assertEqual(list(self.folder.glob("*r-*")), [])
 
+    def test_a_rerun_follows_settings_changed_while_recording(self):
+        recorder = Recorder(self.library, self.settings, clip_seconds=5)
+        for i in range(100):
+            recorder.frame(Frame(picture(box(2.0)), i / 10, i, None, 64, 48))
+            if i == 30:
+                recorder.trace("settings", 3.0, self.settings | {"cat_height_m": 0.5})
+        recorder.stop()
+        run = rerun(self.library, recorder.id, "rtdetr", detect_ms=50, loader=lambda n: PaintedDetector())
+        lines = [x for c in self.library.get(recorder.id) for x in self.library.trace(c, run) if x["kind"] == "result"]
+        far = [round(x["distance_m"] - x["offset_m"], 1) for x in lines]
+        self.assertEqual((far[20], far[60], far[90]), (2.0, 4.0, 4.0))
+
+    def test_every_part_knows_what_the_robot_was_doing(self):
+        recorder = Recorder(self.library, self.settings, clip_seconds=5)
+        recorder.trace("decision", 0.0, {"state": "observe", "stop_cause": None, "reason": "watching"})
+        for i in range(100):
+            recorder.frame(Frame(picture(0.2), i / 10, i, None, 64, 48))
+            if i == 20:
+                recorder.trace("decision", 2.0, {"state": "retreat", "stop_cause": None, "reason": "burst"})
+        recorder.flush()
+        self.library.delete(f"{recorder.id}-000")
+        recorder.keep_all()  # with nothing finished left to keep
+        recorder.stop()
+        self.assertIsNone(recorder.problem)
+        (clip,) = self.library.get(recorder.id)
+        self.assertEqual([x["state"] for x in self.library.trace(clip)], ["retreat"])
+        self.assertEqual((clip["keep"], clip["summary"]["played"], clip["summary"]["runs"]), (True, True, 0))
+
     def test_a_cancelled_rerun_leaves_nothing(self):
         name = self.record(3)
         with self.assertRaises(sim_replay.Cancelled):
@@ -410,6 +438,8 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((live["id"], again["id"], again["model"]), ("live", self.studio.job["run"], "yolox-nano"))
         self.assertEqual(again["changed"], {"max_age_s": [1.0, 0.5]})  # the camera's own values stay as recorded
         self.assertEqual(again["summary"]["found"], len(detail["clips"][0]["times"]))
+        self.assertEqual(again["scene"]["room_m"], 2.0)
+        self.assertIn("offset_m", next(x for x in live["lines"] if x["kind"] == "result"))
         self.assertEqual({x["kind"] for x in again["lines"]}, {"result", "decision", "log"})
         json.dumps([self.sim.state() | self.studio.state(), detail])
 
@@ -439,8 +469,10 @@ class StudioTests(unittest.TestCase):
         self.studio.stop_recording(by_owner=True)
         phone(0.5)
         self.assertIsNone(self.studio.recorder)
+        time.sleep(5.2)  # the connection was lost for a while: still the same start
+        phone(0.5)
+        self.assertIsNone(self.studio.recorder)
         self.sim.phone_stopped()
-        self.wait(lambda: not self.studio.declined)
         phone(0.5)
         self.studio.keep_moment(everything=True)
         name = self.studio.recorder.id

@@ -69,7 +69,7 @@ button.danger { background: #7a1f24; border-color: var(--bad); }
 #mark-note { color: var(--muted); font-size: 13px; }
 
 #scene { display: block; width: 100%; height: min(46vh, 420px); border-radius: 8px; background: #161922; }
-#scene text { fill: var(--muted); font-size: .15px; }
+#scene text, #player-scene text { fill: var(--muted); font-size: .15px; }
 .states { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .states li { padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .states li.on { background: var(--state, var(--accent)); border-color: transparent; color: #0b1020; font-weight: 700; }
@@ -146,18 +146,20 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 .player-head h2 { flex: 1; margin: 0; font-size: 17px; } .player .problem { margin: 0 0 10px; }
 .player-top { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 14px; }
 .player .picture { height: clamp(260px, calc(100dvh - 430px), 900px); }
-.player .picture rect { stroke-width: 3; } .player .shown rect { stroke: #3ccf7a; } .player .second rect { stroke: #ff9f5a; stroke-dasharray: 9 5; }
-.player .held rect { stroke: #7fa6ff; stroke-dasharray: 2 5; }
+.player .picture rect { stroke-width: 3; } .player .shown rect { stroke: #00a888; } .player .second rect { stroke: #e76624; stroke-dasharray: 9 5; }
+.player .held rect { stroke: #9887ef; stroke-dasharray: 2 5; }
 .live-badge { position: absolute; left: 8px; top: 8px; padding: 3px 10px; border-radius: 4px; font-size: 13px; background: #000b; color: var(--muted); }
 .live-badge[data-on="true"] { background: #e8eaf0; color: #12141a; font-weight: 600; }
 .this-picture { display: flex; flex-direction: column; min-height: 0; height: clamp(260px, calc(100dvh - 430px), 900px); overflow-y: auto; }
 .player table { border-collapse: collapse; font-size: 14px; } .this-picture table { width: 100%; }
 .player th, .player td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; font-weight: 400; }
 .player thead th { color: var(--muted); font-size: 13px; } .player small { display: block; font-size: 12px; color: var(--muted); }
-.player .faded td { color: var(--muted); } .player th.first { color: #3ccf7a; } .player th.other { color: #ff9f5a; }
+.player .faded td { color: var(--muted); } .player th.first::before, .player th.other::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: #00a888; } .player th.other::before { background: #e76624; }
 #runs thead th { min-width: 150px; font-weight: 600; } #runs .row { margin: 6px 0 0; } #runs button { min-height: 32px; padding: 0 10px; font-weight: 400; color: var(--text); }
-#robot-now { margin: 10px 0 14px; }
-.player-log { position: relative; flex: 1; min-height: 120px; overflow-y: auto; font-size: 13px; }
+#robot-now { margin: 8px 0 6px; }
+.now { flex: 1; min-height: 130px; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
+#player-scene { display: block; width: 100%; height: 170px; border-radius: 8px; background: #161922; }
+.player-log { position: relative; min-height: 0; overflow-y: auto; font-size: 13px; }
 .player-log button { width: 100%; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 .player-log button:hover { background: #303545; } .player-log .on button { background: #2a3658; }
 .player-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 8px; } .player-controls output { margin-left: auto; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }

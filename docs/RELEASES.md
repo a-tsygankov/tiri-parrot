@@ -49,5 +49,7 @@ The service worker never caches `/api/` (status, STOP, arming, WebSocket, video,
 - `cd ui && npm test` (service worker lifecycle, version check, notice rules) and `python -m unittest discover -s tests -v` (headers, diagnostics, version consistency).
 - CI container smoke test: `/version.json` is `no-store` and matches `ui/package.json` plus the commit; `/api/v1/version` reports the same build; `/sw.js` carries the release.
 - UI audit (overflow, 44 px targets, names, WCAG AA contrast, focus ring, STOP visible) at 375/390/430, landscape and desktop: `node ui/tools/ui-audit-check.mjs [outDir]` (not in CI).
+- Simulator audit (axe-core rules, overflow, target sizes, player keys) on phone and desktop sizes: `PYTHON=.venv/bin/python node ui/tools/sim-audit-check.mjs [outDir]` (not in CI).
+- The simulator pages compare their version with `dist/version.json` at start, on return to the page and on reconnect, and show a notice when it differs. They are not installable: the simulator runs only on the owner's computer.
 - Browser test of the update flow with two builds: `node ui/tools/pwa-update-check.mjs` (Chromium via Playwright, not run in CI). Record the result in [JOURNAL.md](JOURNAL.md).
 - Not yet verified: iOS Safari, an installed standalone app on a phone, and a real deployment on the Home Assistant box. A green CI build is not evidence of deployment; after deploying, check `/version.json` and `/api/v1/version` on the box.
