@@ -57,6 +57,19 @@ About once a second the same model also looks at the clean version of the same p
 - Wi-Fi delay does not count as age, here or in the robot code: ARStream frames carry no capture time, so both measure from arrival. The robot simply reacts late.
 - Only a recording from the robot can confirm the estimates: `python -m tiri_parrot.video record --live` (docs/VIDEO.md).
 
+### What it costs on real cat clips
+
+Share of pictures usable for play (a tracked cat at 60 % or more), with the share where the model alone found a cat at 40 % or more in brackets. Measured on 2026-12-22 with `scripts/eval_real_clips.py --parrot PRESET` on stock clips, not robot footage.
+
+| Picture | RT-DETR, 12 clips | YOLOX-Tiny, 24 clips |
+|---|---|---|
+| clean | 73 % (74 %) | 57 % (56 %) |
+| daylight | 58 % (66 %) | 51 % (53 %) |
+| lamp light | 57 % (68 %) | 46 % (49 %) |
+| dim evening | 55 % (74 %) | 16 % (15 %) |
+
+The RT-DETR clips are the first 12 of the 24, so compare down a column, not across. The clips have no frame labels, so a box on the wrong thing also counts as a cat; that may explain why RT-DETR finds as many in dim evening as on clean pictures, with less confidence.
+
 ## Trying recognition
 
 1. Start a camera and check the boxes. Dashed white is what the model found on this frame, green is the tracked cat, yellow is another tracked cat.
@@ -80,7 +93,7 @@ The page shows the sound level and marks loud sounds in the log. The robot does 
 
 ## Not verified yet
 
-A real iPhone (Safari's camera on a self-signed page, picture orientation, Camo and the other webcam apps) and frame rates on Andrey's laptop. Tested so far in Chromium with a real cat clip as a fake camera.
+A real iPhone (Safari's camera on a self-signed page, picture orientation, Camo and the other webcam apps) and the full age of results with a real camera on Andrey's laptop. Recognition alone takes there (i9-13900H, median of 20 runs at 640x480): RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms. Tested so far in Chromium with a real cat clip as a fake camera.
 
 ## Next steps
 
