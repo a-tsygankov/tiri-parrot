@@ -128,6 +128,11 @@ class RuleTests(unittest.TestCase):
         gaps = self.numbers(rule_on_average_average=0.3)([[cat(0.35)], [], [cat(0.35)], [], [cat(0.35)]])
         self.assertEqual([s for s, _ in gaps], ["unknown"] * 5)  # a picture without a find counts as 0
 
+    def test_another_thing_there_counts_against_the_average(self):
+        steps = [([cat(0.35)], Scene(0.5, (Detection("dog", 0.3, PLACE),)))] * 4
+        self.assertEqual(self.numbers(rule_on_average_average=0.3)(steps)[-1][0], "likely")
+        self.assertEqual(self.numbers(rule_on_average_average=0.3, rule_on_average_against=0.5)(steps)[-1][0], "unknown")
+
     def test_other_tracking_numbers_only_make_likely_cats(self):
         """Two finds of 45 % are sure by tracking alone. With less weight on the past they are not; with a lower start 30 % are likely."""
         self.assertEqual([s for s, _ in judge([], [[cat(0.45)]] * 3)], ["unknown", "present", "present"])
@@ -430,7 +435,8 @@ class ReplayTests(Folder):
             with contextlib.redirect_stdout(out):
                 sim_replay.main(["--folder", str(self.folder), "rules", name, choice, "--run", run])
             self.assertIn("likely in", out.getvalue())
-        made = next(r["id"] for r in (x := sim_replay.Library(self.folder)).runs(x.get(name)) if r.get("reused"))
+        library = sim_replay.Library(self.folder)
+        made = next(r["id"] for r in library.runs(library.get(name)) if r.get("reused"))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             sim_replay.main(["--folder", str(self.folder), "trace", name, "--run", made])

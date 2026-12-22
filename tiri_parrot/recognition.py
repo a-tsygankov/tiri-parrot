@@ -156,11 +156,16 @@ class OnAverage(Rule):
     seconds: float = number(1.0, 0.3, 4.0, "Over how long (s)", 0.1)
     average: float = number(0.4, 0.15, 0.6, "Average needed")
     pictures: float = number(3, 2, 20, "At least this many pictures", 1)
+    against: float = number(0.0, 0.0, 1.0, "Counts against it: share of another thing's confidence there")
+
+    def worth(self, confidence, box, scene):
+        other = max((o.confidence for o in scene.others if iou(o.bbox, box) >= 0.5), default=0.0) if self.against else 0.0
+        return max(0.0, confidence - self.against * other)
 
     def limit(self, look):
         if look.box is None:
             return None
-        box, total, n = look.box, look.confidence, 1
+        box, total, n = look.box, self.worth(look.confidence, look.box, look.scene), 1
         for past in reversed(look.past):
             if look.t - past.t > self.seconds:
                 break
@@ -168,7 +173,7 @@ class OnAverage(Rule):
             n += 1
             if here:
                 best = max(here, key=lambda d: d.confidence)
-                box, total = best.bbox, total + best.confidence
+                box, total = best.bbox, total + self.worth(best.confidence, best.bbox, past.scene)
         return min(look.confidence, 0.59) if n >= self.pictures and total / n >= self.average else None
 
 

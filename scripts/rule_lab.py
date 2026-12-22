@@ -2,6 +2,7 @@
 
     python scripts/rule_lab.py score FOLDER "Flexible" my-set.json --model rtdetr
     python scripts/rule_lab.py search FOLDER --model rtdetr --tries 400 --out results/
+    python scripts/rule_lab.py pick FOLDER --model rtdetr --out results/
     python scripts/rule_lab.py trace FOLDER "Flexible" --model rtdetr --out trace.jsonl
 
 FOLDER holds truth.json and one <model>-<look>.jsonl per model and picture quality, see
@@ -139,6 +140,50 @@ def short(settings):
     return ", ".join(f"{r.id}({', '.join(f'{f.name}={getattr(r, f.name):g}' for f in fields(r))})" for r in REGISTRY.make(settings)) or "none"
 
 
+def false_share(got):
+    """Share of the pictures without a cat that count nevertheless."""
+    return got["sure_wrong_none"] + got["likely_wrong_none"]
+
+
+def simpler(settings, start, test, worth):
+    """Leaves out every rule, and puts back every number, that does not earn `worth` points."""
+    points, plain = start, REGISTRY.settings()
+    for key in sorted(settings, key=lambda k: not isinstance(settings[k], bool)):
+        if settings[key] == plain[key]:
+            continue
+        less = settings | {key: plain[key]}
+        got = test(less)
+        if got is not None and got >= points - worth:
+            settings, points = less, got
+    return settings
+
+
+BUDGETS = (0.0, 0.01, 0.02, 0.05)  # how many more pictures without a cat may count than with the fixed limit
+
+
+def pick(folder, model, out, jobs):
+    """For each budget the best set found, made simpler, and what it does on the films kept aside."""
+    rows = [json.loads(line) for line in open(Path(out) / f"{model}-search.jsonl", encoding="utf-8")]
+    fixed = score(folder, model, REGISTRY.settings(), "tune")
+    chosen = {}
+    for budget in BUDGETS:
+        limit = false_share(fixed) + budget + 1e-9
+        best = max((r for r in rows if false_share(r["tune"]) <= limit), key=lambda r: r["tune"]["points"])
+
+        def test(settings, limit=limit):
+            got = score(folder, model, settings, "tune")
+            return got["points"] if false_share(got) <= limit else None
+        chosen[f"at most {budget * 100:g} points more false"] = simpler(best["settings"], best["tune"]["points"], test, 0.002)
+    sets = REGISTRY.presets | chosen
+    with Pool(jobs) as pool, open(Path(out) / f"{model}-picked.jsonl", "w", encoding="utf-8") as log:
+        todo = [(folder, model, s, split) for s in sets.values() for split in ("tune", "hold")]
+        got = [g for _, g in pool.map(_job, todo)]
+        for n, (name, settings) in enumerate(sets.items()):
+            row = {"model": model, "name": name, "rules": short(settings), "settings": settings, "tune": got[2 * n], "hold": got[2 * n + 1]}
+            log.write(json.dumps(row) + "\n")
+            yield row
+
+
 def _job(args):
     folder, model, settings, split = args
     return settings, score(folder, model, settings, split)
@@ -186,7 +231,7 @@ def search(folder, model, tries, seed, jobs, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("score", "search", "trace"))
+    parser.add_argument("what", choices=("score", "search", "pick", "trace"))
     parser.add_argument("folder")
     parser.add_argument("rules", nargs="*", help="built-in names or saved files")
     parser.add_argument("--model", required=True)
@@ -200,6 +245,13 @@ def main():
         Path(args.out).mkdir(parents=True, exist_ok=True)
         for points, name, _s, got in search(args.folder, args.model, args.tries, args.seed, args.jobs, args.out)[:10]:
             print(f"{points:.3f}  sure {got['sure_right']:.3f} likely {got['likely_right']:.3f}  {name}")
+        return 0
+    if args.what == "pick":
+        for row in pick(args.folder, args.model, args.out, args.jobs):
+            for split in ("tune", "hold"):
+                g = row[split]
+                print(f"{split} {g['points']:.3f}  sure {g['sure_right']:.3f}  likely {g['likely_right']:.3f}  false sure {g['sure_wrong_none']:.3f}"
+                      f"  false likely {g['likely_wrong_none']:.3f}  lost {g['lost_per_100']:.1f}  {row['name']}" + (f": {row['rules']}" if split == "tune" else ""))
         return 0
     for name in args.rules:
         settings = REGISTRY.load(name)
