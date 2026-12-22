@@ -26,7 +26,7 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 | `short_gap` | takes the cat to be where it was when nothing is found | `seconds` 0.4 |
 | `other_thing` | raises on a screen (television, laptop, phone) and where another class is more likely | `confidence` 0.6 |
 | `whole_picture` | raises for boxes that cover much of the picture | `share` 0.5, `confidence` 0.6 |
-| `next_picture` | a new cat is only likely until the next picture shows it nearby as well | `pictures` 1, `confidence` 0.5 |
+| `next_picture` | a new cat, or a weak picture of a known one, is only likely until the next picture shows it | `pictures` 1, `confidence` 0.4 |
 
 `light` is the mean brightness of the picture, 0 to 1. A phone brightens dark rooms by itself, so it is only a rough sign.
 
@@ -34,7 +34,7 @@ All numbers are first guesses, not tuned on Tiri.
 
 ### Asking the next picture
 
-`next_picture` is for wrong "sure" finds. The robot stands still on the first picture and may move from the second one. Without a cat in the second picture the find is dropped. A confirmed cat is not asked about again while the tracker follows it.
+`next_picture` is for wrong "sure" finds. The robot stands still on the first picture and may move from the second one. Without a cat in the second picture the find is dropped. A confirmed cat stays confirmed while the tracker follows it, but a picture in which the model itself is weak waits as well: tracking can lift a 35 % find on a table over 60 % right after the cat was seen.
 
 - **Not confirmed does not mean wrong.** A cat can hide behind a table right after one good picture. The rule therefore only holds back movement; it does not remember the place as false.
 - **A false find that stays where it is passes**, for example a table that looks like a cat in two pictures.
@@ -62,12 +62,12 @@ With `next_picture` on top of the fixed limit, share of pictures (44 cat clips, 
 
 | Footage | Pictures | Sure, fixed 60 % | Sure, confirmed | Waiting, confirmed later | Waiting, not confirmed |
 |---|---|---|---|---|---|
-| cats, as filmed | 2112 | 76 % | 72 % | 3 % | 2 % |
-| cats, dim evening | 1960 | 49 % | 40 % | 2 % | 7 % |
+| cats, as filmed | 2112 | 76 % | 70 % | 4 % | 2 % |
+| cats, dim evening | 1960 | 49 % | 44 % | 3 % | 2 % |
 | zoo film, as filmed | 366 | 0.8 % | 0.3 % | 0.3 % | 0.3 % |
-| zoo film, dim evening | 324 | 24 % | 9 % | 1 % | 13 % |
+| zoo film, dim evening | 324 | 24 % | 16 % | 5 % | 3 % |
 
-In dim light the rule removes most false cats and also a fifth of the real ones. Agreeing from 40 % instead of 50 % keeps 47 % of the dim cats but also 20 % of the dim zoo pictures.
+A few waiting pictures at the end of a clip have no answer. Asking for 50 % instead of 40 % cuts the dim zoo film to 6 %, but the dim cats to 32 %.
 
 ## Saved sets
 

@@ -63,6 +63,7 @@ class Look:
     scene: Scene
     sure: Sighting | None
     past: tuple  # Past, oldest first, without the current picture
+    known: bool = False  # the rules have agreed to this cat before, and the tracker still follows it
 
     @property
     def since_sure(self):
@@ -76,8 +77,8 @@ class Rule(Part):
         return None
 
     def confirmed(self, look: Look) -> bool:
-        """Asked about a new cat that is sure enough: may it count as sure already? False makes it wait.
-        Once every rule agrees, the cat is not asked about again while the tracker follows it."""
+        """Asked about a cat that is sure enough: may it count as sure already? False makes it wait.
+        look.confidence is that of this picture alone, look.known says that the rules agreed to this cat before."""
         return True
 
 
@@ -188,12 +189,12 @@ class WholePicture(Rule):
 class NextPicture(Rule):
     id = "next_picture"
     title = "Ask the next picture"
-    detail = "A new find is only likely until the next picture shows a cat nearby as well. If it does not, the find is dropped."
+    detail = "A new find, or a weak picture of a known cat, is only likely until the next picture shows the cat too. If it does not, the find is dropped."
     pictures: float = number(1, 1, 5, "Pictures that must agree", 1)
-    confidence: float = number(0.5, 0.2, 0.9, "Each at least this sure")
+    confidence: float = number(0.4, 0.2, 0.9, "Each at least this sure")
 
     def confirmed(self, look):
-        return look.confidence >= self.confidence and in_a_row(look, round(self.pictures), self.confidence, 0.3)
+        return look.confidence >= self.confidence and (look.known or in_a_row(look, round(self.pictures), self.confidence, 0.3))
 
 
 REGISTRY.presets |= {"Fixed 60 %": REGISTRY.settings(), "Fixed 60 %, confirmed": REGISTRY.settings(on=["next_picture"]),
@@ -286,13 +287,11 @@ class RuledEstimator:
                 return observation(now, None), None
             tracks = [t for t in self.tracker.tracks if overlap_of_smaller(t.current_box(), chosen.bbox) >= 0.5]
             finds = [t.detection_confidence for t in tracks if t.hit_this_frame]
-            if any(t.id in self.confirmed for t in tracks):
-                self.waiting = None
-            elif finds:
-                look = Look(now, chosen.bbox, max(finds), scene, self.sure, past)  # sure by itself, not by tracking
+            if finds:  # the confidence of this picture by itself, without what tracking adds
+                look = Look(now, chosen.bbox, max(finds), scene, self.sure, past, any(t.id in self.confirmed for t in tracks))
                 self.waiting = next((r.id for r in self.rules if not r.confirmed(look)), None)
-            if self.waiting is None:
-                self.confirmed = {t.id for t in self.tracker.tracks if t.id in self.confirmed or t in tracks}
+            agreed = tracks if self.waiting is None else []
+            self.confirmed = {t.id for t in self.tracker.tracks if t.id in self.confirmed or t in agreed}
             if self.waiting is not None:
                 # a find that is waiting holds the robot still; a picture without it drops it
                 if not finds:

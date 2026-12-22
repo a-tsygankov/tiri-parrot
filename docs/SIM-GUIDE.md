@@ -214,7 +214,7 @@ Normally the model and the tracking must be 60 % sure. On the **Recognition** ta
 | Lost for a blink | When nothing is found right after a clear picture, the cat is taken to be where it was, for 0.4 s. |
 | It looks more like something else | A weak cat on a screen, or where the model rather sees a person or an object, does not count. |
 | The box covers most of the picture | Weak finds that large do not count. |
-| Ask the next picture | A new find is only likely until the next picture shows a cat nearby too, at least 50 % sure. The robot does not move before that. |
+| Ask the next picture | A new find is only likely until the next picture shows a cat nearby too, at least 40 % sure. The robot does not move before that. A picture that is weaker than 40 % waits as well, also when the cat was there a moment ago. |
 
 - **Fixed 60 %** switches all rules off. **Flexible** switches on all but the last. The sets named **confirmed** add the last one, "Ask the next picture". Tick rules and change numbers to make your own.
 - **Save as** keeps your settings under a name, also after a restart. The simulator always starts with **Fixed 60 %**; choose your set again.

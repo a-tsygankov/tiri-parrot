@@ -91,8 +91,10 @@ class RuleTests(unittest.TestCase):
         waits, sure = ("likely", "next_picture"), ("present", None)
         self.assertEqual(judge(["next_picture"], [[cat(0.9)], [cat(0.9)], [cat(0.9)]]), [waits, sure, sure])
         self.assertEqual(judge(["next_picture"], [[cat(0.9)], [cat(0.3)], [cat(0.9)], [cat(0.9)]])[2:], [waits, sure])
-        # a confirmed cat may blink: it is not asked about again while the tracker follows it
-        self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[cat(0.3)], [cat(0.9)]])[-1], sure)
+        # a weak picture of a confirmed cat waits too: tracking alone would call it sure. The next clear one ends that.
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[cat(0.3)], [cat(0.9)]])[-2:], [waits, sure])
+        self.assertEqual(judge([], [[cat(0.9)]] * 3 + [[cat(0.3)]])[-1], sure)
+        self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[cat(0.3)], []])[-1][0], "unknown")
         self.assertEqual(judge(["next_picture"], [[cat(0.9)]] * 3 + [[]] * 8 + [[cat(0.9)]])[-1], waits)
 
     def test_a_find_that_the_next_picture_does_not_show_is_dropped(self):
