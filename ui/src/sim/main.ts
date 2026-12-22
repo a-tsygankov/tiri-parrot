@@ -1,7 +1,7 @@
 // Live simulator page: feeds camera pictures in, shows how the robot decides.
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
-import { checks, eventText, headline, rules, stages } from "./explain.js";
+import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
 import type { SimState } from "./types.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
@@ -9,9 +9,11 @@ const all = <T extends Element>(selector: string): T[] => [...document.querySele
 
 let state: SimState | null = null;
 let shownFrame = 0;
+let shownClean = 0;
 let lastEvent = 0;
 let lastCue: number | null = null;
 let filling = false; // the settings form is being filled from the server
+const touched = new Map<Element, number>(); // controls just changed here; the server's next states may be older
 const samples: Sample[] = [];
 const sounds: number[] = [];
 
@@ -91,6 +93,32 @@ function renderFrame(s: SimState): void {
   next.src = `/api/frame.jpg?seq=${s.frame.seq}`;
 }
 
+function renderParrot(s: SimState): void {
+  const on = s.settings.parrot, c = s.comparison;
+  $("clean-side").hidden = !on;
+  $("parrot-caption").hidden = !on;
+  $("comparison").hidden = !on;
+  $("presets").hidden = !on;
+  $("pictures").classList.toggle("both", on);
+  if (!on) return;
+  const current = s.settings as unknown as Record<string, number>;
+  html("presets", Object.entries(s.presets).map(([name, look]) =>
+    `<button type="button" data-preset="${name}" aria-pressed="${Object.entries(look).every(([k, v]) => current[`parrot_${k}`] === v)}">${name}</button>`).join(""));
+  $("comparison").textContent = comparisonText(c);
+  if (c.seq === shownClean || c.seq === 0) return;
+  shownClean = c.seq;
+  const next = new Image();
+  next.onload = () => {
+    const [w, h] = [next.naturalWidth, next.naturalHeight], size = Math.max(w, h) / 24;
+    $<HTMLImageElement>("clean").src = next.src;
+    $("clean-boxes").setAttribute("viewBox", `0 0 ${w} ${h}`);
+    html("clean-boxes", c.boxes.map(({ box: [x, y, bw, bh], confidence }) =>
+      `<rect class="target" x="${x * w}" y="${y * h}" width="${bw * w}" height="${bh * h}"/>
+       <text x="${x * w + 4}" y="${Math.max(size, y * h - 5)}" font-size="${size}">cat ${Math.round(confidence * 100)}%</text>`).join(""));
+  };
+  next.src = `/api/clean.jpg?seq=${c.seq}`;
+}
+
 function renderSettings(s: SimState): void {
   filling = true;
   const models = document.querySelector<HTMLSelectElement>('[data-setting="detector"]')!;
@@ -103,9 +131,11 @@ function renderSettings(s: SimState): void {
   }
   const values = s.settings as unknown as Record<string, string | number | boolean>;
   for (const el of all<HTMLInputElement | HTMLSelectElement>("[data-setting]")) {
-    if (el !== document.activeElement) el.value = String(values[el.dataset["setting"]!]);
+    if (el !== document.activeElement && (touched.get(el) ?? 0) < performance.now()) el.value = String(values[el.dataset["setting"]!]);
   }
-  for (const el of all<HTMLInputElement>("[data-switch]")) el.checked = values[el.dataset["switch"]!] === true;
+  for (const el of all<HTMLInputElement>("[data-switch]")) {
+    if ((touched.get(el) ?? 0) < performance.now()) el.checked = values[el.dataset["switch"]!] === true;
+  }
   filling = false;
 }
 
@@ -114,6 +144,7 @@ function render(s: SimState): void {
   $("play").textContent = s.play.on ? "Stop" : "Play";
   problem("detector", s.detector_error && s.detector_error !== "loading" ? `Recognition is off: ${s.detector_error}.` : null);
   renderFrame(s);
+  renderParrot(s);
   html("scene", scene(s));
   const current = s.play.decision?.state ?? "";
   html("states", Object.entries(STATE_COLOURS).map(([name, colour]) =>
@@ -288,11 +319,19 @@ $("calibrate").addEventListener("click", () => void post("/api/calibrate", { dis
 for (const el of all<HTMLInputElement | HTMLSelectElement>("[data-setting]")) {
   el.addEventListener("change", () => {
     if (filling || el.value === "") return;
+    touched.set(el, performance.now() + 700);
     void post("/api/settings", { [el.dataset["setting"]!]: el instanceof HTMLSelectElement ? el.value : Number(el.value) });
   });
 }
+$("presets").addEventListener("click", (e) => {
+  const name = (e.target as HTMLElement).dataset["preset"], look = name && state?.presets[name];
+  if (look) void post("/api/settings", Object.fromEntries(Object.entries(look).map(([k, v]) => [`parrot_${k}`, v])));
+});
 for (const el of all<HTMLInputElement>("[data-switch]")) {
-  el.addEventListener("change", () => void post("/api/settings", { [el.dataset["switch"]!]: el.checked }));
+  el.addEventListener("change", () => {
+    touched.set(el, performance.now() + 700);
+    void post("/api/settings", { [el.dataset["switch"]!]: el.checked });
+  });
 }
 for (const b of all<HTMLElement>("[data-verdict]")) {
   b.addEventListener("click", async () => {

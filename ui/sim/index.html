@@ -21,11 +21,25 @@
   <main>
     <section class="camera" aria-label="Camera">
       <h2>What the camera sees</h2>
+      <div class="row parrot-row">
+        <label class="switch"><input type="checkbox" data-switch="parrot"> Parrot camera</label>
+        <span id="presets" class="row" role="group" aria-label="Parrot camera conditions" hidden></span>
+      </div>
+      <div class="pictures" id="pictures">
+      <figure id="clean-side" hidden>
+        <div class="picture"><img id="clean" alt="Clean picture, compared about once a second"><svg id="clean-boxes" aria-hidden="true"></svg></div>
+        <figcaption>Your camera, about once a second</figcaption>
+      </figure>
+      <figure>
       <div class="picture" id="picture">
         <img id="frame" alt="Latest analysed picture" hidden>
         <svg id="boxes" aria-hidden="true"></svg>
         <p id="no-frame">No picture yet</p>
       </div>
+      <figcaption id="parrot-caption" hidden>What the Parrot would send, used for play</figcaption>
+      </figure>
+      </div>
+      <p id="comparison" class="comparison" hidden></p>
       <div class="row tabs" role="group" aria-label="Camera source">
         <button type="button" data-source="camera">Camera on this laptop</button>
         <button type="button" data-source="phone">iPhone in Safari</button>
@@ -114,6 +128,19 @@
         <label>Camera view across long side (°) <input type="number" data-setting="fov_deg" min="20" max="130" step="1"></label>
         <label>Cat height (m) <input type="number" data-setting="cat_height_m" min="0.05" max="0.8" step="0.01"></label>
       </div>
+      <details class="parrot-settings">
+        <summary>Parrot camera details</summary>
+        <p class="hint">640 x 480 at 15 pictures a second is published. The other values are estimates until the robot has recorded a clip.</p>
+        <div class="fields">
+          <label>View from left to right (°) <input type="number" data-setting="parrot_fov_deg" min="40" max="120" step="1"></label>
+          <label>Motion blur, 4x while driving (pixels) <input type="number" data-setting="parrot_blur_px" min="0" max="20" step="0.5"></label>
+          <label>Poor light (0 to 1) <input type="number" data-setting="parrot_poor_light" min="0" max="1" step="0.05"></label>
+          <label>JPEG quality <input type="number" data-setting="parrot_jpeg_quality" min="5" max="95" step="5"></label>
+          <label>Pictures a second <input type="number" data-setting="parrot_fps" min="1" max="30" step="1"></label>
+          <label>Wi-Fi delay (ms) <input type="number" data-setting="parrot_delay_ms" min="0" max="1000" step="10"></label>
+          <label>Lost pictures (0 to 0.8) <input type="number" data-setting="parrot_loss" min="0" max="0.8" step="0.01"></label>
+        </div>
+      </details>
       <div class="row">
         <label for="distance">Cat is really at</label>
         <input id="distance" type="number" min="0.2" max="10" step="0.1" value="2"> m

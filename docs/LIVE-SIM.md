@@ -34,12 +34,35 @@ Recognition, tracking, play logic and gate are the modules the robot uses (`dete
 
 With `-Phone` the laptop listens on port 8771 on the home network. That listener serves only the camera page and accepts pictures only with the key in the QR code, which changes at every start. Windows Firewall asks once; allow private networks. The simulator page itself answers only on the laptop. Pictures stay on the home network. Keep the phone page and the simulator tab in front: browsers slow down hidden pages.
 
+## Parrot camera
+
+An iPhone picture flatters the recognition. The **Parrot camera** switch turns each picture into something like what the robot would send, before recognition sees it. Play then runs on the poor picture.
+
+| Step | What it does | Lamp light | Basis |
+|---|---|---|---|
+| View | shows the scene at the robot's field of view; if your camera sees less, the edges stay black so the cat keeps its real size in pixels | 70° | estimate; published only as "wide angle" |
+| Resolution | 640 x 480, slightly soft | fixed | [New Atlas](https://newatlas.com/review-parrot-jumping-sumo-minidrone/34527/), [Pocket-lint](https://www.pocket-lint.com/parenting/reviews/parrot/131177-parrot-jumping-sumo-review/); [Trusted Reviews](https://www.trustedreviews.com/parrot-jumping-sumo-review) says 320 x 240 |
+| Motion blur | a streak, four times longer while the virtual robot drives | 2 px | estimate |
+| Poor light | noise, flat contrast, warm colour cast | 0.35 of 1 | estimate |
+| Compression | JPEG | quality 45 | JPEG frames are known from the stream format, the quality is an estimate |
+| Wi-Fi | at most 15 pictures a second, delay, loss in bursts of about three | 120 ms, 5 % | 15 fps from the same reviews, the rest estimates |
+
+Presets are daylight, lamp light and dim evening; every value can be changed under Settings.
+
+About once a second the same model also looks at the clean version of the same picture. Both are shown side by side with a running score, so the cost of the worse camera is a number. This takes at most a fifth of the recognition time.
+
+- Hold the phone sideways. The robot's picture is wide, and an upright phone leaves black sides.
+- Put the phone on the floor, lens about 10 cm up. No filter can imitate the low angle.
+- Set your own camera's view under Settings first (about 65° for the normal iPhone lens), otherwise the cat gets the wrong size.
+- Wi-Fi delay does not count as age, here or in the robot code: ARStream frames carry no capture time, so both measure from arrival. The robot simply reacts late.
+- Only a recording from the robot can confirm the estimates: `python -m tiri_parrot.video record --live` (docs/VIDEO.md).
+
 ## Trying recognition
 
 1. Start a camera and check the boxes. Dashed white is what the model found on this frame, green is the tracked cat, yellow is another tracked cat.
 2. Put the cat (or a printed or on-screen cat picture) at a known distance, whole body in view, and press **Set distance scale**. Without this, distance rests on a guessed field of view and a 0.25 m cat.
 3. Compare models. RT-DETR finds far more cats, YOLOX is faster.
-4. Press **Correct**, **Missed the cat** or **Not a cat**. The picture and what the model said go to `local/sim/marks` (never committed) for later tuning.
+4. Press **Correct**, **Missed the cat** or **Not a cat**. The picture and what the model said go to `local/sim/marks` (never committed) for later tuning. With the Parrot camera on, the clean picture is saved next to it.
 5. Press **Play** and watch the decision.
 
 ## Where it is kinder than the robot

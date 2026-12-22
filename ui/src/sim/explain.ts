@@ -1,7 +1,7 @@
 // Turns one simulator state into words: what was seen, which rule won, what the
 // safety gate said. The winning rule always comes from the reason the play logic
 // reported; this file never decides anything itself.
-import type { SimState } from "./types.js";
+import type { Comparison, SimState } from "./types.js";
 
 export interface Rule { id: string; title: string; detail: string; chosen: boolean }
 export interface Check { id: string; title: string; detail: string; ok: boolean }
@@ -43,6 +43,14 @@ const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
 export function stopText(cause: string): string {
   return STOPS[cause] ?? cause.replaceAll("-", " ");
+}
+
+/** What the worse camera costs, in one line. */
+export function comparisonText(c: Comparison): string {
+  if (c.pictures === 0) return "Comparing starts with the next picture.";
+  const side = (found: number, sum: number): string => `${found} of ${c.pictures} (average ${percent(sum / c.pictures)} sure)`;
+  return `Cat found on the clean picture: ${side(c.clean_found, c.clean_confidence)}. ` +
+    `On the Parrot picture: ${side(c.parrot_found, c.parrot_confidence)}.`;
 }
 
 /** Log line for a simulator event; stop causes and refusals arrive as codes. */
@@ -136,12 +144,12 @@ export function stages(s: SimState): Stage[] {
   const failed = checks(s).filter((c) => !c.ok);
   return [
     { title: "Camera", value: live ? `${r.camera_fps} fps` : "no picture", tone: live ? "ok" : "bad",
-      detail: s.frame ? `${s.frame.width} x ${s.frame.height}` : "pick a source" },
+      detail: s.frame ? `${s.frame.width} x ${s.frame.height}${s.settings.parrot ? ", Parrot" : ""}` : "pick a source" },
     { title: "Recognition", value: s.detector_error ? "not running" : s.detections.length ? `cat ${percent(best)}` : "no cat",
       tone: s.detector_error ? "bad" : s.detections.length ? "ok" : "warn",
       detail: r.detect_ms === null ? s.settings.detector : `${r.detect_ms} ms a frame` },
     { title: "Tracking", value: target ? `cat #${target.id}` : "nothing", tone: target ? (target.coasting ? "warn" : "ok") : "idle",
-      detail: target ? (target.coasting ? "missed this frame, holding" : `${target.hits} frames`) : "" },
+      detail: target ? (target.coasting ? "missed this frame, holding" : target.hits === 1 ? "1 frame" : `${target.hits} frames`) : "" },
     { title: "Cat", value: s.cat_status === "present" ? metres(o?.distance_m) : s.cat_status, tone: s.cat_status === "unknown" ? "bad" : "ok",
       detail: s.cat_status === "present" ? motion(o?.closing_speed_mps, s.config.approach_mps) : o ? `${percent(o.confidence)} sure` : "" },
     { title: "Decision", value: d ? d.state : "off", tone: d ? "ok" : "idle",

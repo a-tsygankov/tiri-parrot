@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import parrot_camera
 from .arstream import Frame, jpeg_info
 from .perception import classify
 from .play import GateLimits, Interlocks, PlaySession, PreyState
@@ -46,6 +47,8 @@ TICK_SECONDS = 0.05
 STATE_PERIOD = 0.1
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 ROBOT_MAX_AGE_S = GateLimits().max_age_s  # what the real gate allows; the simulator may relax it
+FOUND = TrackingEstimator().min_detection_confidence  # a box this sure counts as finding the cat
+COMPARE_SHARE = 5  # with the Parrot camera on, at most 1/5 of the time goes to the clean picture
 RESTART_SECONDS = 1.5  # a stop stays on screen this long before a new session is tried
 SOURCES = ("browser", "phone")
 VIEWS = ("front-camera", "room-camera")
@@ -77,7 +80,8 @@ class BadRequest(ValueError):
 
 # (minimum, maximum) of every numeric setting
 NUMBERS = {"fov_deg": (20.0, 130.0), "cat_height_m": (0.05, 0.8), "max_age_s": (0.1, 2.0), "room_m": (0.0, 10.0)}
-SWITCHES = ("auto_restart", "sound", "link", "owner", "battery", "path")
+NUMBERS |= {f"parrot_{name}": limits for name, limits in parrot_camera.LIMITS.items()}
+SWITCHES = ("parrot", "auto_restart", "sound", "link", "owner", "battery", "path")
 
 
 class LiveSim:
@@ -95,9 +99,17 @@ class LiveSim:
             "source": "browser", "view": "front-camera", "mode": DEFAULT_MODE,
             "detector": detector or (available[0] if available else DETECTORS[0]),
             "fov_deg": 65.0, "cat_height_m": 0.25, "max_age_s": 1.0, "room_m": 2.0,
-            "auto_restart": True, "sound": False, "link": True, "owner": True, "battery": True, "path": True}
+            "auto_restart": True, "sound": False, "link": True, "owner": True, "battery": True, "path": True,
+            "parrot": False}
+        self.settings |= {f"parrot_{k}": v for k, v in asdict(parrot_camera.Look()).items()}
         # perception
-        self.pending = None  # newest frame not yet analysed
+        self.pending = None  # (newest frame not yet analysed, clean JPEG or None)
+        self.degrade = parrot_camera.Degrader(seed)
+        self.link = parrot_camera.Link(seed)
+        self.delivered = deque(maxlen=30)  # arrival times after the simulated Wi-Fi
+        self.comparison = self._no_comparison()
+        self.clean_jpeg = None
+        self.compare_at = 0.0
         self.received = {s: deque(maxlen=30) for s in SOURCES}  # arrival times
         self.numbers = 0
         self.detector, self.detector_name, self.detector_error = None, None, None
@@ -105,7 +117,7 @@ class LiveSim:
         self.camera_key = None
         self.installed = (-math.inf, [])  # (checked at, detector problems)
         self.observation = None  # as measured by the camera
-        self.analysed = deque(maxlen=12)  # (sequence, frame, detections, observation)
+        self.analysed = deque(maxlen=12)  # (sequence, frame, detections, observation, clean JPEG or None)
         self.finished = deque(maxlen=30)  # completion times
         self.detect_ms = None
         self.sequence = 0
@@ -129,6 +141,14 @@ class LiveSim:
         self.events.append({"n": self.event_count, "t": round(self.clock() - self.started, 2),
                             "kind": kind, "text": text})
 
+    @staticmethod
+    def _no_comparison():
+        return {"seq": 0, "boxes": [], "pictures": 0, "clean_found": 0, "parrot_found": 0,
+                "clean_confidence": 0.0, "parrot_confidence": 0.0}  # confidences are sums
+
+    def look(self):
+        return parrot_camera.Look(**{k: self.settings[f"parrot_{k}"] for k in parrot_camera.LIMITS})
+
     # -- frames
     def submit(self, jpeg, source):
         """Take a frame from a camera page. Only the newest one waits; older ones are dropped."""
@@ -140,17 +160,51 @@ class LiveSim:
             self.received[source].append(now)
             if source != self.settings["source"]:
                 return False
-            self.numbers += 1
-            self.pending = Frame(jpeg, now, self.numbers, None, info[0], info[1])
+            if self.settings["parrot"]:
+                self.link.send(jpeg, now, self.look())
+            else:
+                self.numbers += 1
+                self.pending = (Frame(jpeg, now, self.numbers, None, info[0], info[1]), None)
             self.cond.notify_all()
             return True
 
+    def _next_frame(self, timeout):
+        """(frame, clean JPEG or None) to analyse, waiting up to `timeout`; None when there is none.
+        Call with the lock held."""
+        if not self.settings["parrot"]:
+            self.cond.wait_for(lambda: self.pending is not None or self.settings["parrot"], timeout)
+            item, self.pending = self.pending, None
+            return item
+        arrival = self.link.next_arrival()
+        if arrival is None or arrival > self.clock():
+            self.cond.wait(timeout if arrival is None else min(timeout, arrival - self.clock()))
+        arrived = self.link.receive(self.clock())
+        self.delivered.extend(t for t, _ in arrived)
+        if not arrived or not self.settings["parrot"]:
+            return None
+        look, fov = self.look(), self.settings["fov_deg"]
+        moving = self.decision is not None and self.decision.allowed.speed_mps > 0
+        # Stamped on arrival, like arstream does for the real robot: Wi-Fi delay does not
+        # count as age there either, the robot simply reacts late.
+        arrived_at, jpeg = arrived[-1]
+        self.numbers += 1
+        number = self.numbers
+        self.cond.release()  # about 20 ms of picture work; let the play logic run
+        try:
+            made = self.degrade(jpeg, look, fov, moving)
+        finally:
+            self.cond.acquire()
+        if made is None:
+            return None
+        return Frame(made[0], arrived_at, number, None, parrot_camera.WIDTH, parrot_camera.HEIGHT), made[1]
+
     def _camera(self, frame):
         s = self.settings
-        key = (frame.width, frame.height, s["fov_deg"], s["cat_height_m"])
+        fov = s["parrot_fov_deg"] if s["parrot"] else s["fov_deg"]
+        key = (frame.width, frame.height, fov, s["cat_height_m"])
         if key != self.camera_key:
             # fov_deg is across the long side, so turning the phone does not change it
-            focal = max(frame.width, frame.height) / 2 / math.tan(math.radians(s["fov_deg"]) / 2)
+            focal = max(frame.width, frame.height) / 2 / math.tan(math.radians(fov) / 2)
             hfov = math.degrees(2 * math.atan(frame.width / 2 / focal))
             self.estimator.camera = CameraModel(frame.width, frame.height, hfov, s["cat_height_m"])
             self.estimator.reset()
@@ -180,10 +234,11 @@ class LiveSim:
                 self.cond.wait(timeout)
                 self.pending = None
                 return False
-            if not self.cond.wait_for(lambda: self.pending is not None, timeout):
+            detector, settings = self.detector, self.settings
+            item = self._next_frame(timeout)
+            if item is None or self.settings is not settings:  # reconfigured meanwhile: drop it
                 return False
-            frame, self.pending = self.pending, None
-            detector = self.detector
+            frame, clean = item
         begin = self.clock()
         try:
             detections = detector.detect(frame)
@@ -192,19 +247,57 @@ class LiveSim:
             with self.cond:
                 self.event("detector", f"frame failed: {type(exc).__name__}")
         with self.cond:
+            if self.settings["parrot"] != settings["parrot"]:  # switched while detecting: the wrong lens
+                return False
             self._camera(frame)
             self.observation, _ = self.estimator.update(frame, detections, detector.absence_confidence)
             self.sequence += 1
-            self.analysed.append((self.sequence, frame, detections or [], self.observation))
+            self.analysed.append((self.sequence, frame, detections or [], self.observation, clean))
             now = self.clock()
             self.finished.append(now)
             ms = (now - begin) * 1000
             self.detect_ms = ms if self.detect_ms is None else self.detect_ms * 0.8 + ms * 0.2
+            compare = clean is not None and detections is not None and now >= self.compare_at
+            sequence = self.sequence
+        if compare:
+            self._compare(detector, settings, sequence, clean, detections)
         return True
+
+    def _compare(self, detector, settings, sequence, clean, parrot_detections):
+        """Run the same model on the clean version of the picture just analysed, and keep score."""
+        begin = self.clock()
+        info = jpeg_info(clean)
+        try:
+            found = detector.detect(Frame(clean, begin, sequence, None, info[0], info[1]))
+        except Exception:  # the Parrot picture went through; leave this pair out
+            return
+        if found is None:
+            return
+        with self.cond:
+            now = self.clock()
+            self.compare_at = now + max(1.0, (COMPARE_SHARE - 1) * (now - begin))
+            if self.settings is not settings:
+                return
+            clean_best = max((d.confidence for d in found), default=0.0)
+            parrot_best = max((d.confidence for d in parrot_detections), default=0.0)
+            c = self.comparison
+            self.clean_jpeg = clean
+            self.comparison = {
+                "seq": sequence,
+                "boxes": [{"box": [round(v, 4) for v in d.bbox], "confidence": round(d.confidence, 3)} for d in found],
+                "pictures": c["pictures"] + 1,
+                "clean_found": c["clean_found"] + (clean_best >= FOUND),
+                "parrot_found": c["parrot_found"] + (parrot_best >= FOUND),
+                "clean_confidence": round(c["clean_confidence"] + clean_best, 3),
+                "parrot_confidence": round(c["parrot_confidence"] + parrot_best, 3)}
+
+    def clean_frame(self, sequence):
+        with self.cond:
+            return self.clean_jpeg if self.comparison["seq"] == sequence else None
 
     def frame(self, sequence):
         with self.cond:
-            return next((f.jpeg for n, f, _d, _o in self.analysed if n == sequence), None)
+            return next((f.jpeg for n, f, *_ in self.analysed if n == sequence), None)
 
     # -- play
     def latest(self, now=None):
@@ -308,11 +401,19 @@ class LiveSim:
             else:
                 raise BadRequest(f"unknown setting {key}")
             clean[key] = value
+        if clean.get("parrot") and importlib.util.find_spec("cv2") is None:
+            raise BadRequest("the Parrot camera needs pip install -r requirements-vision.txt")
         with self.cond:
-            before = dict(self.settings)
-            self.settings.update(clean)
+            before = self.settings
             changed = {k for k in clean if clean[k] != before[k]}
-            if "source" in changed:
+            if not changed:
+                return
+            self.settings = before | clean  # a new object: work in progress can tell it is out of date
+            if any(k.startswith("parrot") for k in changed) or changed & {"source", "detector", "fov_deg"}:
+                self.comparison, self.clean_jpeg, self.compare_at = self._no_comparison(), None, 0.0
+            if changed & {"source", "parrot"}:
+                self.link.waiting.clear()
+                self.delivered.clear()
                 self.pending, self.observation = None, None
                 self.estimator.reset()
             if changed & {"mode", "max_age_s"} and self.playing:  # these are fixed inside a session
@@ -335,7 +436,7 @@ class LiveSim:
             lo, hi = NUMBERS["cat_height_m"]
             if not lo <= height <= hi:
                 raise BadRequest(f"that would make the cat {height:.2f} m tall; check the distance and the box")
-            self.settings["cat_height_m"] = round(height, 3)
+            self.settings = self.settings | {"cat_height_m": round(height, 3)}
             self.event("calibrated", f"cat height {height:.2f} m at {distance_m:g} m")
 
     def mark(self, verdict, sequence):
@@ -346,7 +447,7 @@ class LiveSim:
             item = next((i for i in self.analysed if i[0] == sequence), None)
             if item is None:
                 raise BadRequest("that frame is gone; try again")
-            _n, frame, detections, obs = item
+            _n, frame, detections, obs, clean = item
             record = {"verdict": verdict, "detector": self.detector_name, "width": frame.width,
                       "height": frame.height, "detections": [d.to_dict() for d in detections],
                       "observation": obs.to_dict(), "settings": dict(self.settings)}
@@ -355,6 +456,8 @@ class LiveSim:
         folder.mkdir(parents=True, exist_ok=True)
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{sequence}-{verdict}"
         (folder / f"{name}.jpg").write_bytes(frame.jpeg)
+        if clean is not None:
+            (folder / f"{name}-clean.jpg").write_bytes(clean)
         (folder / f"{name}.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
         return name
 
@@ -376,7 +479,7 @@ class LiveSim:
             now, s = self.clock(), self.settings
             limits, config = self.limits(), mode_config(s["mode"])
             obs = self.latest()
-            sequence, frame, detections, _ = self.analysed[-1] if self.analysed else (0, None, [], None)
+            sequence, frame, detections, *_ = self.analysed[-1] if self.analysed else (0, None, [], None)
             camera = self.estimator.camera
             age = None if obs is None else round(now - obs.observed_at, 3)
             status = classify(obs, limits.min_confidence, limits.absence_sources).value
@@ -386,12 +489,14 @@ class LiveSim:
                 "t": round(now - self.started, 3),
                 "settings": dict(s),
                 "frame": None if frame is None else {"seq": sequence, "width": frame.width, "height": frame.height},
-                "rates": {"camera_fps": self._fps(self.received[s["source"]], now),
+                "rates": {"camera_fps": self._fps(self.delivered if s["parrot"] else self.received[s["source"]], now),
                           "detector_fps": self._fps(self.finished, now),
                           "detect_ms": None if self.detect_ms is None else round(self.detect_ms),
                           "age_p95_s": round(ages[int(len(ages) * 0.95)], 3) if ages else None,
                           "too_old_share": round(sum(a > ROBOT_MAX_AGE_S for a in ages) / len(ages), 3)
                           if ages else None},
+                "comparison": self.comparison,
+                "presets": parrot_camera.presets(),
                 "detectors": self._detectors(now),
                 "detector_error": self.detector_error if self.detector_name == s["detector"] else "loading",
                 "detections": [{"box": [round(v, 4) for v in x.bbox], "confidence": round(x.confidence, 3),
@@ -470,8 +575,10 @@ class BaseHandler(BaseHTTPRequestHandler):
         return self.reply(200, target.read_bytes(), ctype or "application/octet-stream")
 
     def take_frame(self, jpeg, source):
-        used = self.server.sim.submit(jpeg, source)
-        self.reply(200, {"used": used})
+        sim = self.server.sim
+        used = sim.submit(jpeg, source)
+        # the Parrot camera needs something better than its own resolution to start from
+        self.reply(200, {"used": used, "long_side": 1280 if sim.settings["parrot"] else 640})
 
 
 class LocalHandler(BaseHandler):
@@ -495,9 +602,10 @@ class LocalHandler(BaseHandler):
             return self.static(path.lstrip("/"))
         if path == "/api/state":
             return self.stream()
-        if path == "/api/frame.jpg":
+        if path in ("/api/frame.jpg", "/api/clean.jpg"):
             seq = parse_qs(url.query).get("seq", [""])[0]
-            jpeg = sim.frame(int(seq)) if seq.isdecimal() else None
+            find = sim.frame if path == "/api/frame.jpg" else sim.clean_frame
+            jpeg = find(int(seq)) if seq.isdecimal() else None
             return self.reply(404, {"error": "frame gone"}) if jpeg is None else self.reply(200, jpeg, "image/jpeg")
         if path.startswith("/api/sounds/"):
             clip = sim.library.get(path.removeprefix("/api/sounds/").removesuffix(".wav"))
