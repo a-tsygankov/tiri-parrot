@@ -133,6 +133,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.numbers(rule_on_average_average=0.3)(steps)[-1][0], "likely")
         self.assertEqual(self.numbers(rule_on_average_average=0.3, rule_on_average_against=0.5)(steps)[-1][0], "unknown")
 
+    def test_the_averaged_sets(self):
+        strict, sensitive = (REGISTRY.make(REGISTRY.presets[f"Averaged, {name}"]) for name in ("strict (RT-DETR)", "sensitive (YOLOX)"))
+        seen = lambda rules, steps: [s for s, _ in judge(rules, steps)]
+        weak, dog = [[cat(0.25)]] * 4, [([cat(0.25)], Scene(0.5, (Detection("dog", 0.4, PLACE),)))] * 4
+        self.assertEqual(seen(strict, weak), ["unknown", "unknown", "likely", "likely"])
+        self.assertEqual(seen(sensitive, weak), ["unknown", "likely", "likely", "likely"])
+        self.assertEqual((seen(strict, dog)[-1], seen(sensitive, dog)[-1]), ("unknown", "likely"))
+        # two finds of 45 % are sure with the plain tracker, only likely here; 60 % in one picture is still sure
+        self.assertEqual((seen([], [[cat(0.45)]] * 2)[-1], seen(sensitive, [[cat(0.45)]] * 2)[-1]), ("present", "likely"))
+        self.assertEqual((seen(strict, [[cat(0.7)]]), seen(sensitive, [[cat(0.7)]])), (["present"], ["present"]))
+
     def test_other_tracking_numbers_only_make_likely_cats(self):
         """Two finds of 45 % are sure by tracking alone. With less weight on the past they are not; with a lower start 30 % are likely."""
         self.assertEqual([s for s, _ in judge([], [[cat(0.45)]] * 3)], ["unknown", "present", "present"])

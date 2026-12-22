@@ -291,6 +291,15 @@ REGISTRY.presets |= {"Fixed 60 %": REGISTRY.settings(), "Fixed 60 %, confirmed":
                      "Flexible": REGISTRY.settings(on=FLEXIBLE),
                      "Flexible, confirmed": REGISTRY.settings(on=(*FLEXIBLE, "next_picture"))}
 
+# Found with scripts/rule_lab.py on public footage, not on Tiri; the results are in docs/RECOGNITION.md.
+# RT-DETR reports dogs and dark shapes at 20 to 50 %, so it needs the strict one. The YOLOX models are blind rather than wrong.
+_AVERAGED = {"rule_on_average_seconds": 2.4, "rule_on_average_average": 0.2, "rule_tracking_start": 0.6}
+REGISTRY.presets |= {
+    "Averaged, strict (RT-DETR)": REGISTRY.settings(on=["on_average", "tracking"]) | _AVERAGED
+    | {"rule_on_average_pictures": 3.0, "rule_on_average_against": 0.8},
+    "Averaged, sensitive (YOLOX)": REGISTRY.settings(on=["on_average", "tracking"]) | _AVERAGED
+    | {"rule_on_average_pictures": 2.0, "rule_on_average_against": 0.0}}
+
 
 # ---------------------------------------------------------------------- running them
 
