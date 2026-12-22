@@ -6,6 +6,7 @@ import {
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
+import { currentPlace, goTo } from "./tabs.js";
 import type { Detail, PictureWhy, SimState } from "./types.js";
 import { FOUND, pictureHtml, runHtml, whereLost } from "./why.js";
 
@@ -15,7 +16,7 @@ const FIRST = "#00a888", OTHER = "#e76624", HELD = "#9887ef", MUTED = "#a6adbd",
 const EVENT_SIGNS: Record<PlayerEvent["kind"], string> = { cat: "🐾", robot: "▶", stop: "■", mark: "★", settings: "⚙" };
 
 export class Player {
-  private readonly box = $<HTMLDialogElement>("player");
+  private readonly box = $("player");
   private detail: Detail | null = null;
   private shots: Picture[] = [];
   private views: RunView[] = [];
@@ -36,12 +37,7 @@ export class Player {
 
   constructor(private readonly post: Post, private readonly replay: (id: string, from: number) => void) {
     $("player-scene").setAttribute("viewBox", "-3.4 -3.7 6.8 6");
-    $("player-close").addEventListener("click", () => this.box.close());
-    this.box.addEventListener("close", () => { this.setPlaying(false); this.images.clear(); });
-    $("player-replay").addEventListener("click", () => {
-      this.box.close();
-      this.replay(this.detail!.id, this.playhead);
-    });
+    $("player-replay").addEventListener("click", () => this.replay(this.detail!.id, this.playhead));
     $("player-keep").addEventListener("click", async () => {
       await this.post("/api/recordings/keep", { id: this.detail!.id, keep: !this.kept() });
       await this.reload();
@@ -57,7 +53,7 @@ export class Player {
       if (el.dataset["show"]) this.choose(el.dataset["show"], this.first === el.dataset["show"] ? this.other : this.first);
       if (el.dataset["remove"]) void this.remove(el.dataset["remove"]);
     });
-    this.box.addEventListener("keydown", (e) => this.key(e));
+    document.addEventListener("keydown", (e) => { if (this.visible()) this.key(e); });
     for (const id of ["whole", "near"]) this.scrubbing($<HTMLCanvasElement>(id), id === "near");
     new ResizeObserver(() => this.draw()).observe($("lines"));
     $("why").addEventListener("click", () => this.why());
@@ -78,17 +74,41 @@ export class Player {
 
   // ---- opening
 
+  /** The open recording, or the one on its way. */
+  get id(): string | null { return this.current; }
+  private current: string | null = null;
+
+  private visible = (): boolean => !this.box.hidden && currentPlace().tab === "recordings";
+
+  /** Another page of the simulator is shown; this recording stays open. */
+  leave(): void {
+    this.setPlaying(false);
+  }
+
+  close(): void {
+    this.setPlaying(false);
+    this.images.clear();
+    this.current = null;
+    this.box.hidden = true;
+  }
+
   async open(id: string, clip: string | null, i: number): Promise<void> {
+    this.setPlaying(false);
+    this.box.hidden = true;
+    this.current = id;
     this.first = "live";
     this.other = "";
     this.images.clear();
     this.whys.clear();
     this.asked = null;
-    if (!await this.fetch(id)) return;
-    if (!this.box.open) this.box.showModal();
+    if (!await this.fetch(id)) {
+      if (this.current === id) goTo("recordings"); // the list shows what went wrong
+      return;
+    }
+    this.box.hidden = false;
     $("whole").focus({ preventScroll: true }); // so that the keys work at once
     if (!this.job?.running) for (const id of ["rerun-text", "why-text"]) $(id).textContent = "";
-    this.box.scrollTop = 0;
+    window.scrollTo(0, 0);
     const at = clip === null ? 0 : this.shots.findIndex((p) => p.clip === clip && p.i === i);
     this.choose(this.first, this.views.at(-1)!.run.id === "live" ? "" : this.views.at(-1)!.run.id);
     this.show(Math.max(0, at));
@@ -97,11 +117,13 @@ export class Player {
   private async fetch(id: string): Promise<boolean> {
     try {
       const reply = await fetch(`/api/recordings/detail?id=${id}`), data = await reply.json() as Detail & { error?: string };
+      if (this.current !== id) return false; // closed, or another one was opened meanwhile
       if (!reply.ok) throw new Error(data.error ?? "the simulator refused");
       const same = this.detail?.id === data.id && this.detail.clips.length === data.clips.length;
       if (!same) { this.images.clear(); this.whys.clear(); } // picture numbers moved
       this.detail = data;
     } catch (err) {
+      if (this.current !== id) return false;
       this.problem(`This recording cannot be opened: ${err instanceof Error ? err.message : String(err)}.`);
       return false;
     }
@@ -113,7 +135,7 @@ export class Player {
   }
 
   private async reload(): Promise<void> {
-    if (this.detail === null || !this.box.open) return;
+    if (this.detail === null || this.box.hidden) return;
     const t = this.playhead;
     if (!await this.fetch(this.detail.id)) return;
     const known = (id: string): boolean => this.views.some((v) => v.run.id === id);
@@ -123,7 +145,7 @@ export class Player {
 
   private problem(text: string | null): void {
     for (const id of ["player-problem", "recordings-problem"]) { // the second one is visible while the player is closed
-      $(id).hidden = text === null || (id === "recordings-problem") === this.box.open;
+      $(id).hidden = text === null || (id === "recordings-problem") !== this.box.hidden;
       $(id).textContent = text;
     }
   }
@@ -179,7 +201,7 @@ export class Player {
     this.drawnMarkers = "";
     this.draw();
     this.describe(this.wanted);
-    if (this.box.open && !this.box.contains(document.activeElement)) $("whole").focus({ preventScroll: true }); // the button is gone
+    if (this.visible() && document.activeElement === document.body) $("whole").focus({ preventScroll: true }); // the button is gone
   }
 
   private async remove(id: string): Promise<void> {
@@ -256,11 +278,12 @@ export class Player {
   private key(e: KeyboardEvent): void {
     const el = e.target as HTMLElement;
     if (e.ctrlKey || e.altKey || e.metaKey || el.matches("select, input")) return;
-    if (e.key === " " && el.matches("button")) return; // Space presses the focused button
+    if (e.key === " " && el.matches("button, summary")) return; // Space presses the focused button
     const what = { ArrowLeft: e.shiftKey ? "second-back" : "back", ArrowRight: e.shiftKey ? "second-next" : "next", " ": "play",
       PageUp: "event-back", PageDown: "event-next", a: "analysed-back", s: "analysed-next" }[e.key];
     if (what) this.go(what);
     else if (e.key === "w") this.why();
+    else if (e.key === "Escape") goTo("recordings");
     else if (e.key === "Home") this.show(0);
     else if (e.key === "End") this.show(this.shots.length - 1);
     else return;
@@ -337,7 +360,7 @@ export class Player {
     } finally {
       this.loadingShot = false;
     }
-    if (this.box.open) for (let i = 1; i <= AHEAD && this.wanted + i < this.shots.length; i++) void this.image(this.wanted + i).catch(() => undefined);
+    if (!this.box.hidden) for (let i = 1; i <= AHEAD && this.wanted + i < this.shots.length; i++) void this.image(this.wanted + i).catch(() => undefined);
   }
 
   /** Boxes and words for the picture on screen. */
@@ -446,7 +469,7 @@ export class Player {
   }
 
   private draw(): void {
-    if (!this.box.open || this.detail === null || !this.shots.length) return;
+    if (!this.visible() || this.detail === null || !this.shots.length) return;
     this.strip($<HTMLCanvasElement>("whole"), this.range(false), false);
     this.strip($<HTMLCanvasElement>("near"), this.frozen ?? this.range(true), true);
     this.markers();
@@ -571,10 +594,10 @@ export class Player {
   render(s: SimState): void {
     const before = this.job;
     this.job = s.rerun;
-    if (before?.running && s.rerun && !s.rerun.running && !this.box.open && s.rerun.error !== null && s.rerun.error !== "cancelled") {
+    if (before?.running && s.rerun && !s.rerun.running && this.box.hidden && s.rerun.error !== null && s.rerun.error !== "cancelled") {
       this.problem(`${s.rerun.why ? "Finding reasons for" : "Running"} ${modelName(s.rerun.model)}${s.rerun.why ? "" : " again"} failed: ${s.rerun.error}.`);
     }
-    if (!this.box.open) return;
+    if (this.box.hidden) return;
     const models = s.detectors.map((d) => `<option value="${d.name}" ${d.problem ? "disabled" : ""}>${modelName(d.name)}${d.problem ? ", not installed" : ""}</option>`).join("");
     const select = $<HTMLSelectElement>("rerun-model");
     if (select.dataset["options"] !== models) {

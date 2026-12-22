@@ -82,6 +82,7 @@ function boxes(s: SimState): string {
 
 function renderFrame(s: SimState): void {
   if (s.frame === null || s.frame.seq === shownFrame) return;
+  if (!shownFrame && s.replay === null) $<HTMLDetailsElement>("source").open = false; // a camera works; make room
   shownFrame = s.frame.seq;
   const next = new Image();
   next.onload = () => { // picture and boxes change together, so they always match
@@ -258,6 +259,7 @@ async function startCamera(): Promise<void> {
 function showSource(name: string): void {
   for (const b of all<HTMLElement>("[data-source]")) b.setAttribute("aria-pressed", String(b.dataset["source"] === name));
   for (const pane of ["camera", "phone", "file"]) $(`pane-${pane}`).hidden = pane !== name;
+  $("source-now").textContent = `: ${document.querySelector(`[data-source="${name}"]`)!.textContent}`;
 }
 
 for (const b of all<HTMLElement>("[data-source]")) {

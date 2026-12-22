@@ -4,7 +4,7 @@
 //
 // Needs Chromium (Playwright) and the packages of requirements-sim.txt; set PYTHON to
 // choose the interpreter. Starts the real simulator in a temporary folder with a drawn
-// recording, then opens the page, the player and the iPhone page at phone and desktop
+// recording, then opens every page, the player and the iPhone page at phone and desktop
 // sizes. Checks with axe-core (WCAG 2 A and AA rules), no sideways scrolling, and the
 // player's keyboard control. Saves screenshots. It cannot prove accessibility, and
 // emulated Chromium is not Safari on an iPhone.
@@ -76,10 +76,7 @@ async function audit(page, name) {
     return result.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 4).map((n) => n.target.join(" ")).join(", ")}`);
   }, axe);
   check(`${name}: axe-core`, found.length === 0, found.join("; "));
-  const wide = await page.evaluate(() => {
-    const dialog = document.querySelector("dialog[open]");
-    return Math.max(document.documentElement.scrollWidth - innerWidth, dialog ? dialog.scrollWidth - dialog.clientWidth : 0);
-  });
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check(`${name}: no sideways scrolling`, wide <= 0, `${wide} px`);
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 }
@@ -93,8 +90,16 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(laptop);
-    await page.waitForSelector(".recording");
-    await audit(page, `page-${label}`);
+    await page.waitForSelector("#states li");
+    for (const tab of ["live", "recognition", "settings", "recordings"]) {
+      await page.click(`#tabs [data-tab="${tab}"]`);
+      await page.waitForSelector(`body[data-tab="${tab}"]`);
+      if (tab === "recordings") await page.waitForSelector(".recording");
+      check(`${tab}-${label}: only its own sections`, await page.evaluate((name) => [...document.querySelectorAll("main > section")]
+        .every((el) => !el.checkVisibility() || el.dataset.on.split(" ").includes(name)), tab));
+      check(`${tab}-${label}: Play in reach`, await page.isVisible("#play"));
+      await audit(page, `${tab}-${label}`);
+    }
     await page.click(".recording .primary");
     await page.waitForSelector("#player-picture img");
     await audit(page, `player-${label}`);
@@ -111,6 +116,17 @@ try {
     await audit(page, `why-${label}`);
     await page.keyboard.press("w");
     check(`player-${label}: Why closes`, await page.isHidden("#why-picture"));
+    await page.click('#tabs [data-tab="live"]');
+    await page.click('#tabs [data-tab="recordings"]');
+    check(`player-${label}: still open after another page`, (await title()).startsWith("Picture 120 "), await title());
+    await page.reload();
+    await page.waitForSelector("#player-picture img");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".recording");
+    check(`player-${label}: Escape returns to the list`, await page.isHidden("#player"));
+    await page.goBack();
+    await page.waitForSelector("#player-picture img");
+    check(`player-${label}: Back opens it again`, await page.isVisible("#player"));
     await page.goto(phone);
     await audit(page, `iphone-${label}`);
     check(`${label}: no script errors`, errors.length === 0, errors.join("; "));
