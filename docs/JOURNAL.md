@@ -340,3 +340,11 @@
 - Limits: the reason is a judgement from signs. The limits are estimates, not tuned on Tiri. A cat that no model noticed is not counted as missed. Covering parts of the picture to see where a model looked was left out.
 - Browser run on a recording with a cat clip: one picture 2.8 s, a 31 s recording (124 pictures without a find, 40 misses tried again) 29 s on 4 cloud cores.
 - Commands and results: `python -m unittest <modules>`, all test modules in four parallel groups, ran 341, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. In `ui`: `npm run typecheck` clean, `npm test` 67 passed, `node ui/tools/sim-audit-check.mjs` all passed.
+
+## 2026-12-22 UTC — simulator page in tabs
+- Task: Andrey asked to move recordings and the player to a separate tab and to check the other features as well. UI 0.10.0, Python unchanged, no new dependency.
+- Tabs: Live (camera, robot, decision, gate, last minute), Recognition (the same camera picture, model, camera values, distance scale, Parrot details, and a hidden place `#recognition-rules` for the coming rules), Recordings (list, player, comparison, "Why?"), Settings (game, sound, microphone, recording limits). Headline, Play/Stop, recording and replay signs are in the header on every tab.
+- New `ui/src/sim/tabs.ts`: the address names the tab and the open recording (`#recordings/<id>`), so Back and reloading work. The player is part of the page instead of a dialog, which used to cover Stop.
+- Camera source folds away when the first picture arrives. The Recordings tab shows the progress of a rerun.
+- Fixed: the parts of a recording were drawn too tall in the list, because a style of the "Why?" panel (0.9.0) also matched them.
+- Commands and results: `python -m unittest <modules>`, all test modules in four parallel groups, ran 341, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. In `ui`: `npm run typecheck` clean, `npm test` 70 passed, `node ui/tools/sim-audit-check.mjs` 140 checks passed. Browser trial with real models, a laptop camera fed from a clip and an emulated iPhone: pictures kept arriving while Recordings was open. Not tried: a real iPhone, Windows by hand.

@@ -1,6 +1,7 @@
 // The recordings panel: record, keep, open in the player, replay, delete.
 import { Player } from "./player.js";
 import { best, clock, counts, expiry, modelName, reasons, size, summary } from "./recordings-text.js";
+import { goTo, watchTabs, type Place } from "./tabs.js";
 import type { Listing, Recording, SimState } from "./types.js";
 
 export type Post = (path: string, body: object) => Promise<Record<string, unknown> | null>;
@@ -22,9 +23,11 @@ export class RecordingsPanel {
   private confirming = ""; // id whose delete button was tapped once
   private readonly last = new Map<string, string>();
   private readonly player: Player;
+  private start: { clip: string | null; i: number } = { clip: null, i: 0 }; // where the next opened recording starts
 
   constructor(private readonly post: Post) {
     this.player = new Player(post, (id, from) => this.replay(id, from));
+    watchTabs((place) => this.show(place));
     $("record").addEventListener("click", () => void post("/api/record", { on: this.state?.recording === null }));
     $("keep-moment").addEventListener("click", async () => {
       const button = $<HTMLButtonElement>("keep-moment");
@@ -34,8 +37,8 @@ export class RecordingsPanel {
     });
     $("keep-all").addEventListener("click", () => void post("/api/keep-moment", { all: true }));
     $("replay-stop").addEventListener("click", () => void post("/api/replay", {}));
-    $("recordings").addEventListener("click", (e) => this.act(e));
-    $("recordings").addEventListener("toggle", (e) => {
+    $("recordings-list").addEventListener("click", (e) => this.act(e));
+    $("recordings-list").addEventListener("toggle", (e) => {
       const details = e.target as HTMLDetailsElement, id = details.dataset["recording"];
       if (id) this.open[details.open ? "add" : "delete"](id);
     }, true);
@@ -49,9 +52,18 @@ export class RecordingsPanel {
     $("auto_record").addEventListener("change", () => void post("/api/recordings/limits", { auto_record: $<HTMLInputElement>("auto_record").checked }));
   }
 
+  /** The address says which recording is open, so Back and reloading the page work. */
+  private show({ tab, item }: Place): void {
+    if (tab !== "recordings") return this.player.leave();
+    if (item === null) this.player.close();
+    else if (item !== this.player.id) void this.player.open(item, this.start.clip, this.start.i);
+    this.start = { clip: null, i: 0 };
+    $("recordings-page").hidden = this.player.id !== null;
+  }
+
   private replay(id: string, from: number): void {
     void this.post("/api/replay", { id, from, repeat: $<HTMLInputElement>("repeat").checked });
-    $("picture").scrollIntoView({ block: "center", behavior: "smooth" });
+    goTo("live");
   }
 
   private act(e: Event): void {
@@ -64,7 +76,10 @@ export class RecordingsPanel {
       return;
     }
     this.confirming = "";
-    if (action === "open") void this.player.open(id, el.dataset["clip"] ?? null, Number(el.dataset["i"] ?? 0));
+    if (action === "open") {
+      this.start = { clip: el.dataset["clip"] ?? null, i: Number(el.dataset["i"] ?? 0) };
+      goTo("recordings", id);
+    }
     else if (action === "replay") this.replay(id, Number(el.dataset["from"] ?? 0));
     else if (action === "keep") void this.post("/api/recordings/keep", { id, keep: el.getAttribute("aria-pressed") !== "true" });
     else if (action === "delete") void this.post("/api/recordings/delete", { id });
@@ -86,6 +101,8 @@ export class RecordingsPanel {
     $("replay-bar").hidden = replay === null;
     if (replay) $("replay-text").textContent = `Replaying a recording: ${clock(replay.t)} of ${clock(replay.end_s)}. The live camera is ignored.`;
     this.player.render(s);
+    const job = s.rerun?.running ? ` (${Math.round(s.rerun.progress * 100)}%)` : ""; // work goes on while another page is open
+    $("tabs").querySelector('[data-tab="recordings"]')!.textContent = `Recordings${job}`;
     if (s.recordings_revision !== this.revision && !this.loading) void this.load(s.recordings_revision);
   }
 
@@ -130,7 +147,7 @@ export class RecordingsPanel {
       if (field !== document.activeElement) field.value = String(list.limits[name]);
     }
     $<HTMLInputElement>("auto_record").checked = list.limits.auto_record;
-    this.html("recordings", list.recordings.map((r) => this.recording(r, now)).join(""));
+    this.html("recordings-list", list.recordings.map((r) => this.recording(r, now)).join(""));
   }
 
   private recording(r: Recording, now: number): string {

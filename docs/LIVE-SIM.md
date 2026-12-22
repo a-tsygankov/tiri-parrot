@@ -47,13 +47,13 @@ An iPhone picture flatters the recognition. The **Parrot camera** switch turns e
 | Compression | JPEG | quality 45 | JPEG frames are known from the stream format, the quality is an estimate |
 | Wi-Fi | at most 15 pictures a second, delay, loss in bursts of about three | 120 ms, 5 % | 15 fps from the same reviews, the rest estimates |
 
-Presets are daylight, lamp light and dim evening; every value can be changed under Settings.
+Presets are daylight, lamp light and dim evening; every value can be changed on the Recognition tab.
 
 About once a second the same model also looks at the clean version of the same picture. Both are shown side by side with a running score, so the cost of the worse camera is a number. This takes at most a fifth of the recognition time.
 
 - Hold the phone sideways. The robot's picture is wide, and an upright phone leaves black sides.
 - Put the phone on the floor, lens about 10 cm up. No filter can imitate the low angle.
-- Set your own camera's view under Settings first (about 65° for the normal iPhone lens), otherwise the cat gets the wrong size.
+- Set your own camera's view on the Recognition tab first (about 65° for the normal iPhone lens), otherwise the cat gets the wrong size.
 - Wi-Fi delay does not count as age, here or in the robot code: ARStream frames carry no capture time, so both measure from arrival. The robot simply reacts late.
 - Only a recording from the robot can confirm the estimates: `python -m tiri_parrot.video record --live` (docs/VIDEO.md).
 
@@ -118,7 +118,7 @@ Each part is also an ordinary clip folder (`recording.py`), so `python -m tiri_p
 
 ## Where it is kinder than the robot
 
-- The gate rejects results older than 0.25 s. The simulator defaults to 1.0 s, because a slow model would otherwise stop play all the time. The Settings card shows how often the real limit would have been broken.
+- The gate rejects results older than 0.25 s. The simulator defaults to 1.0 s, because a slow model would otherwise stop play all the time. The Recognition tab shows how often the real limit would have been broken.
 - After a stop it starts a new session by itself ("Start again after a stop"), and after a catch it rearms by itself. The real robot needs the owner for both.
 - "Owner holds play", link, battery and path are switches, not real inputs.
 - Result age counts from the picture's arrival at the laptop, so camera and Wi-Fi delay is not included.
