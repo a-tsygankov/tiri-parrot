@@ -97,10 +97,12 @@ export function sceneAt(view: RunView, picture: number, t: number): SceneInput |
     observation: { distance_m: r.distance_m, closing_speed_mps: r.closing_speed_mps, bearing_deg: r.bearing_deg ?? null } };
 }
 
+const FIXED = "Fixed 60 %"; // the built-in set without rules, not worth a mention
+
 export function runName(run: Run): string {
-  if (run.id === "live") return `Live, ${modelName(run.model)}`;
+  if (run.id === "live") return `Live, ${modelName(run.model)}${run.rules && run.rules !== FIXED ? `, ${run.rules}` : ""}`;
   const how = run.every ? "every picture" : "at live speed";
-  return `${modelName(run.model)}, ${how}${run.current ? ", other settings" : ""}`;
+  return `${modelName(run.model)}, ${run.reused ? "same finds" : how}${run.current ? ", other settings" : ""}${run.rules && run.rules !== FIXED ? `, ${run.rules}` : run.reused ? ", fixed limit" : ""}`;
 }
 
 const STATE_EVENTS: Record<string, string> = {
@@ -152,16 +154,21 @@ export function holes(shots: readonly Picture[]): Band[] {
   return shots.flatMap((p, i) => (i && p.t - shots[i - 1]!.t > GAP_S ? [{ from: shots[i - 1]!.t, to: p.t, value: "hole" }] : []));
 }
 
-/** Stretches of at least 0.4 s where only one of two runs found the cat, longest first. */
+/** Whether the cat counted: for sure, or because of a recognition rule. */
+export const counted = (r: ResultLine): boolean => r.status === "present" || r.status === "likely";
+
+/** Stretches of at least 0.4 s where only one of two runs found the cat, longest first.
+ *  With the same model on both sides the finds are the same, so what counted is compared. */
 export function differences(a: RunView, b: RunView, shots: readonly Picture[]): { t: number; seconds: number; only: "a" | "b" }[] {
   const out: { t: number; seconds: number; only: "a" | "b" }[] = [];
+  const seen = a.run.model === b.run.model ? counted : (r: ResultLine): boolean => r.found;
   let open: { t: number; only: "a" | "b" } | null = null, before = 0;
   const close = (t: number): void => {
     if (open !== null && t - open.t >= 0.4) out.push({ t: open.t, seconds: t - open.t, only: open.only });
     open = null;
   };
   shots.forEach((p, i) => {
-    const [x, y] = [a.at(i)?.result.found, b.at(i)?.result.found];
+    const [p1, p2] = [a.at(i)?.result, b.at(i)?.result], [x, y] = [p1 && seen(p1), p2 && seen(p2)];
     const only = x === undefined || y === undefined || x === y ? null : x ? "a" : "b";
     if (open !== null && (only !== open.only || p.t - before > GAP_S)) close(p.t - before > GAP_S ? before : p.t);
     if (only !== null && open === null) open = { t: p.t, only };
@@ -175,8 +182,11 @@ export function differences(a: RunView, b: RunView, shots: readonly Picture[]): 
 export function comparison(runs: readonly Run[], frames: number): [string, ...string[]][] {
   const row = (title: string, cell: (c: Counts, r: Run) => string): [string, ...string[]] => [title, ...runs.map((r) => cell(r.summary, r))];
   const played = (c: Counts, v: number): string => (c.played ? String(v) : "never started");
+  const share = (n: number | null | undefined, c: Counts): string => (n == null ? "not counted" : c.analysed ? percent(n / c.analysed) : "none");
   return [
     row("Cat found", (c) => (c.analysed ? percent(c.found / c.analysed) : "none")),
+    row("Sure enough to play", (c) => share(c.sure, c)),
+    row("Likely, robot holds still", (c) => share(c.likely, c)),
     row("Average confidence", (c) => (c.found ? percent(c.confidence_sum / c.found) : "none")),
     row("Pictures analysed", (c) => `${c.analysed} of ${frames}`),
     row("Times the cat was lost", (c) => String(c.lost)),

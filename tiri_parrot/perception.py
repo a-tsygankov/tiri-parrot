@@ -17,6 +17,9 @@ Conventions (all illustrative, nothing here is calibrated):
 - ``detected`` is True when a cat is seen, False when the source is confident
   there is no cat in view, and None when it cannot tell (occlusion, blur,
   camera not streaming). Unknown always means stop in the play logic.
+- ``rule`` is set when only a recognition rule (recognition.py) let this sighting
+  count although the detector was not sure. Such a cat is LIKELY, never PRESENT,
+  whatever its confidence: reason to stand still, not to move.
 - ``source`` names the sensor. "No cat" is trusted only from sources that see
   the whole play area (WIDE_VIEW_SOURCES); from "front-camera" it is unknown.
 
@@ -48,9 +51,13 @@ class CatObservation:
     bearing_deg: float | None = None
     confidence: float = 0.0
     source: str = "unknown"
+    rule: str | None = None
 
     def to_dict(self) -> dict:
-        return {"schema": SCHEMA_VERSION, **asdict(self)}
+        out = {"schema": SCHEMA_VERSION, **asdict(self)}
+        if self.rule is None:  # optional, additive field
+            del out["rule"]
+        return out
 
     @classmethod
     def from_dict(cls, data: dict) -> "CatObservation":
@@ -62,7 +69,7 @@ class CatObservation:
         if not isinstance(data, dict) or data.get("schema", SCHEMA_VERSION) != SCHEMA_VERSION:
             raise ValueError("unsupported cat observation")
         fields = ("observed_at", "detected", "distance_m", "closing_speed_mps",
-                  "bearing_deg", "confidence", "source")
+                  "bearing_deg", "confidence", "source", "rule")
         return cls(**{k: data[k] for k in fields if k in data})
 
 
@@ -81,6 +88,7 @@ class CatPerception(Protocol):
 
 class CatStatus(str, Enum):
     PRESENT = "present"  # valid, confident sighting with distance
+    LIKELY = "likely"    # weak sighting accepted by a recognition rule; hold still
     ABSENT = "absent"    # confident that no cat is in view
     UNKNOWN = "unknown"  # cannot tell; play logic must stop
 
@@ -92,7 +100,7 @@ WIDE_VIEW_SOURCES = frozenset({"sim", "room-camera"})
 
 
 def classify(obs, min_confidence: float, absence_sources=WIDE_VIEW_SOURCES) -> CatStatus:
-    """Reduce an observation to present / absent / unknown, failing closed.
+    """Reduce an observation to present / likely / absent / unknown, failing closed.
 
     detected=False counts as ABSENT only from a source in ``absence_sources``.
     Freshness is checked separately by the safety arbiter, because it depends
@@ -102,7 +110,7 @@ def classify(obs, min_confidence: float, absence_sources=WIDE_VIEW_SOURCES) -> C
         return CatStatus.UNKNOWN
     if not finite(obs.confidence) or not 0 <= obs.confidence <= 1:
         return CatStatus.UNKNOWN
-    if obs.confidence < min_confidence:
+    if obs.confidence < min_confidence and not (obs.rule and obs.detected is True):
         return CatStatus.UNKNOWN
     if obs.detected is False:
         return CatStatus.ABSENT if obs.source in absence_sources else CatStatus.UNKNOWN
@@ -114,4 +122,4 @@ def classify(obs, min_confidence: float, absence_sources=WIDE_VIEW_SOURCES) -> C
         return CatStatus.UNKNOWN
     if obs.bearing_deg is not None and not finite(obs.bearing_deg):
         return CatStatus.UNKNOWN
-    return CatStatus.PRESENT
+    return CatStatus.PRESENT if obs.rule is None else CatStatus.LIKELY

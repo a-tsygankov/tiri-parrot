@@ -129,6 +129,16 @@ def to_source(box, look_fov_deg, source_fov_deg, width, height):
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+def from_source(box, look_fov_deg, source_fov_deg, width, height):
+    """The opposite of to_source, or None when the robot-like picture does not show that place."""
+    ratio = (WIDTH / 2 / math.tan(math.radians(look_fov_deg) / 2)) \
+        / (max(width, height) / 2 / math.tan(math.radians(source_fov_deg) / 2))
+    share = lambda v, size, there: min(1.0, max(0.0, ((v - 0.5) * size * ratio + there / 2) / there))
+    x0, x1 = share(box[0], width, WIDTH), share(box[0] + box[2], width, WIDTH)
+    y0, y1 = share(box[1], height, HEIGHT), share(box[1] + box[3], height, HEIGHT)
+    return (x0, y0, x1 - x0, y1 - y0) if x1 > x0 and y1 > y0 else None
+
+
 class Link:
     """The Wi-Fi part of a Look: frame-rate cap, loss in bursts, delay. Standard library only."""
 

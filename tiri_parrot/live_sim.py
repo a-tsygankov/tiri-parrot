@@ -36,6 +36,8 @@ from .arstream import Frame, jpeg_info
 from .perception import classify
 from .play import GateLimits, Interlocks, PlaySession, PreyState
 from .play_modes import DEFAULT_MODE, MODES, mode_config
+from .plugins import Profiles
+from .recognition import REGISTRY, RuledEstimator
 from .sim_replay import Studio
 from .sound_cues import NullBackend, SoundDirector
 from .sounds import make_library
@@ -94,7 +96,8 @@ def ui_release():
 # (minimum, maximum) of every numeric setting
 NUMBERS = {"fov_deg": (20.0, 130.0), "cat_height_m": (0.05, 0.8), "max_age_s": (0.1, 2.0), "room_m": (0.0, 10.0)}
 NUMBERS |= {f"parrot_{name}": limits for name, limits in parrot_camera.LIMITS.items()}
-SWITCHES = ("parrot", "auto_restart", "sound", "link", "owner", "battery", "path")
+NUMBERS |= REGISTRY.numbers()
+SWITCHES = ("parrot", "auto_restart", "sound", "link", "owner", "battery", "path", *REGISTRY.switches())
 
 
 class LiveSim:
@@ -104,6 +107,7 @@ class LiveSim:
                  status=detector_status, data_dir=DATA_DIR):
         self.clock, self.loader, self.detector_status = clock, loader, status
         self.data_dir = Path(data_dir)
+        self.rule_sets = Profiles(self.data_dir / "settings", REGISTRY)
         self.cond = threading.Condition(threading.RLock())
         self.seed, self.sessions = seed, 0
         self.started = clock()
@@ -115,6 +119,7 @@ class LiveSim:
             "auto_restart": True, "sound": False, "link": True, "owner": True, "battery": True, "path": True,
             "parrot": False}
         self.settings |= {f"parrot_{k}": v for k, v in asdict(parrot_camera.Look()).items()}
+        self.settings |= REGISTRY.settings()  # every rule off: a cat counts from 60 %
         # perception
         self.pending = None  # (newest frame not yet analysed, clean JPEG or None)
         self.degrade = parrot_camera.Degrader(seed)
@@ -130,7 +135,7 @@ class LiveSim:
         self.recorder = None  # gets every original picture and trace line, see sim_recordings.Recorder
         self.numbers = 0
         self.detector, self.detector_name, self.detector_error = None, None, None
-        self.estimator = TrackingEstimator()
+        self.estimator = RuledEstimator(sure_confidence=GateLimits().min_confidence)
         self.camera_key = None
         self.installed = (-math.inf, [])  # (checked at, detector problems)
         self.observation = None  # as measured by the camera
@@ -268,8 +273,10 @@ class LiveSim:
                 return False
             frame, clean = item
         begin = self.clock()
+        scene = None
         try:
             detections = detector.detect(frame)
+            scene = detector.scene
         except Exception as exc:  # cannot tell, never "no cat"
             detections = None
             with self.cond:
@@ -279,7 +286,7 @@ class LiveSim:
             if self.settings["parrot"] != settings["parrot"]:  # switched while detecting: the wrong lens
                 return False
             self._camera(frame)
-            self.observation, _ = self.estimator.update(frame, detections, detector.absence_confidence)
+            self.observation, _ = self.estimator.update(frame, detections, detector.absence_confidence, scene)
             self.sequence += 1
             # the Parrot camera's Wi-Fi delay lies between taking the picture and its arrival
             taken = frame.captured_at - (settings["parrot_delay_ms"] / 1000 if settings["parrot"] else 0.0)
@@ -288,7 +295,7 @@ class LiveSim:
             self.finished.append(now)
             ms = (now - begin) * 1000
             self.detect_ms = ms if self.detect_ms is None else self.detect_ms * 0.8 + ms * 0.2
-            self._trace_result(taken, ms, settings)
+            self._trace_result(taken, ms, settings, scene, detections is not None)
             compare = clean is not None and detections is not None and now >= self.compare_at
             sequence = self.sequence
         if compare:
@@ -299,7 +306,7 @@ class LiveSim:
     def found(detections):
         return any(d.confidence >= FOUND for d in detections)
 
-    def _trace_result(self, taken, ms, settings):
+    def _trace_result(self, taken, ms, settings, scene, judged):
         limits, obs = self.limits(), self.latest()
         _n, frame, detections, _obs, clean, _taken = self.analysed[-1]
         target = next((t for t in self.estimator.tracks if t.id == self.estimator.target_id), None)
@@ -315,7 +322,10 @@ class LiveSim:
                    status=classify(obs, limits.min_confidence, limits.absence_sources).value,
                    confidence=round(obs.confidence, 3), distance_m=obs.distance_m,
                    closing_speed_mps=obs.closing_speed_mps, bearing_deg=obs.bearing_deg,
-                   offset_m=round(self.offset_m, 3), tracks=len(self.estimator.tracks))
+                   offset_m=round(self.offset_m, 3), tracks=len(self.estimator.tracks),
+                   judged=judged, light=None if scene is None else scene.light,
+                   others=[[d.label, *place(d.bbox), round(d.confidence, 3)] for d in (scene.others if scene else ())],
+                   verdict=None if self.estimator.verdict is None else self.estimator.verdict.to_dict())
 
     def _compare(self, detector, settings, sequence, clean, parrot_detections):
         """Run the same model on the clean version of the picture just analysed, and keep score."""
@@ -470,6 +480,8 @@ class LiveSim:
                 self._forget_pictures()
             if changed & {"mode", "max_age_s"} and self.playing:  # these are fixed inside a session
                 self.play, self.decision, self.retry_at = None, None, 0.0
+            if changed & set(REGISTRY.settings()):
+                self.estimator.rules = REGISTRY.make(self.settings)
             if "auto_restart" in changed and clean["auto_restart"]:
                 self.retry_at = 0.0
             self.trace("settings", **self.settings)
@@ -585,6 +597,7 @@ class LiveSim:
                 "camera_distance_m": None if self.observation is None else self.observation.distance_m,
                 "observation": None if obs is None else {**obs.to_dict(), "age_s": age},
                 "cat_status": status,
+                "verdict": None if self.estimator.verdict is None else self.estimator.verdict.to_dict(),
                 "play": {"on": self.playing, "session": self.sessions if self.play else None,
                          "refusal": self.refusal, "decision": None if d is None else d.to_dict(),
                          "session_s": limits.session_s},
@@ -699,6 +712,8 @@ class LocalHandler(BaseHandler):
             return self.reply(200, self.server.studio.library.listing())
         if path.startswith("/api/recordings/"):
             return self.recording(path, {k: v[0] for k, v in parse_qs(url.query).items()})
+        if path == "/api/rules":
+            return self.reply(200, sim.rule_sets.listing())
         if path == "/api/phone":
             phone = self.server.phone
             return self.reply(200, None if phone is None else {"links": phone.links, "qr": phone.qr})
@@ -731,6 +746,14 @@ class LocalHandler(BaseHandler):
             result = {}
             if path == "/api/settings":
                 sim.configure(data)
+            elif path == "/api/rules/save":  # what is set on the page now, under a name
+                sim.rule_sets.save(data.get("name"), sim.settings)
+                result = sim.rule_sets.listing()
+            elif path == "/api/rules/load":
+                sim.configure(sim.rule_sets.get(data.get("name")))
+            elif path == "/api/rules/delete":
+                sim.rule_sets.delete(data.get("name"))
+                result = sim.rule_sets.listing()
             elif path == "/api/play":
                 sim.start() if data.get("on") is True else sim.stop()
             elif path == "/api/put-back":
@@ -747,7 +770,8 @@ class LocalHandler(BaseHandler):
                 studio.replay(data["id"], data.get("from", 0), data.get("repeat") is True) if data.get("id") \
                     else studio.stop_replay()
             elif path == "/api/rerun":
-                studio.rerun(data["id"], data.get("model"), data.get("every") is True, data.get("current") is True) \
+                studio.rerun(data["id"], data.get("model"), data.get("every") is True, data.get("current") is True,
+                             data.get("rules"), data.get("reuse")) \
                     if data.get("id") else studio.stop_rerun()
             elif path == "/api/why":
                 result = studio.why(data.get("clip"), data.get("i"), data.get("run"))

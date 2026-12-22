@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .vision import Detection, Detector
+from .vision import Detection, Detector, Scene
 
 YOLOX_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx"
 YOLOX_SHA256 = "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d"
@@ -43,6 +43,7 @@ MODELS = {
                Path("local/models/rtdetr_v2_r18vd.onnx")),
 }
 COCO_CAT = 15
+OTHER_THRESHOLD = 0.25  # other things from this confidence are noted for recognition rules
 COCO_NAMES = (
     "person,bicycle,car,motorcycle,airplane,bus,train,truck,boat,traffic light,fire hydrant,stop sign,parking meter,"
     "bench,bird,cat,dog,horse,sheep,cow,elephant,bear,zebra,giraffe,backpack,umbrella,handbag,tie,suitcase,frisbee,"
@@ -96,15 +97,25 @@ class HaarCatFaceDetector(Detector):
         return out
 
 
+def light_of(image):
+    """Mean brightness, 0..1, without the black borders the Parrot camera adds around a narrow picture."""
+    grey = image[::8, ::8].mean(axis=2)
+    lit = grey > 8  # borders carry a little noise
+    rows, columns = lit.mean(axis=1) > 0.02, lit.mean(axis=0) > 0.02
+    return round(float(grey[rows][:, columns].mean()) / 255, 3) if rows.any() and columns.any() else 0.0
+
+
 class CocoDetector(Detector):
     """A model that scores all 80 COCO classes for every box. `_raw(image)` returns
     (scores [n, 80], boxes [n, 4] as x, y, w, h, picture width, picture height) or None."""
 
     def detect(self, frame):
+        self.scene = None
         image = decode(frame.jpeg)
         raw = None if image is None else self._raw(image)
         if raw is None:
             return None
+        self.scene = Scene(light_of(image), tuple(self._others(raw, OTHER_THRESHOLD)))
         return self._pick(raw, raw[0][:, COCO_CAT], self.score_threshold, "cat")
 
     def _pick(self, raw, scores, threshold, label):
@@ -128,10 +139,12 @@ class CocoDetector(Detector):
             return []
         scores = raw[0]
         out = self._pick(raw, scores[:, COCO_CAT], cat_floor, "cat")
-        for k in np.flatnonzero(scores.max(axis=0) >= other_floor):
-            if k != COCO_CAT:
-                out += self._pick(raw, scores[:, k], other_floor, COCO_NAMES[k])
-        return sorted(out, key=lambda d: -d.confidence)
+        return sorted(out + self._others(raw, other_floor), key=lambda d: -d.confidence)
+
+    def _others(self, raw, floor):
+        scores = raw[0]
+        return [d for k in np.flatnonzero(scores.max(axis=0) >= floor) if k != COCO_CAT
+                for d in self._pick(raw, scores[:, k], floor, COCO_NAMES[k])]
 
 
 class YoloxDetector(CocoDetector):

@@ -82,6 +82,6 @@ const plain = (v: unknown): string => (v === true ? "on" : v === false ? "off" :
 
 /** Settings of a rerun that differ from the recorded ones. Parrot details matter only while it is on. */
 export function changes(changed: Record<string, [unknown, unknown]>, parrot: boolean): string {
-  return Object.entries(changed).filter(([k]) => k === "parrot" || parrot || !k.startsWith("parrot_"))
+  return Object.entries(changed).filter(([k]) => !k.startsWith("rule_")).filter(([k]) => k === "parrot" || parrot || !k.startsWith("parrot_"))
     .map(([k, [a, b]]) => `${NAMES[k] ?? k} from ${plain(a)} to ${plain(b)}`).join(", ");
 }

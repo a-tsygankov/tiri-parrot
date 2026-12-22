@@ -3,11 +3,14 @@
     python -m tiri_parrot.sim_replay list
     python -m tiri_parrot.sim_replay compare r-20261222-031500 --set detector=yolox-nano --set parrot=true
     python -m tiri_parrot.sim_replay rerun r-20261222-031500 yolox-nano
+    python -m tiri_parrot.sim_replay rules r-20261222-031500 Flexible
     python -m tiri_parrot.sim_replay keep r-20261222-031500-004
 
 Replaying feeds the recorded pictures into the running simulator at their original
-pace, as if the camera were there. Rerunning stores what another model finds next to
-the live results, in the same form. Both it and comparing run the simulator's own code on a
+pace, as if the camera were there. Replaying the rules takes the boxes a model found then,
+weak ones included, and judges them again with other recognition rules; no model runs, so it
+takes a moment. Rerunning stores what another model finds next to
+the live results, in the same form. All of them and comparing run the simulator's own code on a
 virtual clock without a page: pictures arrive when they did, recognition takes a
 fixed time per picture, so the same input always gives the same result. That makes
 a kept clip usable as a test case (`compare` with --detect-ms, or simulate()).
@@ -27,10 +30,15 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
+from .arstream import Frame
 from .play import GateLimits
+from .parrot_camera import HEIGHT, WIDTH, from_source, to_source
 from .play_modes import DEFAULT_MODE, mode_config
+from .plugins import Profiles
+from .recognition import REGISTRY
 from .recording import read_clip
-from .sim_recordings import GAP_SECONDS, LIVE, Library, Recorder
+from .sim_recordings import GAP_SECONDS, LIVE, Library, Recorder, nearest
+from .vision import Detection, Detector, Scene
 
 # These describe the camera, so they always come from the recording.
 CAMERA_SETTINGS = ("view", "fov_deg", "cat_height_m")
@@ -140,12 +148,16 @@ class _World:
                 self.next_tick += TICK_SECONDS
         self.now = until
 
+    @property
+    def scene(self):
+        return self.inner.scene
+
     def detect(self, frame):
         self.step(self.now)
         begin = time.perf_counter()
         found = self.inner.detect(frame)
         self.real_ms = round((time.perf_counter() - begin) * 1000)
-        self.advance(self.now + self.detect_s)
+        self.advance(self.now + (self.detect_s(self.now) if callable(self.detect_s) else self.detect_s))
         return found
 
     def run(self):
@@ -164,6 +176,7 @@ class _World:
 
 def simulate(frames, settings, detector, *, detect_s=0.1, seed=0, step=lambda t: None, schedule=()):
     """Trace of the simulator run on `frames` (ascending captured_at). Same input, same trace.
+    detect_s: seconds a picture takes, or a function of the time it begins that says so.
     schedule: (time, settings) of later changes."""
     return _World(frames, settings, detector, detect_s, seed, step, schedule).run()
 
@@ -185,14 +198,15 @@ def labels_of(clips):
 
 def metrics(traces, labels=()):
     """One column of the comparison, from one trace per run of clips."""
-    results, known_s, total_s, lost, moves = [], 0.0, 0.0, 0, []
+    results, known_s, likely_s, total_s, lost, moves = [], 0.0, 0.0, 0.0, 0, []
     for trace in traces:
         own = [x for x in trace if x["kind"] == "result"]
         for a, b in zip(own, own[1:]):
             gap = min(b["t"] - a["t"], 1.0)
             total_s += gap
-            known_s += gap if a["status"] != "unknown" else 0.0
-            lost += a["status"] == "present" and b["status"] == "unknown"
+            known_s += gap if a["status"] in ("present", "absent") else 0.0
+            likely_s += gap if a["status"] == "likely" else 0.0
+            lost += a["status"] in ("present", "likely") and b["status"] == "unknown"
         results += own
         moves += [x for x in trace if x["kind"] == "decision"]
     found = [x for x in results if x["found"]]
@@ -201,29 +215,32 @@ def metrics(traces, labels=()):
     for x in moves:
         if x["stop_cause"] and x["state"] != "caught":
             stops[x["stop_cause"]] = stops.get(x["stop_cause"], 0) + 1
-    right = judged = 0
+    right = judged = rules_right = 0
     for t, cat in labels:
-        nearest = min(results, key=lambda x: abs(x["picture_t"] - t), default=None)
-        if nearest is not None and abs(nearest["picture_t"] - t) <= LABEL_SECONDS:
+        closest = min(results, key=lambda x: abs(x["picture_t"] - t), default=None)
+        if closest is not None and abs(closest["picture_t"] - t) <= LABEL_SECONDS:
             judged += 1
-            right += nearest["found"] == cat
+            right += closest["found"] == cat
+            rules_right += (closest["status"] in ("present", "likely")) == cat
     return {"pictures": len(results),
             "results_per_s": round(len(results) / total_s, 1) if total_s else None,
             "detect_ms": round(statistics.median(x["ms"] for x in results)) if results else None,
             "found_share": round(len(found) / len(results), 3) if results else None,
             "confidence": round(sum(x["best"] for x in found) / len(found), 3) if found else None,
             "known_share": round(known_s / total_s, 3) if total_s else None,
-            "lost": lost, "labels": judged, "labels_right": right,
+            "likely_share": round(likely_s / total_s, 3) if total_s else None,
+            "lost": lost, "labels": judged, "labels_right": right, "labels_right_rules": rules_right,
             "played": played,
             "runs": sum(x["state"] == "retreat" for x in moves), "caught": sum(x["state"] == "caught" for x in moves),
             "stops": stops}
 
 
-def differences(a, b, limit=12):
-    """Longest stretches where one trace found the cat and the other did not."""
+def differences(a, b, limit=12, by=lambda x: x["found"]):
+    """Longest stretches where one trace found the cat and the other did not. With the same
+    model on both sides pass by=accepted, or nothing would ever differ."""
     def spans(trace):
         own = [x for x in trace if x["kind"] == "result"]
-        return [(x["picture_t"], x["found"]) for x in own]
+        return [(x["picture_t"], by(x)) for x in own]
     a, b = spans(a), spans(b)
     if not a or not b:
         return []
@@ -245,6 +262,11 @@ def differences(a, b, limit=12):
     out = [x for x in out if x[1] - x[0] >= MIN_DIFFERENCE_S]
     longest = sorted(out, key=lambda x: x[0] - x[1])[:limit]
     return [{"t": round(t, 1), "seconds": round(e - t, 1), "found_by": who} for t, e, who in sorted(longest)]
+
+
+def accepted(line):
+    """Whether the cat counted in this result, for sure or because of a rule."""
+    return line["status"] in ("present", "likely")
 
 
 def measure(detector, frames):
@@ -275,22 +297,24 @@ def models(loader):
     return loader
 
 
-def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, loader=None,
+def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, loader=None, rules=None,
           progress=lambda share: None, cancelled=lambda: False):
     """Run recognition and play again with `model` and store the result as another run.
 
     every: analyse every picture. Otherwise pictures are skipped while the model is
-    busy, as live. Returns the run's id; the same model and settings replace the last one."""
-    clips, changes = library.get(any_id), dict(changes or {})
+    busy, as live. rules: (name, settings) of recognition rules to use instead of the
+    recorded ones. Returns the run's id; the same model and settings replace the last one."""
+    clips, current = library.get(any_id), bool(changes)
+    changes = dict(changes or {}) | (rules[1] if rules else {})
     total = sum(c["duration_s"] for c in clips) or 1.0
     with Hold(library, clips):
         detector = models(loader)(model)
         sample = first_frames(library, clips)
         seconds = measure(detector, sample) if detect_ms is None else detect_ms / 1000
-        recorded = clips[0]["settings"]
+        recorded = clips[0]["settings"] | REGISTRY.pick(clips[0]["settings"])
         settings = settings_for(recorded, changes | {"detector": model})
         key = hashlib.sha256(json.dumps([every, changes], sort_keys=True).encode()).hexdigest()[:8]
-        run = {"id": f"{model}-{key}", "model": model, "every": every, "current": bool(changes),
+        run = {"id": f"{model}-{key}", "model": model, "every": every, "current": current, "rules": rules and rules[0],
                "parrot": any(settings_for(c["settings"], changes).get("parrot") for c in clips), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1),
                "changed": {k: [recorded.get(k), v] for k, v in settings.items() if k in changes and recorded.get(k) != v}}
         done, results = 0.0, []
@@ -307,6 +331,112 @@ def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, l
             results += [(clip, lines) for clip, lines in zip(group, split(trace, [c["start_s"] for c in group]))]
         for clip, lines in results:
             library.save_run(clip["id"], run, lines)
+    return run["id"]
+
+
+class Stored(Detector):
+    """Gives back what a model found while recording or in a rerun, instead of running it."""
+    absence_confidence = 0.7  # as every model in detectors_cv that can be stored
+
+    def __init__(self, items):
+        self.items = items  # (arrival, result line, boxes, others), by arrival
+        self.arrivals = [x[0] for x in items]
+        self.line = None
+
+    def detect(self, frame):
+        _at, self.line, boxes, others = self.items[nearest(self.arrivals, frame.captured_at)]
+        self.scene = Scene(self.line.get("light"), others)
+        return list(boxes) if self.line.get("judged", True) else None
+
+    def seconds(self, now):
+        """Until the result was there, as it was then."""
+        return max(0.0, self.line["t"] - now)
+
+
+def _header(width, height):
+    """The smallest thing jpeg_info takes for a picture of this size."""
+    return b"\xff\xd8\xff\xc0\x00\x0b\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00\xff\xd9"
+
+
+def _confidences(line):
+    """Recordings made before 0.13.0 say only how sure the surest box was. Others get the least a box can have."""
+    for n, box in enumerate(line["boxes"]):
+        yield box[:4], box[4] if len(box) > 4 else line["best"] if n == 0 else min(line["best"], 0.2)
+
+
+def replay_rules(library, any_id, rules, source=LIVE, progress=lambda share: None, cancelled=lambda: False):
+    """Judge the boxes of a stored run again with other recognition rules and store the result as
+    another run, without a model. rules: (name, settings). Returns the new run's id."""
+    clips = library.get(any_id)
+    info = next((r for r in library.runs(clips) if r["id"] == source), None)
+    if info is None:
+        raise ValueError("no such run")
+    clips = [c for c in clips if source == LIVE or source in c.get("runs", {})]
+    then = {k: v[1] for k, v in info["changed"].items()}
+    before = clips[0]["settings"] | REGISTRY.pick(clips[0]["settings"]) | then
+    key = hashlib.sha256(json.dumps([source, rules[1]], sort_keys=True).encode()).hexdigest()[:8]
+    run = {"id": f"{info['model']}-{key}", "model": info["model"], "every": info["every"], "current": info["current"],
+           "parrot": info["parrot"], "detect_ms": info["detect_ms"], "created": round(library.now(), 1),
+           "rules": rules[0], "reused": source,
+           "changed": {k: v for k, v in info["changed"].items() if k not in rules[1]}
+           | {k: [before[k], v] for k, v in rules[1].items() if before[k] != v}}
+    out, blind = [], False
+    with Hold(library, clips):
+        for group in runs(clips):
+            if cancelled():
+                raise Cancelled
+            schedule = schedule_of(library, group, then | rules[1])
+            items, frames, places = [], [], {}
+            for clip in group:
+                index = library.index(clip["id"])
+                times = [e["t"] + clip["start_s"] for e in index]
+                for line in library.trace(clip, source):
+                    if line["kind"] != "result" or not index:
+                        continue
+                    blind = blind or "light" not in line
+                    settings = next((s for t, s in reversed(schedule) if t <= line["picture_t"]), schedule[0][1])
+                    shot = index[nearest(times, line["picture_t"])]
+                    size, delay, there = (shot["width"], shot["height"]), 0.0, tuple
+                    if settings.get("parrot"):  # the model saw the Parrot's picture; boxes are stored for the original
+                        lens = (settings["parrot_fov_deg"], settings["fov_deg"], *size)
+                        size, delay = (WIDTH, HEIGHT), settings["parrot_delay_ms"] / 1000
+                        there = lambda box, lens=lens: from_source(box, *lens)
+                    at = line["picture_t"] + delay
+                    cats = [Detection("cat", c, b) for box, c in _confidences(line) if (b := there(box)) is not None]
+                    others = tuple(Detection(x[0], x[5], b) for x in line.get("others", ()) if (b := there(x[1:5])) is not None)
+                    items.append((at, line, cats, others))
+                    frames.append(Frame(_header(*size), at, len(frames), None, *size))
+                    places[at] = line
+            if not items:
+                out += [(clip, []) for clip in group]
+                continue
+
+            def eyes(settings):
+                """The Parrot camera is already in the boxes: only its lens is left."""
+                own = {"fov_deg": settings["parrot_fov_deg"]} if settings.get("parrot") else {}
+                return settings | own | {"parrot": False}
+            stored = Stored(sorted(items, key=lambda x: x[0]))
+            trace = simulate(sorted(frames, key=lambda f: f.captured_at), eyes(schedule[0][1]), stored,
+                             detect_s=stored.seconds, schedule=[(t, eyes(s)) for t, s in schedule])
+            lines = []
+            for line in trace:
+                if line["kind"] == "settings":
+                    continue
+                if line["kind"] == "result":
+                    old = places[stored.arrivals[nearest(stored.arrivals, line["picture_t"])]]
+                    line |= {k: old[k] for k in ("picture_t", "ms", "boxes", "light", "others") if k in old}
+                    settings = next((s for t, s in reversed(schedule) if t <= old["picture_t"]), schedule[0][1])
+                    if settings.get("parrot") and line["target"]:
+                        clip = next(c for c in reversed(group) if c["start_s"] <= old["picture_t"] + 1e-4 or c is group[0])
+                        index = library.index(clip["id"])
+                        shot = index[nearest([e["t"] + clip["start_s"] for e in index], old["picture_t"])]
+                        line["target"] = [round(v, 4) for v in to_source(line["target"], settings["parrot_fov_deg"],
+                                                                         settings["fov_deg"], shot["width"], shot["height"])]
+                lines.append(line)
+            out += list(zip(group, split(lines, [c["start_s"] for c in group])))
+            progress(len(out) / len(clips))
+        for clip, lines in out:
+            library.save_run(clip["id"], run | {"blind": blind}, lines)
     return run["id"]
 
 
@@ -370,7 +500,8 @@ def compare(library, any_id, changes, *, base=None, detect_ms=None, seed=0, load
                 "changed": {k: [first.get(k), v] for k, v in second.items() if first.get(k) != v},
                 "columns": {"original": metrics(original, labels), "first": metrics(traces[0], labels),
                             "second": metrics(traces[1], labels)},
-                "differences": [] if same else [d for a, b in zip(*traces) for d in differences(a, b)]}
+                "differences": [] if same else [d for a, b in zip(*traces) for d in
+                                                   differences(a, b, by=accepted if first["detector"] == second["detector"] else lambda x: x["found"])]}
 
 
 # ------------------------------------------------------------------ in the simulator
@@ -440,7 +571,8 @@ class Studio:
         self.playing = None
         self.replay_problem = None
         self.restore = {}
-        self.job = None  # the newest rerun: {"id", "model", "running", "progress", "error", "run", "cancel"}
+        self.jobs = 0
+        self.job = None  # the newest rerun: {"n" (counts up), "id", "model", "running", "progress", "error", "run", "cancel"}
         self.declined = None  # the camera start for which the owner stopped the automatic recording
         self._versions = (-math.inf, None)
 
@@ -557,10 +689,23 @@ class Studio:
             self.sim.event("replay", "replay ended")
 
     # -- rerunning recognition
-    def rerun(self, any_id, model, every=True, current=False):
-        """current: also use the page's other settings instead of the recorded ones."""
+    def rules(self, choice):
+        """(name, settings) of recognition rules. choice: None as recorded, True as set on the page, or a name."""
+        if choice is None:
+            return None
+        if choice is True:
+            settings = REGISTRY.pick(self.sim.settings)
+            return self.sim.rule_sets.name_of(settings) or "Rules on the page", settings
+        return choice, self.sim.rule_sets.get(choice)
+
+    def rerun(self, any_id, model, every=True, current=False, rules=None, reuse=None):
+        """current: also use the page's other settings instead of the recorded ones.
+        rules: see rules(). reuse: a stored run whose boxes are judged again; no model runs."""
         from .live_sim import DETECTORS
-        if model not in DETECTORS:
+        chosen = self.rules(rules)
+        if reuse is not None and chosen is None:
+            raise ValueError("choose the rules to use")
+        if reuse is None and model not in DETECTORS:
             raise ValueError(f"model must be one of {', '.join(DETECTORS)}")
         with self.lock:
             if self.job is not None and self.job["running"]:
@@ -568,9 +713,17 @@ class Studio:
             clips = self.library.get(any_id)
             changes = {k: v for k, v in self.sim.settings.items()
                        if k not in CAMERA_SETTINGS and k not in ALWAYS and k != "detector"} if current else {}
-            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
-                              "error": None, "run": None, "why": False, "cancel": threading.Event()}
-            self._work(job, lambda: rerun(self.library, any_id, model, changes, every=every, loader=self.loader,
+            self.jobs += 1
+            job = self.job = {"n": self.jobs, "id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+                              "error": None, "run": None, "why": False, "reuse": reuse is not None,
+                              "cancel": threading.Event()}
+            if reuse is not None:
+                job["model"] = next((r["model"] for r in self.library.runs(clips) if r["id"] == reuse), None)
+                return self._work(job, lambda: replay_rules(self.library, any_id, chosen, reuse, cancelled=job["cancel"].is_set,
+                                                            progress=lambda share: job.update(progress=round(share, 3))))
+            if chosen is None and current:
+                chosen = self.rules(True)
+            self._work(job, lambda: rerun(self.library, any_id, model, changes, every=every, loader=self.loader, rules=chosen,
                                           progress=lambda share: job.update(progress=round(share, 3)),
                                           cancelled=job["cancel"].is_set))
 
@@ -614,7 +767,8 @@ class Studio:
             model = next((r["model"] for r in self.library.runs(clips) if r["id"] == run), None)
             if model is None:
                 raise ValueError("no such run")
-            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+            self.jobs += 1
+            job = self.job = {"n": self.jobs, "id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
                               "error": None, "run": None, "why": True, "cancel": threading.Event()}
 
             def task():
@@ -653,7 +807,8 @@ class Studio:
                     if "picture_t" in line:
                         line["picture_t"] = round(line["picture_t"], 3)
                 whys = [(c["start_s"], self.library.why(c["id"], run["id"])) for c in clips]
-                out.append(run | {"lines": lines, "why": add_up([w for w in whys if w[1] is not None]),
+                rules = run.get("rules") or self.sim.rule_sets.name_of(settings) or "Own rules"
+                out.append(run | {"rules": rules, "lines": lines, "why": add_up([w for w in whys if w[1] is not None]),
                                   "min_confidence": GateLimits().min_confidence, "scene": {
                     "config": asdict(mode_config(settings["mode"])), "room_m": settings["room_m"],
                     "catch_envelope_m": GateLimits().catch_envelope_m}})
@@ -729,7 +884,7 @@ def _changes(pairs):
 
 
 def _print_comparison(report):
-    rows = [("cat found", "found_share"), ("average confidence", "confidence"), ("cat position known", "known_share"),
+    rows = [("cat found", "found_share"), ("average confidence", "confidence"), ("cat position known", "known_share"), ("cat likely", "likely_share"),
             ("times lost", "lost"), ("results a second", "results_per_s"), ("ms a picture", "detect_ms"),
             ("runs", "runs"), ("caught", "caught"), ("stops", "stops")]
     columns = [report["columns"][c] for c in ("original", "first", "second")]
@@ -770,6 +925,10 @@ def main(argv=None):
     r.add_argument("id")
     r.add_argument("model")
     r.add_argument("--as-live", action="store_true", help="skip pictures while the model is busy")
+    u = commands.add_parser("rules", help="judge the stored finds again with other recognition rules; no model needed")
+    u.add_argument("id")
+    u.add_argument("rules", help="a built-in name such as Flexible, a name saved in the simulator, or a saved file")
+    u.add_argument("--run", default=LIVE, help="whose finds to use (default: live)")
     commands.add_parser("keep", help="never expire").add_argument("id")
     commands.add_parser("unkeep", help="let it expire again").add_argument("id")
     args = parser.parse_args(argv)
@@ -784,6 +943,17 @@ def main(argv=None):
                     print(f"  {clip['id']}  from {clip['start_s']:g} s  {until}  {marks}")
         elif args.command == "rerun":
             print(rerun(library, args.id, args.model, every=not args.as_live))
+        elif args.command == "rules":
+            sets = Profiles(Path(args.folder).parent / "settings", REGISTRY)
+            known = args.rules in REGISTRY.presets | sets.saved()
+            chosen = (args.rules, sets.get(args.rules)) if known else REGISTRY.read(args.rules)
+            made = replay_rules(library, args.id, chosen, args.run)
+            for run in library.runs(library.get(args.id)):
+                if run["id"] in (args.run, made):
+                    n = run["summary"]
+                    known = "sure or likely not counted (older result)" if n["sure"] is None else \
+                        f"sure in {n['sure']}, likely in {n['likely']}"
+                    print(f"{run['id']:30} {run.get('rules') or 'as recorded':20} {n['analysed']} pictures, {known}, lost {n['lost']} times")
         elif args.command == "compare":
             if args.detect_ms is not None and not 0 <= args.detect_ms <= 10000:
                 raise ValueError("--detect-ms must be between 0 and 10000")

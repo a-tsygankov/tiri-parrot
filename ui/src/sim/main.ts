@@ -2,6 +2,7 @@
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
 import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
+import { RulesPanel } from "./recognition-rules.js";
 import { RecordingsPanel } from "./recordings.js";
 import { OWN_ID, short, watchVersion } from "./version.js";
 import type { SimState } from "./types.js";
@@ -75,7 +76,8 @@ function boxes(s: SimState): string {
     return `<rect class="${kind}" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
       (label ? `<text x="${x + 4}" y="${Math.max(size, y - 5)}" font-size="${size}">${label}</text>` : "");
   };
-  return s.detections.map((d) => rect(d.box, "raw", "")).join("") + s.tracks.map((t) =>
+  const likely = s.verdict?.accepted ? s.detections.find((d) => Math.abs(d.confidence - s.verdict!.confidence) < 0.002) : undefined;
+  return s.detections.map((d) => rect(d.box, "raw", d === likely ? `likely cat ${Math.round(d.confidence * 100)}%` : "")).join("") + s.tracks.map((t) =>
     rect(t.box, t.id === s.target_id ? "target" : "track",
       `#${t.id} cat ${Math.round(t.confidence * 100)}% ${t.distance_m.toFixed(1)} m`)).join("");
 }
@@ -157,6 +159,7 @@ function render(s: SimState): void {
   renderFrame(s);
   renderParrot(s);
   panel.render(s);
+  rulesPanel.render(s);
   problem("record", s.record_problem && `Recording stopped: ${s.record_problem}.`);
   problem("replay", s.replay_problem && `Replay stopped: ${s.replay_problem}.`);
   html("scene", scene(s));
@@ -172,7 +175,7 @@ function render(s: SimState): void {
   $("too-old").textContent = share === null ? "" :
     `The real robot stops when a result is older than ${s.limits.robot_max_age_s} s. With this camera and model that was the case ${Math.round(share * 100)}% of the last 10 s.`;
 
-  samples.push({ t: s.t, distance: s.cat_status === "present" ? s.observation?.distance_m ?? null : null, state: s.play.decision?.state ?? null });
+  samples.push({ t: s.t, distance: s.cat_status === "present" || s.cat_status === "likely" ? s.observation?.distance_m ?? null : null, state: s.play.decision?.state ?? null });
   while (samples.length && samples[0]!.t < s.t - WINDOW_S) samples.shift();
   while (sounds.length && sounds[0]! < s.t - WINDOW_S) sounds.shift();
   html("timeline", timeline(samples, sounds, s.t, s));
@@ -210,6 +213,7 @@ function log(t: number, text: string): void {
 const version = watchVersion();
 const speaker = new Audio();
 const panel = new RecordingsPanel(post);
+const rulesPanel = new RulesPanel(post, (sets) => panel.player.useRules(sets));
 const video = $<HTMLVideoElement>("video");
 const sender = new FrameSender(video, {}, (text) => problem("camera", text));
 let stream: MediaStream | null = null;

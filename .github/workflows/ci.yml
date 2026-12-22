@@ -102,7 +102,7 @@ jobs:
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-sim.ps1 -SetupOnly -Small
       - name: Simulator tests
         shell: powershell
-        run: .venv\Scripts\python.exe -m unittest tests.test_live_sim tests.test_parrot_camera tests.test_sim_recordings tests.test_sim_why -v
+        run: .venv\Scripts\python.exe -m unittest tests.test_live_sim tests.test_parrot_camera tests.test_sim_recordings tests.test_sim_why tests.test_recognition -v
 
   ui:
     name: UI (TypeScript, Node ${{ matrix.node }})

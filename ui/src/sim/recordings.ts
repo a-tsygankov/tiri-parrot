@@ -22,7 +22,7 @@ export class RecordingsPanel {
   private readonly open = new Set<string>();
   private confirming = ""; // id whose delete button was tapped once
   private readonly last = new Map<string, string>();
-  private readonly player: Player;
+  readonly player: Player;
   private start: { clip: string | null; i: number } = { clip: null, i: 0 }; // where the next opened recording starts
 
   constructor(private readonly post: Post) {

@@ -22,7 +22,7 @@ Speed means retreat speed along a verified clear path. It never means robot-forw
 | `observe` | none | cat present in the middle band, or confidently absent |
 | `retreat` | one burst, 0.25–0.8 s at 0.09–0.15 m/s (or 2–4 short steps in `skitter` mode) | cat approaching (≥ 0.05 m/s) within 2.0 m, path clear |
 | `pause` | none, 2–8 s; 0.3–0.8 s `skitter-gap` between steps | after every burst (pauses are not cut short) |
-| `freeze` | none | cat ≤ 1.2 m (held until > 1.5 m), path blocked, cat unknown, or a pounce in modes that set `pounce_freeze_mps` |
+| `freeze` | none | cat ≤ 1.2 m (held until > 1.5 m), path blocked, cat unknown or merely likely, or a pounce in modes that set `pounce_freeze_mps` |
 | `caught` | none, latched | cat ≤ 0.8 m (catch envelope); owner rearm needed |
 | `cooldown` | none, 3 s | cat absent for 20 s, or 4 s before the session limit |
 | `ended` | none, latched | cooldown finished or owner ended |
@@ -47,6 +47,17 @@ Two `PlayConfig` knobs make this possible. Both default to the original behavior
 - `pounce_freeze_mps`: a cat closing at least this fast makes the prey freeze instead of fleeing, also in the middle of a burst. It must be above `approach_mps`.
 
 Reasons added: `skitter-step` (moving), `skitter-gap` (still, between steps), `pounce-freeze` (still). The control server still creates `mouse` sessions; choosing a mode from the app is not wired yet.
+
+## A likely cat
+
+Recognition rules ([RECOGNITION.md](RECOGNITION.md)) can let a weak sighting count. Its status is `likely`, never `present`, whatever its confidence.
+
+- The robot stands still. A retreat ends at once and is followed by its normal pause.
+- The session goes on for at most `GateLimits.max_likely_s` (5 s; no setting can exceed 10 s) without a sure sighting, then it stops with `unknown-cat`.
+- A likely cat inside the catch envelope stops the robot like a sure one.
+- It cannot arm a session and cannot end a catch.
+
+Without rules this status never occurs.
 
 ## Stop causes (`stop_cause`)
 
@@ -73,6 +84,7 @@ A source implements `CatPerception.latest(now) -> CatObservation | None`. The ca
 | `bearing_deg` | relative to the retreat axis, 0 = cat behind the retreat path, ±180 = cat blocking it; advisory for now |
 | `confidence` | 0–1; below `GateLimits.min_confidence` (0.6) the cat is unknown |
 | `source` | sensor name, e.g. `sim`, `front-camera`, `room-camera` |
+| `rule` | optional; the recognition rule without which this sighting would not count. Makes the cat likely instead of present |
 
 `to_dict()` / `from_dict()` give the JSON form with `"schema": 1`. `detected=False` counts as "no cat" only from a source that sees the whole play area (`WIDE_VIEW_SOURCES`: `sim`, `room-camera`). The robot's front camera sees a narrow forward cone, so a front-camera "no cat" counts as unknown and stops play. Monocular distance from the front camera is expected to be off by 30–50 % until calibrated. The catch envelope must include that error before any real use.
 

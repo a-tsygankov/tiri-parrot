@@ -36,11 +36,24 @@ export interface Comparison {
   parrot_confidence: number;
 }
 
+/** How the rules judged the newest picture (recognition.Verdict). */
+export interface Verdict { limit: number; confidence: number; accepted: string | null; blocked: string | null }
+/** One pluggable rule and its numbers, described by the simulator (plugins.Registry.describe). */
+export interface RulePart {
+  id: string; switch: string; title: string; detail: string;
+  numbers: { name: string; label: string; low: number; high: number; step: number }[];
+}
+/** Answer of /api/rules. The settings are flat: rule_<id> and rule_<id>_<number>. */
+export interface RuleSets {
+  parts: RulePart[]; presets: Record<string, Record<string, number | boolean>>; saved: Record<string, Record<string, number | boolean>>;
+}
+
 // Recordings, sent by /api/recordings (sim_recordings.Library.listing)
 export interface Mark { t: number; reason: string; by: "hand" | "simulator"; cat?: boolean; context?: boolean }
 /** Counts over one clip or several (sim_recordings.summarize). */
 export interface Counts {
-  analysed: number; found: number; confidence_sum: number; lost: number;
+  analysed: number; sure?: number | null; likely?: number | null; // counted since 0.15.0
+  found: number; confidence_sum: number; lost: number;
   runs: number; caught: number; stops: number; played: boolean; ms: number | null;
 }
 export interface ClipSummary extends Counts { best: { i: number; confidence: number; area: number } | null }
@@ -54,6 +67,9 @@ export interface Run {
   every: boolean; // analysed every picture; otherwise it skipped pictures while busy, as live
   current: boolean; // used the page's settings instead of the recorded ones
   changed: Record<string, [unknown, unknown]>;
+  rules?: string | null; // name of the recognition rules
+  reused?: string; // the run whose finds were judged again, without a model
+  blind?: boolean; // those finds came without brightness and other things in the picture
   parrot: boolean; detect_ms: number | null; clips: number; summary: Counts;
 }
 export interface Recording {
@@ -69,6 +85,7 @@ export interface ResultLine {
   boxes: number[][]; // x, y, width, height as shares of the picture, confidence (missing before 0.13.0)
   target?: number[] | null; status: string; confidence: number;
   distance_m: number | null; closing_speed_mps: number | null; tracks: number;
+  verdict?: Verdict | null; light?: number | null; others?: (string | number)[][]; // since 0.15.0
   bearing_deg?: number | null; offset_m?: number; // how far the robot had run, missing before 0.13.0
 }
 export interface DecisionLine { kind: "decision"; t: number; state: string; stop_cause: string | null; reason: string; again?: boolean } // again: repeated at the start of a part
@@ -135,7 +152,8 @@ export interface SimState {
     detected: boolean | null; distance_m: number | null; closing_speed_mps: number | null;
     bearing_deg: number | null; confidence: number; age_s: number;
   } | null;
-  cat_status: "present" | "absent" | "unknown";
+  cat_status: "present" | "likely" | "absent" | "unknown";
+  verdict: Verdict | null;
   play: { on: boolean; session: number | null; refusal: string | null; decision: Decision | null; session_s: number };
   robot: { offset_m: number; speed_mps: number };
   interlocks: { connected: boolean; owner_held: boolean; battery_ok: boolean; retreat_clear: boolean };
@@ -151,7 +169,7 @@ export interface SimState {
   record_problem: string | null;
   replay: { id: string; t: number; end_s: number; repeat: boolean } | null;
   replay_problem: string | null;
-  rerun: { id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean } | null;
+  rerun: { n: number; id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean; reuse?: boolean } | null;
   versions: { server: string; ui: string; phone: string | null };
   recordings_revision: number;
   events: { n: number; t: number; kind: string; text: string }[];
