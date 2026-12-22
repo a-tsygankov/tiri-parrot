@@ -51,6 +51,23 @@ figure { margin: 0; min-width: 0; } figcaption { color: var(--muted); font-size:
 .comparison { margin-top: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .parrot-settings { margin: 12px 0; } .parrot-settings summary { cursor: pointer; padding: 8px 0; }
 .marks { margin-bottom: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.recording-now { padding: 6px 12px; border-radius: 999px; background: #7a1f24; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.recording-now::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #ff8d8f; }
+.replay-bar { margin-top: 0; padding: 6px 6px 6px 12px; border-radius: 8px; background: #2a3658; justify-content: space-between; font-variant-numeric: tabular-nums; }
+main > .recordings { grid-column: 1 / -1; }
+.recordings h3 { font-size: 15px; margin: 12px 0 6px; } .recordings .row { margin: 6px 0; }
+.recording { padding: 8px 0; border-top: 1px solid var(--line); } .recording > .row span { color: var(--muted); }
+.recording details ol { max-height: 340px; overflow-y: auto; } .recordings summary { cursor: pointer; padding: 10px 0; }
+.recording details li { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; padding: 2px 0; }
+.recording .when { font-variant-numeric: tabular-nums; }
+.why i { font-style: normal; font-size: 13px; padding: 2px 8px; margin-right: 6px; border-radius: 4px; background: #4a3a14; white-space: nowrap; }
+.why small { font-size: 13px; color: var(--muted); }
+button.danger { background: #7a1f24; border-color: var(--bad); }
+.compare { padding: 4px 14px 14px; margin-bottom: 12px; border-radius: 8px; background: #161922; } .compare progress { flex: 1; max-width: 420px; }
+.scroll { overflow-x: auto; } .compare table { border-collapse: collapse; margin: 10px 0; }
+.compare th, .compare td { padding: 6px 18px 6px 0; text-align: left; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line); }
+.compare thead th { font-size: 13px; color: var(--muted); font-weight: 600; } .compare tbody th { font-weight: 400; } .compare td:last-child { font-weight: 700; }
+.gaps li { margin: 4px 0; } .gaps button { margin-right: 8px; min-width: 70px; }
 #mark-note { color: var(--muted); font-size: 13px; }
 
 #scene { display: block; width: 100%; height: min(46vh, 420px); border-radius: 8px; background: #161922; }
@@ -98,6 +115,7 @@ figure { margin: 0; min-width: 0; } figcaption { color: var(--muted); font-size:
 @media (max-width: 1000px) {
   main > section { grid-column: 1 / -1 !important; }
   header { flex-wrap: wrap; } #headline { order: 5; flex-basis: 100%; text-align: left; }
+  .recording details li { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; }
   .stages { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; } .stages li + li::before { display: none; }
 }
 

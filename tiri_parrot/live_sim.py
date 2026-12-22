@@ -35,6 +35,7 @@ from .arstream import Frame, jpeg_info
 from .perception import classify
 from .play import GateLimits, Interlocks, PlaySession, PreyState
 from .play_modes import DEFAULT_MODE, MODES, mode_config
+from .sim_replay import Studio
 from .sound_cues import NullBackend, SoundDirector
 from .sounds import make_library
 from .tracking import TrackingEstimator, snapshot as track_snapshot
@@ -110,14 +111,16 @@ class LiveSim:
         self.comparison = self._no_comparison()
         self.clean_jpeg = None
         self.compare_at = 0.0
-        self.received = {s: deque(maxlen=30) for s in SOURCES}  # arrival times
+        self.received = {s: deque(maxlen=30) for s in (*SOURCES, "replay")}  # arrival times
+        self.replaying = False  # pictures come from a recording; the cameras are ignored
+        self.recorder = None  # gets every original picture and trace line, see sim_recordings.Recorder
         self.numbers = 0
         self.detector, self.detector_name, self.detector_error = None, None, None
         self.estimator = TrackingEstimator()
         self.camera_key = None
         self.installed = (-math.inf, [])  # (checked at, detector problems)
         self.observation = None  # as measured by the camera
-        self.analysed = deque(maxlen=12)  # (sequence, frame, detections, observation, clean JPEG or None)
+        self.analysed = deque(maxlen=12)  # (sequence, frame, detections, observation, clean JPEG or None, when it was taken)
         self.finished = deque(maxlen=30)  # completion times
         self.detect_ms = None
         self.sequence = 0
@@ -141,6 +144,14 @@ class LiveSim:
         self.events.append({"n": self.event_count, "t": round(self.clock() - self.started, 2),
                             "kind": kind, "text": text})
 
+    def trace(self, kind, **data):
+        """What happened, for the recording. Call with the lock held."""
+        if self.recorder is not None:
+            self.recorder.trace(kind, self.clock(), data)
+
+    def source(self):
+        return "replay" if self.replaying else self.settings["source"]
+
     @staticmethod
     def _no_comparison():
         return {"seq": 0, "boxes": [], "pictures": 0, "clean_found": 0, "parrot_found": 0,
@@ -158,8 +169,10 @@ class LiveSim:
             raise BadRequest("not a complete JPEG")
         with self.cond:
             self.received[source].append(now)
-            if source != self.settings["source"]:
+            if source != self.source():
                 return False
+            if self.recorder is not None:  # the original picture, before the Parrot camera spoils it
+                self.recorder.frame(Frame(jpeg, now, self.numbers, None, info[0], info[1]))
             if self.settings["parrot"]:
                 self.link.send(jpeg, now, self.look())
             else:
@@ -246,22 +259,39 @@ class LiveSim:
             detections = None
             with self.cond:
                 self.event("detector", f"frame failed: {type(exc).__name__}")
+                self.trace("error", text=type(exc).__name__)
         with self.cond:
             if self.settings["parrot"] != settings["parrot"]:  # switched while detecting: the wrong lens
                 return False
             self._camera(frame)
             self.observation, _ = self.estimator.update(frame, detections, detector.absence_confidence)
             self.sequence += 1
-            self.analysed.append((self.sequence, frame, detections or [], self.observation, clean))
+            # the Parrot camera's Wi-Fi delay lies between taking the picture and its arrival
+            taken = frame.captured_at - (settings["parrot_delay_ms"] / 1000 if settings["parrot"] else 0.0)
+            self.analysed.append((self.sequence, frame, detections or [], self.observation, clean, taken))
             now = self.clock()
             self.finished.append(now)
             ms = (now - begin) * 1000
             self.detect_ms = ms if self.detect_ms is None else self.detect_ms * 0.8 + ms * 0.2
+            self._trace_result(taken, ms)
             compare = clean is not None and detections is not None and now >= self.compare_at
             sequence = self.sequence
         if compare:
             self._compare(detector, settings, sequence, clean, detections)
         return True
+
+    @staticmethod
+    def found(detections):
+        return any(d.confidence >= FOUND for d in detections)
+
+    def _trace_result(self, taken, ms):
+        limits, obs, detections = self.limits(), self.latest(), self.analysed[-1][2]
+        best = max((d.confidence for d in detections), default=0.0)
+        self.trace("result", picture_t=taken, ms=round(ms), found=self.found(detections), best=round(best, 3),
+                   boxes=[[round(v, 4) for v in d.bbox] for d in detections],
+                   status=classify(obs, limits.min_confidence, limits.absence_sources).value,
+                   confidence=round(obs.confidence, 3), distance_m=obs.distance_m,
+                   closing_speed_mps=obs.closing_speed_mps, tracks=len(self.estimator.tracks))
 
     def _compare(self, detector, settings, sequence, clean, parrot_detections):
         """Run the same model on the clean version of the picture just analysed, and keep score."""
@@ -339,7 +369,7 @@ class LiveSim:
             now = self.clock()
             dt = 0.0 if self.last_tick is None else max(0.0, now - self.last_tick)
             self.last_tick = now
-            if self.observation is not None and self._fps(self.received[self.settings["source"]], now) > 0:
+            if self.observation is not None and self._fps(self.received[self.source()], now) > 0:
                 self.ages.append(now - self.observation.observed_at)
             if not self.playing:
                 return
@@ -356,6 +386,7 @@ class LiveSim:
             self.offset_m += d.allowed.speed_mps * dt
             if before is None or before.state != d.state:
                 self.event("state", f"{d.state.value}: {d.stop_cause or d.proposed.reason}")
+                self.trace("decision", state=d.state.value, stop_cause=d.stop_cause, reason=d.proposed.reason)
             if d.latched and not was_latched and d.state != PreyState.CAUGHT:
                 self.retry_at = now + RESTART_SECONDS if self.settings["auto_restart"] else math.inf
             self.director.muted = not self.settings["sound"]
@@ -412,15 +443,26 @@ class LiveSim:
             if any(k.startswith("parrot") for k in changed) or changed & {"source", "detector", "fov_deg"}:
                 self.comparison, self.clean_jpeg, self.compare_at = self._no_comparison(), None, 0.0
             if changed & {"source", "parrot"}:
-                self.link.waiting.clear()
-                self.delivered.clear()
-                self.pending, self.observation = None, None
-                self.estimator.reset()
+                self._forget_pictures()
             if changed & {"mode", "max_age_s"} and self.playing:  # these are fixed inside a session
                 self.play, self.decision, self.retry_at = None, None, 0.0
             if "auto_restart" in changed and clean["auto_restart"]:
                 self.retry_at = 0.0
+            self.trace("settings", **self.settings)
             self.cond.notify_all()
+
+    def _forget_pictures(self):
+        self.link.waiting.clear()
+        self.delivered.clear()
+        self.pending, self.observation = None, None
+        self.estimator.reset()
+
+    def cut(self):
+        """The next picture has nothing to do with the last one: start tracking and play afresh."""
+        with self.cond:
+            self._forget_pictures()
+            self.play, self.decision, self.refusal, self.retry_at = None, None, None, 0.0
+            self.offset_m = 0.0
 
     def calibrate(self, distance_m):
         """The cat in view is `distance_m` from the camera: scale the cat height to match."""
@@ -437,6 +479,7 @@ class LiveSim:
             if not lo <= height <= hi:
                 raise BadRequest(f"that would make the cat {height:.2f} m tall; check the distance and the box")
             self.settings = self.settings | {"cat_height_m": round(height, 3)}
+            self.trace("settings", **self.settings)
             self.event("calibrated", f"cat height {height:.2f} m at {distance_m:g} m")
 
     def mark(self, verdict, sequence):
@@ -447,7 +490,7 @@ class LiveSim:
             item = next((i for i in self.analysed if i[0] == sequence), None)
             if item is None:
                 raise BadRequest("that frame is gone; try again")
-            _n, frame, detections, obs, clean = item
+            _n, frame, detections, obs, clean, _taken = item
             record = {"verdict": verdict, "detector": self.detector_name, "width": frame.width,
                       "height": frame.height, "detections": [d.to_dict() for d in detections],
                       "observation": obs.to_dict(), "settings": dict(self.settings)}
@@ -489,7 +532,7 @@ class LiveSim:
                 "t": round(now - self.started, 3),
                 "settings": dict(s),
                 "frame": None if frame is None else {"seq": sequence, "width": frame.width, "height": frame.height},
-                "rates": {"camera_fps": self._fps(self.delivered if s["parrot"] else self.received[s["source"]], now),
+                "rates": {"camera_fps": self._fps(self.delivered if s["parrot"] else self.received[self.source()], now),
                           "detector_fps": self._fps(self.finished, now),
                           "detect_ms": None if self.detect_ms is None else round(self.detect_ms),
                           "age_p95_s": round(ages[int(len(ages) * 0.95)], 3) if ages else None,
@@ -578,7 +621,10 @@ class BaseHandler(BaseHTTPRequestHandler):
         sim = self.server.sim
         used = sim.submit(jpeg, source)
         # the Parrot camera needs something better than its own resolution to start from
-        self.reply(200, {"used": used, "long_side": 1280 if sim.settings["parrot"] else 640})
+        # and a recording must be good enough to replay with it switched on
+        recording = sim.recorder is not None
+        self.reply(200, {"used": used, "long_side": 1280 if sim.settings["parrot"] or recording else 640,
+                         "recording": recording, "replaying": sim.replaying})
 
 
 class LocalHandler(BaseHandler):
@@ -611,13 +657,15 @@ class LocalHandler(BaseHandler):
             clip = sim.library.get(path.removeprefix("/api/sounds/").removesuffix(".wav"))
             return self.reply(404, {"error": "no such sound"}) if clip is None \
                 else self.reply(200, clip.wav_bytes(), "audio/wav")
+        if path == "/api/recordings":
+            return self.reply(200, self.server.studio.library.listing())
         if path == "/api/phone":
             phone = self.server.phone
             return self.reply(200, None if phone is None else {"links": phone.links, "qr": phone.qr})
         return self.reply(404, {"error": "no such page"})
 
     def do_POST(self):
-        path, sim = urlsplit(self.path).path, self.server.sim
+        path, sim, studio = urlsplit(self.path).path, self.server.sim, self.server.studio
         try:
             body = self.body(MAX_FRAME_BYTES)  # read first: refusing with it unread resets the connection
             if not self.allowed():
@@ -637,7 +685,22 @@ class LocalHandler(BaseHandler):
             elif path == "/api/calibrate":
                 sim.calibrate(data.get("distance_m"))
             elif path == "/api/mark":
-                result = {"saved": sim.mark(data.get("verdict"), data.get("seq"))}
+                result = {"saved": studio.verdict(data.get("verdict"), data.get("seq"))}
+            elif path == "/api/record":
+                studio.record() if data.get("on") is True else studio.stop_recording()
+            elif path == "/api/keep-moment":
+                studio.keep_moment()
+            elif path == "/api/replay":
+                studio.replay(data["id"], data.get("from", 0), data.get("repeat") is True) if data.get("id") \
+                    else studio.stop_replay()
+            elif path == "/api/compare":
+                studio.compare(data["id"]) if data.get("id") else studio.stop_comparing()
+            elif path == "/api/recordings/keep":
+                studio.library.keep(data.get("id"), data.get("keep") is True)
+            elif path == "/api/recordings/delete":
+                studio.library.delete(data.get("id"))
+            elif path == "/api/recordings/limits":
+                studio.library.set_limits(data)
             else:
                 return self.reply(404, {"error": "no such command"})
             return self.reply(200, result)
@@ -654,7 +717,7 @@ class LocalHandler(BaseHandler):
         self.close_connection = True
         try:
             while not self.server.stopping.wait(STATE_PERIOD):
-                self.wfile.write(b"data: " + json.dumps(self.server.sim.state()).encode("utf-8") + b"\n\n")
+                self.wfile.write(b"data: " + json.dumps(self.server.sim.state() | self.server.studio.state()).encode("utf-8") + b"\n\n")
                 self.wfile.flush()
         except OSError:
             pass  # the page was closed
@@ -687,9 +750,10 @@ class PhoneHandler(BaseHandler):
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, sim, phone=None):
+    def __init__(self, port, sim, phone=None, studio=None):
         super().__init__(("127.0.0.1", port), LocalHandler)
         self.sim, self.phone = sim, phone
+        self.studio = Studio(sim) if studio is None else studio
         self.stopping = threading.Event()
 
 
@@ -804,6 +868,7 @@ def main(argv=None):
         threading.Thread(target=phone.serve_forever, daemon=True).start()
         print("iPhone camera page (or scan the code in the simulator):", *phone.links, sep="\n  ", flush=True)
     threading.Thread(target=sim.run, args=(server.stopping,), daemon=True).start()
+    threading.Thread(target=server.studio.run, args=(server.stopping,), daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"Simulator, no robot involved: {url}  (Ctrl+C to quit)", flush=True)
     if args.open:
@@ -815,6 +880,7 @@ def main(argv=None):
         print("Stopped.")
     finally:
         server.stopping.set()
+        server.studio.close()
         server.server_close()
         if phone is not None:
             phone.shutdown()

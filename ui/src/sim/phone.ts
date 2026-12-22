@@ -10,7 +10,7 @@ let stream: MediaStream | null = null;
 let lock: WakeLockSentinel | null = null;
 
 const sender = new FrameSender(video, { "X-Tiri-Key": key }, (problem) => {
-  status.textContent = problem ?? `Sending. ${sender.sent} pictures so far. Keep this page open.`;
+  status.textContent = problem ?? `${sender.recording ? "Sending, and the laptop is recording" : "Sending"}. ${sender.sent} pictures so far. Keep this page open.`;
   status.dataset["tone"] = problem === null ? "ok" : "bad";
 });
 

@@ -6,8 +6,8 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 
 | Module | Version source | Version |
 |---|---|---|
-| Control UI (PWA) | `ui/package.json` | 0.6.0 |
-| Python package and control server | `tiri_parrot/__init__.py` | 0.11.0 |
+| Control UI (PWA) | `ui/package.json` | 0.7.0 |
+| Python package and control server | `tiri_parrot/__init__.py` | 0.12.0 |
 | Control API wire schema | `SCHEMA` in `tiri_parrot/control_server.py`, `schema` in every status and event | 1 |
 | Session log line format | one control-app event per line (same fields as `/api/v1/events`), `tiri_parrot/session_log.py` | follows API schema 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |

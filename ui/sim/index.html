@@ -14,6 +14,9 @@
     <h1>Tiri live simulator</h1>
     <span class="badge">Virtual robot</span>
     <p id="headline" role="status">Connecting.</p>
+    <span id="recording-now" class="recording-now" hidden></span>
+    <button id="keep-moment" type="button" hidden>Keep this moment</button>
+    <button id="record" type="button">Record</button>
     <button id="play" type="button" class="primary">Play</button>
   </header>
   <p id="problem" class="problem" role="alert" hidden></p>
@@ -21,6 +24,10 @@
   <main>
     <section class="camera" aria-label="Camera">
       <h2>What the camera sees</h2>
+      <div id="replay-bar" class="row replay-bar" hidden>
+        <span id="replay-text" role="status"></span>
+        <button type="button" id="replay-stop">Back to live</button>
+      </div>
       <div class="row parrot-row">
         <label class="switch"><input type="checkbox" data-switch="parrot"> Parrot camera</label>
         <span id="presets" class="row" role="group" aria-label="Parrot camera conditions" hidden></span>
@@ -107,6 +114,24 @@
       <h2>Last minute</h2>
       <svg id="timeline" role="img" aria-label="Cat distance and robot state over the last minute"></svg>
       <ol id="events" class="events"></ol>
+    </section>
+
+    <section class="recordings" aria-label="Recordings">
+      <h2>Recordings</h2>
+      <p class="hint">Pictures are stored only while you record, in <code>local/sim/recordings</code> on this laptop. Sound is never recorded.
+        Unusual moments are marked for you and last longer. What you keep yourself stays until you delete it.</p>
+      <div id="compare" class="compare" hidden></div>
+      <div class="row"><span id="used"></span><label class="switch"><input type="checkbox" id="repeat"> Repeat replays</label></div>
+      <ul id="recordings"></ul>
+      <details class="limits">
+        <summary>How long recordings last</summary>
+        <div class="fields">
+          <label>Ordinary parts (days) <input type="number" id="plain_days" min="1" max="365" step="1"></label>
+          <label>Parts marked as unusual (days) <input type="number" id="marked_days" min="1" max="3650" step="1"></label>
+          <label>Most disk space (GB) <input type="number" id="max_gb" min="1" max="2000" step="1"></label>
+        </div>
+        <p class="hint">A shorter time applies to old recordings at once. When the space runs out, the oldest ordinary parts go first.</p>
+      </details>
     </section>
 
     <section class="settings" aria-label="Settings">

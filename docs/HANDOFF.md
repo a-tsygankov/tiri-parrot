@@ -4,7 +4,7 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## Live simulator (2026-12-22)
 
-`scripts/run-sim.ps1` starts `tiri_parrot/live_sim.py`: a real camera (laptop, iPhone or video file) feeds the unchanged detector, tracker and play logic, and a virtual robot reacts on a page that shows every decision. No robot code path. See [LIVE-SIM.md](LIVE-SIM.md). The Parrot camera switch imitates the robot's poorer picture and scores it against the clean one; its field of view, blur, light, compression and Wi-Fi values are estimates until the robot records a clip. Next: Andrey tries it with an iPhone and Tiri; it runs on his laptop since 2026-12-22, not yet with a real iPhone.
+`scripts/run-sim.ps1` starts `tiri_parrot/live_sim.py`: a real camera (laptop, iPhone or video file) feeds the unchanged detector, tracker and play logic, and a virtual robot reacts on a page that shows every decision. No robot code path. See [LIVE-SIM.md](LIVE-SIM.md). The Parrot camera switch imitates the robot's poorer picture and scores it against the clean one; its field of view, blur, light, compression and Wi-Fi values are estimates until the robot records a clip. Recordings (off until asked for) keep the original pictures and decisions in `local/sim/recordings` with expiry per 30 s part, and can be replayed or compared against changed settings (`tiri_parrot/sim_recordings.py`, `sim_replay.py`). Next: Andrey tries it with an iPhone and Tiri; it runs on his laptop since 2026-12-22, not yet with a real iPhone or with recordings.
 
 ## Releases (2026-12-20)
 

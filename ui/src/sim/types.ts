@@ -36,6 +36,30 @@ export interface Comparison {
   parrot_confidence: number;
 }
 
+// Recordings, sent by /api/recordings (sim_recordings.Library.listing)
+export interface Mark { t: number; reason: string; by: "hand" | "simulator"; cat?: boolean; context?: boolean }
+export interface Clip { id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null }
+export interface Recording { id: string; created: number; bytes: number; duration_s: number; clips: Clip[] }
+export interface Listing {
+  limits: { plain_days: number; marked_days: number; max_gb: number };
+  used_bytes: number;
+  recordings: Recording[];
+}
+
+/** One column of a comparison (sim_replay.metrics). */
+export interface Metrics {
+  pictures: number; results_per_s: number | null; detect_ms: number | null;
+  found_share: number | null; confidence: number | null; known_share: number | null; lost: number;
+  labels: number; labels_right: number;
+  played: boolean; runs: number; caught: number; stops: Record<string, number>;
+}
+export interface CompareReport {
+  id: string; seconds: number; same: boolean; holes: number; parrot_off: boolean;
+  changed: Record<string, [unknown, unknown]>;
+  columns: { original: Metrics; first: Metrics; second: Metrics };
+  differences: { t: number; seconds: number; found_by: "first" | "second" }[];
+}
+
 export interface Intent { speed_mps: number; reason: string }
 
 export interface Decision {
@@ -85,6 +109,12 @@ export interface SimState {
     catch_envelope_m: number; min_confidence: number; max_age_s: number; robot_max_age_s: number;
     release_distance_m: number;
   };
+  recording: { id: string; seconds: number; bytes: number; pictures: number; dropped: number } | null;
+  record_problem: string | null;
+  replay: { id: string; t: number; end_s: number; repeat: boolean } | null;
+  replay_problem: string | null;
+  compare: { id: string; running: boolean; progress: number; error: string | null; result: CompareReport | null } | null;
+  recordings_revision: number;
   events: { n: number; t: number; kind: string; text: string }[];
   cue: { n: number; action: string; clip: string | null; gain: number };
 }
