@@ -44,7 +44,7 @@ test("the comparison names what changed", () => {
 test("comparison rows", () => {
   const rows = Object.fromEntries(table(report()).map(([title, ...cells]) => [title, cells]));
   assert.deepEqual(rows["Pictures with the cat found"], ["80%", "80%", "none"]);
-  assert.deepEqual(rows["Safety stops"], ["play was off", "3", "3"]);
+  assert.deepEqual(rows["Safety stops"], ["never started", "3", "3"]);
   assert.equal(rows["Agrees with your marks"], undefined);
   const marked = report();
   marked.columns.first = metrics({ labels: 4, labels_right: 3 });

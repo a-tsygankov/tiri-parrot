@@ -1,0 +1,180 @@
+# How to use the live simulator
+
+The simulator watches your cat through a real camera and shows on the laptop what the robot would do. The robot on the screen is virtual. Nothing here can move the real one.
+
+![The simulator while the virtual robot runs away from an approaching cat](images/sim/overview.jpg)
+
+The pictures in this guide show a printed cat photo in a drawn room. How the simulator works inside is in [LIVE-SIM.md](LIVE-SIM.md).
+
+## 1. Start it
+
+You need Windows with Python 3.11 or newer and Node.js 22 or newer. Open PowerShell in the project folder and run one of these:
+
+| You want to use | Command |
+|---|---|
+| the iPhone as the camera | `powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 -Phone` |
+| the laptop's camera or a video file | `powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1` |
+
+The first start installs packages and downloads about 105 MB of recognition models. Add `-Small` to get only the small, fast model (4 MB).
+
+The page opens by itself. If it doesn't, go to <http://127.0.0.1:8770>. Keep the PowerShell window open: closing it, or pressing Ctrl+C in it, stops the simulator. For Linux and macOS, see [LIVE-SIM.md](LIVE-SIM.md).
+
+## 2. Choose a camera
+
+### iPhone in Safari
+
+![The iPhone in Safari tab with the place where the QR code appears](images/sim/phone-qr.jpg)
+
+1. Start the simulator with `-Phone`. If Windows Firewall asks, allow private networks.
+2. Put the iPhone on the same Wi-Fi as the laptop.
+3. Choose **iPhone in Safari** and scan the QR code with the iPhone's camera.
+4. Safari warns about the certificate, because the laptop made it itself. Tap **Show Details**, then **visit this website**.
+5. Tap **Start camera** and allow the camera.
+6. Hold the phone sideways and keep the page open.
+
+![The camera page on the iPhone while it sends pictures](images/sim/phone-page.jpg)
+
+The QR code changes at every start of the simulator, so scan it again after a restart.
+
+### Laptop camera or a webcam app
+
+Choose **Camera on this laptop**, pick the camera and press **Start camera**. An iPhone running a webcam app (Camo, Iriun or DroidCam) should appear in the same list; these apps have not been tested yet.
+
+### Video file
+
+Choose **Video file** and pick a clip. It plays in a loop, which makes it the fairest way to compare models.
+
+## 3. Check that it sees the cat
+
+- **Green box:** the cat the robot follows, with how sure the model is and the estimated distance.
+- **Yellow box:** another cat.
+- **Dashed white box:** what the model found in this one picture.
+
+Play needs the model to be at least 60 % sure.
+
+Distance is a guess until you set it once:
+
+1. Get the whole cat, or a printed cat picture, into view at a distance you have measured.
+2. Under **Settings**, type the distance next to **Cat is really at**.
+3. Press **Set distance scale**.
+
+## 4. Play
+
+Press **Play** at the top right. The robot starts when it sees the cat at least 1.5 m away. The line at the top always says what is happening.
+
+| Cat | Robot | State |
+|---|---|---|
+| farther than 2.5 m and calm | wiggles to invite it | invite |
+| coming closer, within 2 m | runs away in a short burst, then waits | retreat, pause |
+| within 1.2 m | freezes until the cat is 1.5 m away | freeze |
+| within 0.8 m | counts as caught, waits for the cat to step back | caught |
+| out of view, or less than 60 % sure | stops, then starts again by itself when it can | fault |
+
+These distances are for the **Mouse** game; other games differ a little. The rings in the top view show them. The camera doesn't move when the virtual robot runs, so the simulator adds the distance it ran. Press **Put the robot back** when it reaches the wall.
+
+## 5. See why it decided that
+
+The row of boxes follows one picture from camera to movement. A red box shows where it got stuck. Below it are the details:
+
+![The winning rule, the safety checks and the last minute](images/sim/decision.jpg)
+
+- **Which rule won:** rules are checked from the top, and the first one that fits is highlighted.
+- **Safety gate:** every check must pass, or the robot stops. Turn off **Owner holds play**, **Robot link**, **Battery OK** or **Path clear** to see how it reacts.
+- **Last minute:** the cat's distance, the robot's state, loud sounds, and a log.
+
+## 6. Try the robot's poorer camera
+
+An iPhone sees much better than the robot. Tick **Parrot camera** to turn each picture into roughly what the robot would send, and choose **daylight**, **lamp light** or **dim evening**.
+
+![The clean picture next to the Parrot picture, with the score below](images/sim/parrot.jpg)
+
+Your clean picture is on the left. The picture on the right is the one used for play. The score below counts how often the same model finds the cat in each.
+
+Put the phone near the floor, with the lens about 10 cm up, because the robot looks from there. Only the resolution (640 x 480) and 15 pictures a second come from published reviews. The other values are estimates until the robot has recorded a clip.
+
+## 7. Mark what it got wrong
+
+| Press | When |
+|---|---|
+| **Correct** | the box is on the cat |
+| **Missed the cat** | the cat is in the picture but has no box |
+| **Not a cat** | the box is on something else |
+
+Each press saves that picture and what the model said to `local\sim\marks` on the laptop. These pictures help to improve recognition later.
+
+## 8. Record, replay and compare
+
+![Recording: the red sign and the buttons at the top right](images/sim/recording.jpg)
+
+1. Press **Record** at the top right. A red sign shows the time and size, and the iPhone page says so too. Recording is always off when the simulator starts.
+2. When something interesting happens, press **Keep this moment**. The ten seconds before it are kept too.
+3. Press **Stop recording**. The recording appears under **Recordings**.
+4. Press **Replay** to watch it again with your current settings, or **Back to live** to stop. The three mark buttons work during a replay too.
+5. To test a setting, change it, then press **Compare with current settings**. The same pictures run once with the recorded settings and once with yours. This takes about twice as long as the recording. Use **Compare** on a single part when you are in a hurry.
+
+![A comparison of two models on the same pictures, and the list of recorded parts](images/sim/recordings.jpg)
+
+"Never started" means that play did not begin: the model never saw the cat at least 1.5 m away, or, in the first column, play was off. The recorded cat does not react to the replayed robot, so trust the recognition rows more than the robot rows.
+
+A recording is cut into parts of 30 seconds, and each part is deleted by itself:
+
+| Part | Lasts |
+|---|---|
+| ordinary | 7 days |
+| marked by the simulator as unusual: robot caught, cat lost during play, fast approach, two cats, shaky recognition | 30 days |
+| kept or marked by you | until you delete it |
+
+Expect about 4 GB an hour. At 20 GB the oldest ordinary parts are deleted first. Change the days and the size under **How long recordings last**. For tests from the command line, see [LIVE-SIM.md](LIVE-SIM.md#as-test-data).
+
+## A good ten-minute test
+
+1. Start with `-Phone`, connect the iPhone and set the distance scale.
+2. Put the phone near the floor, sideways, and press **Play** and **Record**.
+3. Film the cat for a minute with **Parrot camera** off.
+4. Tick **Parrot camera**, choose **lamp light**, and film another minute.
+5. Mark every wrong box and every missed cat.
+6. Write down the score under the pictures and the "older than 0.25 s" percentage in **Settings** before you stop the simulator. Both are lost when it stops.
+
+## Settings worth knowing
+
+![The settings card](images/sim/settings.jpg)
+
+| Setting | What it does |
+|---|---|
+| Recognition model | RT-DETR finds the most cats. YOLOX Tiny and Nano are faster but miss more, above all in poor light. |
+| Game | Mouse is the normal game. Nervous freezes early, Skitter runs in short steps, Sleepy moves little. |
+| The camera is | "The robot's own eyes" cannot tell an absent cat from one beside it. Choose "watching the whole room" only for a camera that sees everything. |
+| Oldest usable result | The simulator allows 1 s, the real robot only 0.25 s. The line below the switches shows how often the real limit was broken. The 100 % in the picture comes from a slow test computer. |
+| Room behind the robot | How far it can run before the wall. |
+| Camera view across long side | About 65° for the iPhone's normal lens. |
+| Start again after a stop | On by default. The real robot waits for you instead. |
+| Robot sounds from this laptop | Plays the robot's prey sounds. Off by default. |
+| Turn on microphone | Marks loud sounds in the log. The robot does not react to sound. |
+
+Settings go back to the defaults when you restart the simulator, except how long recordings last.
+
+## When something doesn't work
+
+| Problem | Try |
+|---|---|
+| The iPhone can't open the page | Check that both are on the same Wi-Fi (not a guest network), that the simulator was started with `-Phone`, and that Windows Firewall allows Python on private networks. |
+| It worked before, now the iPhone page fails | The simulator was restarted. Scan the new QR code. |
+| The phone says the simulator is using another camera | Choose **iPhone in Safari** on the laptop. |
+| Pictures stop | Keep the iPhone page and the simulator tab in front. Browsers slow down hidden pages. |
+| "Camera result too old" | Choose a faster model, or close other programs. |
+| Distances look wrong | Set the distance scale again, with the whole cat in view. |
+| The robot doesn't start | Read the line at the top. Often the cat is closer than 1.5 m or a safety switch is off. |
+| "No room to retreat" | Press **Put the robot back**. |
+
+## What happens to the pictures
+
+Pictures stay between the phone and the laptop and are not uploaded anywhere. Live pictures are only kept in memory for a moment. Files are written only in two cases, and git ignores both folders:
+
+- **While you record:** pictures and decisions go to `local\sim\recordings`. They expire as described in step 8, or press **Delete** in the list.
+- **When you press one of the three mark buttons:** that picture goes to `local\sim\marks`. These do not expire; empty the folder to delete them. With **Parrot camera** on, the clean picture is saved too.
+
+Sound is never recorded.
+
+---
+
+Cat photo: "Chelsea" by Stefan van der Walt, CC0, from [scikit-image](https://github.com/scikit-image/scikit-image).

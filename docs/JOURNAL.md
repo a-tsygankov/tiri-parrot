@@ -298,3 +298,10 @@
 - Commands and results: `python -m unittest discover -s tests` ran 323, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. `python -m tiri_parrot.play_sim --all --check` exit 0. `cd ui && npm run typecheck` OK, `npm test` 57 pass.
 - Browser run: Google's sample `cat.mp4`, scaled to imitate an approach, as the video-file source. 68 s recorded as 896 pictures and 76 MB (about 4 GB an hour), none dropped. The replayed recorded settings gave 82 % of pictures with the cat found, the same as live; YOLOX-Nano on the same pictures 70 %, and missed the small, far cat. Comparing 68 s twice took 103 s. Two command-line comparisons with `--detect-ms 120` and the Parrot camera on wrote identical reports.
 - Limitations: the thresholds for "unusual" are guesses until there is footage of Tiri. Not tried on Windows by hand, with a real iPhone or over hours. The recorded cat does not react to the replayed robot.
+- User guide: record and replay section with screenshots (same CC0 cat photo) added to `docs/SIM-GUIDE.md` after merging that branch again.
+
+## 2026-12-22 UTC — live simulator: user guide
+
+- Task: Andrey asked for a Markdown document with screenshots on how to use the simulator. Added `docs/SIM-GUIDE.md` and `docs/images/sim/`, linked from README, LIVE-SIM and HANDOFF. Docs only, no version change.
+- Screenshots come from the running simulator at `9dc711a` in Chromium (iPhone 15 emulation for the phone page), with a CC0 cat photo pasted into a drawn room as the fake camera. The QR code and link are covered and the test camera's file name is replaced. The calibrate, play, Parrot camera and mark steps were run in that session.
+- First iPhone run on Andrey's laptop, read from the simulator's state: 330 pictures, RT-DETR about 132 ms, 47.5 % of readings older than 0.25 s near the end of the video, play and Parrot camera off, one mark (correct, 0.92, estimated 1.18 m).

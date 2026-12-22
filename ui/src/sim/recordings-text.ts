@@ -61,8 +61,8 @@ const percent = (v: number | null): string => (v === null ? "none" : `${Math.rou
 /** Rows of the comparison: title, then recorded live, recorded settings, current settings. */
 export function table(report: CompareReport): [string, string, string, string][] {
   const { original, first, second } = report.columns;
-  // in a replay play is always on, but a session starts only once the cat is seen at least 1.5 m away
-  const played = (m: Metrics, v: number): string => (m.played ? String(v) : m === original ? "play was off" : "never started");
+  // play is always on in a replay, but it starts only once the cat is seen at least 1.5 m away
+  const played = (m: Metrics, v: number): string => (m.played ? String(v) : "never started");
   const row = (title: string, cell: (m: Metrics) => string): [string, string, string, string] =>
     [title, cell(original), cell(first), cell(second)];
   const rows = [

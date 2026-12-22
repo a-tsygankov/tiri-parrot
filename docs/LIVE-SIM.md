@@ -1,6 +1,6 @@
 # Live simulator
 
-A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. There is no code path to a robot in it.
+A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. There is no code path to a robot in it. For step-by-step use with screenshots, see [SIM-GUIDE.md](SIM-GUIDE.md).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1          # Windows; the first run installs and downloads
@@ -127,7 +127,7 @@ The page shows the sound level and marks loud sounds in the log. The robot does 
 
 ## Not verified yet
 
-A real iPhone (Safari's camera on a self-signed page, picture orientation, Camo and the other webcam apps) and the full age of results with a real camera on Andrey's laptop. Recognition alone takes there (i9-13900H, median of 20 runs at 640x480): RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms. Tested so far in Chromium with a real cat clip as a fake camera.
+Webcam apps (Camo, Iriun, DroidCam). Safari on Andrey's iPhone delivered 330 pictures on 2026-12-22 (640x360, landscape, RT-DETR about 132 ms each); 47.5 % of the readings in the last seconds of that video were older than 0.25 s, and the cause has not been measured. Recognition alone takes there (i9-13900H, median of 20 runs at 640x480): RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms. Tested so far in Chromium with a real cat clip as a fake camera.
 
 ## Next steps
 
