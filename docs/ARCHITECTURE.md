@@ -19,6 +19,8 @@ Official SDK https://github.com/Parrot-Developers/arsdk_manifests (ARSDK3_versio
 ## Milestones
 M0 simulator and scenario contracts; M1 read-only robot diagnostics; M2 bench driver and fault injection; M3 manual UI ([CONTROL-APP.md](CONTROL-APP.md), simulator-backed first version) and hardware guard review; M4 external vision plus supervised nervous creature and retreat; M5 mapped games, replay and HA; M6 adaptive profiles and siri-tiri. No unattended operation in current scope.
 
+## Pluggable logic
+`tiri_parrot/plugins.py` turns small classes with described numbers into settings that can be shown, saved, loaded and replayed. Recognition rules (`recognition.py`, [RECOGNITION.md](RECOGNITION.md)) are the first kind; game logic can become the second with its own registry. Safety limits (`GateLimits`, `SafetyArbiter`) are deliberately not pluggable.
 ## Camera pipeline (offline)
 
 The front-camera stream, clip recording and cat observations are documented in [VIDEO.md](VIDEO.md). The core is stdlib-only. Pixel detectors (OpenCV 4.x) are optional and isolated in `tiri_parrot/detectors_cv.py`. Observations follow the play-logic `CatObservation` schema 1 with `source="front-camera"`, which the play logic never trusts as a clear path.

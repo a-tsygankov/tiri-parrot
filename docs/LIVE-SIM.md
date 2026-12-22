@@ -99,6 +99,8 @@ Video from the iPhone page is recorded by itself from start to stop (`auto_recor
 - **Why?** (`sim_why.py`) asks all three models about one picture again, down to 5 % confidence and with all 80 COCO classes, then tries changed versions of it. **Find reasons** does this for the misses of one result and stores `why-<run>.json` in each part. The order of the rules that pick one reason is in `sim_why.cause`; the limits there (dark, small, how much a change must help) are estimates, not measured on Tiri. With the Parrot camera the degraded picture is made again, with other noise than the live one.
 - **Run recognition again** runs the simulator's own code on a virtual clock with another model and stores results, decisions and log as `run-<model>-<settings>.jsonl` in each part, in the same form as the live `trace.jsonl`. "Every picture" analyses all of them as if recognition took no time; "at live speed" skips pictures while the model is busy, with its time measured on this computer. "As set on the page now" also takes your other settings, but keeps the recording's field of view, cat height and camera position. With the Parrot camera on, boxes are stored for their place on the original picture.
 
+- **Try other recognition rules** judges the stored finds of a result again with other rules ([RECOGNITION.md](RECOGNITION.md)). No model runs, so it takes a moment. It works from the boxes stored since 20 % confidence. Recordings made before package 0.15.0 hold no brightness and no other things in the picture, so rules that need them do nothing there; run the model again for those.
+
 The recorded cat does not react to the robot in a rerun. Recognition numbers are a fair comparison; the robot's moves only show how it would have begun. A live run and "every picture" analyse different pictures, so compare two models with two reruns of the same kind.
 
 The marked pictures in `local/sim/marks` are separate and do not expire.
@@ -110,6 +112,7 @@ Reruns and a comparison of any setting also work on the command line. `compare` 
 ```powershell
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay list
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay rerun r-20261222-031500 yolox-nano
+.venv\Scripts\python.exe -m tiri_parrot.sim_replay rules r-20261222-031500 Flexible
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay compare r-20261222-031500 --set detector=yolox-nano --set parrot=true --detect-ms 150 --json report.json
 .venv\Scripts\python.exe -m tiri_parrot.sim_replay keep r-20261222-031500-004
 ```

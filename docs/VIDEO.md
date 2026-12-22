@@ -19,6 +19,7 @@ robot buffer 125 --ARStream fragments--> arstream.FrameAssembler --JPEG Frame-->
 | `recording.py` | stdlib | clip writer and reader (`frames.mjpeg` + `index.jsonl`), raw `.mjpeg` and JPEG-folder input |
 | `vision.py` | stdlib | `CatObservation` contract, `Detection`, `CameraModel`, per-frame `CatEstimator`, `VideoPerception`, `AnnotationDetector` |
 | `tracking.py` | stdlib | `TrackingEstimator`: tracks with ids, alpha-beta filtered box and distance, coasting, gating (default) |
+| `recognition.py`, `plugins.py` | stdlib | optional rules that move the 60 % limit for one picture, `RuledEstimator`, saved settings, see [RECOGNITION.md](RECOGNITION.md) |
 | `vision_eval.py` | stdlib | synthetic scenarios, `NoisyDetector`, `evaluate`/`compare` scoring as the play logic sees it |
 | `video_hub.py` | stdlib | latest JPEG, detection message and MJPEG multipart chunks for the control app |
 | `synthetic.py` | stdlib | baseline grayscale JPEG encoder and a toy scene with a cat-like blob |
@@ -138,6 +139,7 @@ python -m tiri_parrot.video fetch-model                        # or --name yolox
 python -m tiri_parrot.video analyze <clip-or-jpeg-folder> --detector yolox [--hfov 70 --cat-height 0.25]
 python -m tiri_parrot.video analyze cat.mp4 --detector yolox --overlay local/overlay.mp4 --summary
 python -m tiri_parrot.video analyze <clip> --detector yolox --tracks         # per-frame track lists
+python -m tiri_parrot.video analyze <clip> --detector rtdetr --summary --rules Flexible   # or a file saved by the simulator
 python -m tiri_parrot.video evaluate [--scenario two-cats --seeds 20 --miss 0.15 --false-positive 0.05]
 ```
 

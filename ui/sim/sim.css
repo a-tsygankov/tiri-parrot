@@ -35,7 +35,7 @@ header::before { content: ""; flex-basis: 100%; order: 5; margin-top: -7px; } /*
 main h3 { font-size: 15px; margin: 18px 0 8px; }
 .source { margin-top: 10px; } .source > summary { cursor: pointer; padding: 8px 0; font-weight: 600; } .source > summary span { font-weight: 400; color: var(--muted); }
 
-button, select, input[type="number"] { font: inherit; color: inherit; min-height: 40px; padding: 0 12px; border-radius: 8px;
+button, select, input[type="number"], input[type="text"] { font: inherit; color: inherit; min-height: 40px; padding: 0 12px; border-radius: 8px;
   border: 1px solid var(--line); background: #262a36; }
 .button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #262a36; color: inherit; text-decoration: none; }
 button { cursor: pointer; }
@@ -198,3 +198,10 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
   .recording, .player-top, .player-more { grid-template-columns: minmax(0, 1fr); } .shots { max-width: 420px; }
   .this-picture { height: auto; } .player-log { max-height: 200px; }
 }
+
+.rule-verdict { margin: 10px 0; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+.rule-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 10px; }
+.rule-list > li { padding: 8px 12px 12px; border-radius: 8px; border: 1px solid var(--line); background: #20232d; }
+.rule-list > li.on { border-color: var(--accent); background: #2a3658; }
+.rule-list p { color: var(--muted); font-size: 13px; margin-bottom: 10px; } .rule-list > li.on p { color: var(--text); }
+.rule-list > li.off .fields { display: none; }

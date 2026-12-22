@@ -713,7 +713,8 @@ class Studio:
             changes = {k: v for k, v in self.sim.settings.items()
                        if k not in CAMERA_SETTINGS and k not in ALWAYS and k != "detector"} if current else {}
             job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
-                              "error": None, "run": None, "why": False, "cancel": threading.Event()}
+                              "error": None, "run": None, "why": False, "reuse": reuse is not None,
+                              "cancel": threading.Event()}
             if reuse is not None:
                 job["model"] = next((r["model"] for r in self.library.runs(clips) if r["id"] == reuse), None)
                 return self._work(job, lambda: replay_rules(self.library, any_id, chosen, reuse, cancelled=job["cancel"].is_set,

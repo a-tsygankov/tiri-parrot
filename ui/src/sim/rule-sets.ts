@@ -15,6 +15,17 @@ export function setName(sets: RuleSets, values: Values): string | null {
   return Object.keys(active(sets, values))[0] ?? null;
 }
 
+/** Rules for a rerun, as /api/rerun takes them. PAGE stands for what is set on the Recognition page. */
+export const PAGE = "page", RECORDED = "recorded";
+export const rulesChoice = (value: string): string | true | null => (value === PAGE ? true : value === RECORDED ? null : value.slice(1));
+
+/** Choices for a rerun. Names get a mark in front, so that no saved name can be mistaken for PAGE or RECORDED. */
+export function rerunOptions(sets: RuleSets | null, recorded: boolean): string {
+  const names = (known: Record<string, Values>): string => Object.keys(known).map((n) => `<option value="=${text(n)}">${text(n)}</option>`).join("");
+  return (recorded ? `<option value="${RECORDED}">as recorded</option>` : "") + `<option value="${PAGE}">as on the Recognition page now</option>`
+    + (sets ? names(sets.presets) + names(sets.saved) : "");
+}
+
 /** Options of a select, built-in sets first. `chosen` "" adds an entry for settings without a name. */
 export function setOptions(sets: RuleSets, chosen: string): string {
   const option = (name: string): string => `<option value="${text(name)}">${text(name)}</option>`;

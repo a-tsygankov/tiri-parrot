@@ -221,10 +221,14 @@
       <p id="legend" class="legend"></p>
       <div class="player-more">
         <section aria-label="Run another model">
+          <h3>Try other recognition rules</h3>
+          <p class="hint" id="rules-of"></p>
+          <div class="row"><label>Rules <select id="rules-choice"></select></label><button type="button" id="rules-go" class="primary">Judge again</button><progress id="rules-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="rules-text" role="status"></span></div>
           <h3>Run recognition again</h3>
           <div class="fields">
             <label>Model <select id="rerun-model"></select></label>
             <label>Pictures <select id="rerun-every"><option value="every">every picture, best for comparing</option><option value="live">at live speed, skipping like the real run</option></select></label>
+            <label>Recognition rules <select id="rerun-rules"></select></label>
             <label>Other settings <select id="rerun-settings"><option value="recorded">as recorded</option><option value="current">as set on the page now</option></select></label>
           </div>
           <div class="row"><button type="button" id="rerun-go" class="primary">Run</button><progress id="rerun-progress" max="1" value="0" hidden></progress><span id="rerun-text" role="status"></span></div>

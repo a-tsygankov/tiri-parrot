@@ -201,6 +201,27 @@ The table compares all saved results, and the list below it shows where two of t
 
 The models cannot say why. The reason is worked out from these signs, so take it as a hint, above all for a single picture. A cat that no model noticed is not counted as missed. Nothing leaves the laptop.
 
+## 12. Change when a cat counts
+
+Normally the model and the tracking must be 60 % sure. On the **Recognition** tab, under **When does a cat count?**, you can add rules that change this limit for a single picture.
+
+![The rules, each with its numbers](images/sim/rules.jpg)
+
+| Rule | What it does |
+|---|---|
+| The cat was here a moment ago | After a clear picture (75 %), 25 % is enough nearby for 1 s. The cat probably turned or jumped. |
+| Weak but steady in a dark room | Three pictures in a row at 30 % in the same place count, if the room is dark and the cat was seen clearly in the last 10 minutes. |
+| Lost for a blink | When nothing is found right after a clear picture, the cat is taken to be where it was, for 0.4 s. |
+| It looks more like something else | A weak cat on a screen, or where the model rather sees a person or an object, does not count. |
+| The box covers most of the picture | Weak finds that large do not count. |
+
+- **Fixed 60 %** switches all rules off. **Flexible** switches all on. Tick rules and change numbers to make your own.
+- **Save as** keeps your settings under a name, also after a restart. The simulator always starts with **Fixed 60 %**; choose your set again.
+- The line at the top says how the newest picture was judged, and the rule that decided it is highlighted.
+- A cat that counts only because of a rule is called **likely**. The robot then stands still, for 5 s at most, and plays on when it is sure again.
+
+**On an old recording:** open it, scroll down to **Try other recognition rules**, choose a set and press **Judge again**. It takes a moment, because it uses what the model found before. The new result stands next to the others, with the share of pictures that were sure and likely, and yellow marks in the time line. Recordings made before 22 December 2026 lack brightness and other things in the picture; for those use **Run recognition again** with the rules chosen there.
+
 ## A good ten-minute test
 
 1. Start with `-Phone`, connect the iPhone and set the distance scale.
@@ -229,7 +250,7 @@ The first five are on the **Recognition** tab, the others on **Settings**.
 | Robot sounds from this laptop | Plays the robot's prey sounds. Off by default. |
 | Turn on microphone | Marks loud sounds in the log. The robot does not react to sound. |
 
-Settings go back to the defaults when you restart the simulator, except those for recordings.
+Settings go back to the defaults when you restart the simulator, except those for recordings. Saved rule sets stay, but you choose one again after a restart.
 
 ## When something doesn't work
 

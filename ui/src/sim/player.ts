@@ -1,18 +1,19 @@
 // The recording player: exact scrubbing, every model's result for each picture, reruns and comparison.
 import { STATE_COLOURS, scene } from "./draw.js";
 import {
-  RunView, around, comparison, confidence, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
+  RunView, around, comparison, confidence, counted, differences, events, holes, lastAt, log, nearest, pictures, sceneAt,
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
+import { rerunOptions, rulesChoice } from "./rule-sets.js";
 import { currentPlace, goTo } from "./tabs.js";
-import type { Detail, PictureWhy, SimState } from "./types.js";
+import type { Detail, PictureWhy, RuleSets, SimState } from "./types.js";
 import { FOUND, pictureHtml, runHtml, whereLost } from "./why.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 const GUTTER = 118, CACHE = 120, AHEAD = 12;
-const FIRST = "#00a888", OTHER = "#e76624", HELD = "#9887ef", MUTED = "#a6adbd", LINE = "#363b49";
+const FIRST = "#00a888", OTHER = "#e76624", HELD = "#9887ef", LIKELY = "#f2b134", MUTED = "#a6adbd", LINE = "#363b49";
 const EVENT_SIGNS: Record<PlayerEvent["kind"], string> = { cat: "🐾", robot: "▶", stop: "■", mark: "★", settings: "⚙" };
 
 export class Player {
@@ -66,10 +67,25 @@ export class Player {
       if (this.job?.running) void this.post("/api/rerun", {});
       else {
         void this.post("/api/rerun", { id: this.detail!.id, model: $<HTMLSelectElement>("rerun-model").value,
-          every: $<HTMLSelectElement>("rerun-every").value === "every", current: $<HTMLSelectElement>("rerun-settings").value === "current" })
+          every: $<HTMLSelectElement>("rerun-every").value === "every", rules: rulesChoice($<HTMLSelectElement>("rerun-rules").value), current: $<HTMLSelectElement>("rerun-settings").value === "current" })
           .then((done) => { if (done === null) $("rerun-text").textContent = $("problem").textContent; });
       }
     });
+    $("rules-go").addEventListener("click", () => {
+      if (this.job?.running) void this.post("/api/rerun", {});
+      else void this.post("/api/rerun", { id: this.detail!.id, reuse: this.first, rules: rulesChoice($<HTMLSelectElement>("rules-choice").value) })
+        .then((done) => { if (done === null) $("rules-text").textContent = $("problem").textContent; });
+    });
+    this.useRules(null);
+  }
+
+  /** The rule sets there are to choose from. */
+  useRules(sets: RuleSets | null): void {
+    for (const [id, recorded] of [["rules-choice", false], ["rerun-rules", true]] as const) {
+      const list = $<HTMLSelectElement>(id), chosen = list.value;
+      list.innerHTML = rerunOptions(sets, recorded);
+      if ([...list.options].some((o) => o.value === chosen)) list.value = chosen;
+    }
   }
 
   // ---- opening
@@ -107,7 +123,7 @@ export class Player {
     }
     this.box.hidden = false;
     $("whole").focus({ preventScroll: true }); // so that the keys work at once
-    if (!this.job?.running) for (const id of ["rerun-text", "why-text"]) $(id).textContent = "";
+    if (!this.job?.running) for (const id of ["rerun-text", "rules-text", "why-text"]) $(id).textContent = "";
     window.scrollTo(0, 0);
     const at = clip === null ? 0 : this.shots.findIndex((p) => p.clip === clip && p.i === i);
     this.choose(this.first, this.views.at(-1)!.run.id === "live" ? "" : this.views.at(-1)!.run.id);
@@ -175,17 +191,19 @@ export class Player {
 
     const runs = this.views.map((v) => v.run);
     const heads = this.views.map((v) => {
-      const more = [changes(v.run.changed, v.run.parrot), v.run.clips < d.clips.length ? `${v.run.clips} of ${d.clips.length} parts` : ""].filter(Boolean).join("; ");
+      const more = [changes(v.run.changed, v.run.parrot), v.run.clips < d.clips.length ? `${v.run.clips} of ${d.clips.length} parts` : "",
+        v.run.blind ? "brightness and other things were not recorded, so rules that need them did not act" : ""].filter(Boolean).join("; ");
       return `<th scope="col" class="${v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : ""}">${v.name}${more ? `<small>${more}</small>` : ""}
         <span class="row"><button type="button" data-show="${v.run.id}" ${v.run.id === this.first ? "disabled" : ""}>Show</button>${v.run.id === "live" ? "" : `<button type="button" data-remove="${v.run.id}">Delete</button>`}</span></th>`;
     }).join("");
     $("runs").innerHTML = `<table><thead><tr><td></td>${heads}</tr></thead><tbody>${comparison(runs, frames)
       .map(([title, ...cells]) => `<tr><th scope="row">${title}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const second = this.view(this.other), list = second ? differences(view, second, this.shots) : [];
+    const found = second?.run.model === view.run.model ? "counted" : "found"; // the same model: compare what the rules made of it
     $("differences").innerHTML = !second ? `<p class="hint">Choose a result under “Compare with” to see where two of them differ.</p>`
       : `<h3>Where they differ most</h3>` + (list.length ? `<ul class="gaps">${list.slice(0, 12).map((x) =>
-        `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> only ${x.only === "a" ? view.name : second.name} found the cat, for ${x.seconds.toFixed(1)} s</li>`).join("")}</ul>`
-        : `<p>Both found the cat at the same moments, give or take 0.4 s.</p>`);
+        `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> only ${x.only === "a" ? view.name : second.name} ${found} the cat, for ${x.seconds.toFixed(1)} s</li>`).join("")}</ul>`
+        : `<p>Both ${found} the cat at the same moments, give or take 0.4 s.</p>`);
     $("player-log").replaceChildren(...this.log.map((x) => {
       const item = document.createElement("li"), jump = document.createElement("button");
       jump.type = "button";
@@ -195,7 +213,8 @@ export class Player {
       return item;
     }));
     $("legend").innerHTML = `<span style="--c:${FIRST}">${view.name}</span>${second ? `<span style="--c:${OTHER}">${second.name}</span>` : ""}
-      <span style="--c:${HELD}">Position held by the tracker</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+      <span style="--c:${HELD}">Position held by the tracker</span><span style="--c:${LIKELY}">Likely: counted because of a rule</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+    $("rules-of").textContent = `Judges what ${view.name} found again with other rules. No model runs, so it takes a moment. Choose another result under “Show” to start from that one.`;
     $("why-title").textContent = `Why ${view.name} missed the cat`;
     $("why-run").innerHTML = view.run.why ? runHtml(view.run.why) : `<p class="hint">Looks at every picture without a find, tries the misses again brighter, sharper, turned and closer, and counts the likely reasons. This can take a minute or two.</p>`;
     this.drawnMarkers = "";
@@ -372,7 +391,7 @@ export class Player {
       const at = v.at(i), r = at?.result, sure = r ? confidence(r) : null;
       const said = !r ? "" : r.found ? `cat, ${percent(sure ?? 0)} sure` : sure === null ? "no cat" : `unsure, ${percent(sure)}`;
       const cell = at === null ? "not analysed" : at.own ? `<b>${said}</b>` : `not analysed<small>${at.behind_s.toFixed(2)} s before: ${said}</small>`;
-      const cat = !r || r.status !== "present" || r.distance_m === null ? "unknown" : `${r.distance_m.toFixed(2)} m away` +
+      const cat = !r || !counted(r) || r.distance_m === null ? "unknown" : `${r.status === "likely" ? "likely, " : ""}${r.distance_m.toFixed(2)} m away` +
         (r.closing_speed_mps !== null && Math.abs(r.closing_speed_mps) >= 0.05 ? `<small>${r.closing_speed_mps > 0 ? "coming" : "leaving"} at ${Math.abs(r.closing_speed_mps).toFixed(2)} m/s</small>` : "");
       const tone = v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : "";
       return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" class="${tone}">${v.name}</th><td>${cell}</td><td>${r?.status === "absent" ? "not there" : cat}</td><td>${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
@@ -524,6 +543,7 @@ export class Player {
         c.fillStyle = r.found ? colour : "#6b7285";
         const h = r.found ? Math.max(3, r.best * tall) : Math.max(2, r.best * tall);
         c.fillRect(at - step / 2, y + tall - h, step, h);
+        if (r.status === "likely") { c.fillStyle = LIKELY; c.fillRect(at - step / 2, y, step, 4); }
       }
       y += tall + 6;
     }
@@ -607,8 +627,9 @@ export class Player {
       if (fresh) select.value = fresh.name;
     }
     const job = s.rerun, here = job?.id === this.detail?.id;
-    for (const [part, why, idle] of [["rerun", false, "Run"], ["why", true, "Find reasons"]] as const) {
-      const own = job !== null && job.why === why, busy = job?.running ?? false;
+    const doing = job === null ? null : job.why ? "why" : job.reuse ? "rules" : "rerun";
+    for (const [part, idle] of [["rerun", "Run"], ["rules", "Judge again"], ["why", "Find reasons"]] as const) {
+      const own = doing === part, busy = job?.running ?? false;
       $(`${part}-go`).textContent = busy && own ? "Cancel" : idle;
       $<HTMLButtonElement>(`${part}-go`).disabled = busy && !own;
       $(`${part}-progress`).hidden = !(busy && own);
@@ -620,7 +641,7 @@ export class Player {
         $(`${part}-text`).textContent = job.error === null ? `${modelName(job.model)} is done and saved.` : job.error === "cancelled" ? "Cancelled." : `It failed: ${job.error}`;
         if (here && job.run !== null) {
           const done = job.run;
-          void this.reload().then(() => { if (!why && this.view(done)) this.choose(this.first === done ? "live" : this.first, done); });
+          void this.reload().then(() => { if (part !== "why" && this.view(done)) this.choose(this.first === done ? "live" : this.first, done); });
         }
       }
     }
