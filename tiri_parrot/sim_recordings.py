@@ -31,6 +31,7 @@ from bisect import bisect_left
 from collections import Counter, OrderedDict, deque
 from pathlib import Path
 
+from .parrot_camera import to_source
 from .recording import ClipWriter
 
 SCHEMA = 1
@@ -331,11 +332,33 @@ class Library:
                     self.save(clip)
                     (self.path(clip_id) / f"run-{run_id}.jsonl").unlink(missing_ok=True)
 
+    def _place_old_boxes(self, clip, lines):
+        """Before 0.13.0 boxes found on the Parrot camera's picture were stored as places on that
+        picture. Move them to the original one. Those lines have no "target"."""
+        settings, frames = clip["settings"], None
+        for line in lines:
+            if line["kind"] == "settings":
+                settings = line
+            if line["kind"] != "result" or "target" in line or not line["boxes"] or not settings.get("parrot"):
+                continue
+            if frames is None:
+                frames = self.index(clip["id"])
+                times = [f["t"] for f in frames]
+            if not frames:
+                return
+            near = bisect_left(times, line["picture_t"])
+            shot = min(frames[max(0, near - 1):near + 1], key=lambda f: abs(f["t"] - line["picture_t"]))
+            line["boxes"] = [[round(v, 4) for v in to_source(b[:4], settings["parrot_fov_deg"], settings["fov_deg"],
+                                                             shot["width"], shot["height"])] + b[4:]
+                             for b in line["boxes"]]
+
     def trace(self, clip, run=LIVE, own_time=False):
         """Trace lines of the live run or a rerun, with times on the recording's own time line."""
         if run != LIVE and not RUN_ID.match(run):
             raise ValueError("no such run")
         lines = _whole_lines(self.path(clip["id"]) / ("trace.jsonl" if run == LIVE else f"run-{run}.jsonl"))
+        if run == LIVE:
+            self._place_old_boxes(clip, lines)
         if own_time:
             return lines
         for line in lines:
