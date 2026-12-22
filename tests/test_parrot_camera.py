@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.test_live_sim import Rig
 from tiri_parrot.live_sim import BadRequest
-from tiri_parrot.parrot_camera import LIMITS, PRESETS, Degrader, Link, Look
+from tiri_parrot.parrot_camera import LIMITS, PRESETS, Degrader, Link, Look, to_source
 
 HAS_CV = importlib.util.find_spec("cv2") is not None
 PERFECT = Look(fov_deg=65.0, blur_px=0.0, poor_light=0.0, jpeg_quality=95.0, delay_ms=0.0, loss=0.0)
@@ -139,6 +139,24 @@ class SimulatorTests(unittest.TestCase):
             rig.run(1, 2.0, 2.0)
             name = rig.sim.mark("missed", rig.sim.sequence)
             self.assertTrue((Path(folder) / "marks" / f"{name}-clean.jpg").is_file())
+
+    def test_boxes_find_their_place_on_the_original_picture(self):
+        import cv2
+        import numpy
+        for width, height in ((1280, 720), (720, 1280)):
+            for fov in (50.0, 70.0):
+                with self.subTest(width=width, fov=fov):
+                    source = numpy.zeros((height, width, 3), numpy.uint8)
+                    x, y, w, h = width // 2 - 60, height // 2 + 20, 100, 60
+                    source[y:y + h, x:x + w] = 255
+                    jpeg = cv2.imencode(".jpg", source)[1].tobytes()
+                    made, _clean = Degrader(0)(jpeg, replace(PERFECT, fov_deg=fov), 65.0, False)
+                    seen = cv2.imdecode(numpy.frombuffer(made, numpy.uint8), cv2.IMREAD_GRAYSCALE)
+                    bx, by, bw, bh = cv2.boundingRect((seen > 128).astype(numpy.uint8))
+                    sh, sw = seen.shape
+                    back = to_source((bx / sw, by / sh, bw / sw, bh / sh), fov, 65.0, width, height)
+                    for got, want in zip(back, (x / width, y / height, w / width, h / height)):
+                        self.assertAlmostEqual(got, want, delta=0.01)
 
     def test_out_of_range_values_are_refused(self):
         for bad in ({"parrot_loss": 1.0}, {"parrot_fov_deg": 10}, {"parrot": 1}):

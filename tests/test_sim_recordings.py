@@ -14,7 +14,7 @@ from tiri_parrot import sim_replay
 from tiri_parrot.arstream import Frame
 from tiri_parrot.live_sim import LocalServer
 from tiri_parrot.sim_recordings import Interest, Library, Recorder
-from tiri_parrot.sim_replay import Studio, compare, differences, runs, simulate
+from tiri_parrot.sim_replay import Studio, compare, differences, rerun, runs, simulate
 from tiri_parrot.synthetic import render_scene
 from tiri_parrot.vision import Detection, Detector
 
@@ -116,6 +116,16 @@ class StorageTests(Folder):
         self.assertEqual(library.get(name)[1]["frames"], 20)
         self.assertEqual(len(list(sim_replay.pictures(library, library.get(name)))), 120)
 
+    def test_recordings_of_the_first_version_still_work(self):
+        name = self.record(5)
+        path = self.folder / f"{name}-000" / "clip.json"
+        data = {k: v for k, v in json.loads(path.read_text("utf-8")).items() if k not in ("summary", "auto", "source")}
+        path.write_text(json.dumps(data), "utf-8")
+        library = Library(self.folder, owner=True)
+        library.keep(name, True)
+        (entry,) = library.listing()["recordings"]
+        self.assertEqual((entry["auto"], entry["source"], entry["clips"][0]["summary"]["analysed"]), (False, "browser", 0))
+
     def test_ids_cannot_leave_the_folder(self):
         for bad in ("../x", "", None, "r-20260101-000000-000/..", ["x"]):
             with self.subTest(bad), self.assertRaises(ValueError):
@@ -186,6 +196,23 @@ class ExpiryTests(Folder):
         self.assertEqual([p.read_text("utf-8") for p in self.folder.rglob("notes.txt")], ["mine"])
 
 
+    def test_a_recording_that_started_by_itself_goes_the_next_day_marked_or_not(self):
+        recorder = Recorder(self.library, self.settings, clip_seconds=10, auto=True, source="phone")
+        for i in range(250):
+            recorder.frame(Frame(picture(0.2), i / 10, i, None, 64, 48))
+            recorder.flush()
+            if i == 5:
+                recorder.mark(0.5, "caught", "simulator")
+        recorder.stop()
+        self.library.keep(f"{recorder.id}-001", True)
+        self.wall += 0.9 * DAY
+        self.assertEqual(self.library.expire(), [])
+        self.wall += 0.2 * DAY
+        self.assertEqual(self.library.expire(), [f"{recorder.id}-000", f"{recorder.id}-002"])
+        (entry,) = self.library.listing()["recordings"]
+        self.assertEqual((entry["auto"], entry["source"], entry["clips"][0]["expires_at"]), (True, "phone", None))
+
+
 class InterestTests(unittest.TestCase):
     @staticmethod
     def result(**more):
@@ -250,6 +277,70 @@ class CompareTests(Folder):
         self.assertAlmostEqual(gap["t"], 9, delta=0.3)
         self.assertEqual(self.library.busy.total(), 0)
         json.dumps(report)
+
+    def test_reruns_are_stored_next_to_the_live_results(self):
+        name = self.record(16, distance=self.walk)
+        sharp, dull = PaintedDetector(), PaintedDetector(blind_above=box(1.5))
+        load = {"rtdetr": sharp, "yolox-nano": dull}.get
+        shares = []
+        every = rerun(self.library, name, "rtdetr", detect_ms=300, loader=load, progress=shares.append)
+        live = rerun(self.library, name, "yolox-nano", every=False, detect_ms=300, loader=load)
+        self.assertEqual(shares, sorted(shares))
+        library = Library(self.folder)  # as after a restart
+        clips = library.get(name)
+        found = {r["id"]: r for r in library.runs(clips)}
+        self.assertEqual(list(found), ["live", every, live])
+        self.assertEqual((found[every]["summary"]["analysed"], found[every]["summary"]["found"]), (160, 160))
+        self.assertAlmostEqual(found[live]["summary"]["analysed"], 16 / 0.3, delta=3)
+        self.assertLess(found[live]["summary"]["found"], found[live]["summary"]["analysed"] * 0.7)
+        self.assertTrue(found[every]["summary"]["played"])
+        for clip in clips:  # every result lies in the clip that holds its picture
+            own = [x["picture_t"] for x in library.trace(clip, every) if x["kind"] == "result"]
+            self.assertEqual(len(own), clip["frames"])
+            self.assertGreaterEqual(min(own), clip["start_s"])
+        best = clips[1]["runs"][every]["summary"]["best"]
+        self.assertEqual(library.picture(clips[1]["id"], best["i"]), picture(box(1.2)))
+        self.assertEqual(rerun(self.library, name, "rtdetr", detect_ms=300, loader=load), every)  # replaces the first
+        self.assertEqual(len(self.library.runs(self.library.get(name))), 3)
+        self.library.delete_run(name, every)
+        self.assertEqual(len(list(self.folder.glob("*/run-*"))), 2)
+        self.assertEqual(self.library.busy.total(), 0)
+        self.library.delete(name)
+        self.assertEqual(list(self.folder.glob("*r-*")), [])
+
+    def test_a_rerun_follows_settings_changed_while_recording(self):
+        recorder = Recorder(self.library, self.settings, clip_seconds=5)
+        for i in range(100):
+            recorder.frame(Frame(picture(box(2.0)), i / 10, i, None, 64, 48))
+            if i == 30:
+                recorder.trace("settings", 3.0, self.settings | {"cat_height_m": 0.5})
+        recorder.stop()
+        run = rerun(self.library, recorder.id, "rtdetr", detect_ms=50, loader=lambda n: PaintedDetector())
+        lines = [x for c in self.library.get(recorder.id) for x in self.library.trace(c, run) if x["kind"] == "result"]
+        far = [round(x["distance_m"] - x["offset_m"], 1) for x in lines]
+        self.assertEqual((far[20], far[60], far[90]), (2.0, 4.0, 4.0))
+
+    def test_every_part_knows_what_the_robot_was_doing(self):
+        recorder = Recorder(self.library, self.settings, clip_seconds=5)
+        recorder.trace("decision", 0.0, {"state": "observe", "stop_cause": None, "reason": "watching"})
+        for i in range(100):
+            recorder.frame(Frame(picture(0.2), i / 10, i, None, 64, 48))
+            if i == 20:
+                recorder.trace("decision", 2.0, {"state": "retreat", "stop_cause": None, "reason": "burst"})
+        recorder.flush()
+        self.library.delete(f"{recorder.id}-000")
+        recorder.keep_all()  # with nothing finished left to keep
+        recorder.stop()
+        self.assertIsNone(recorder.problem)
+        (clip,) = self.library.get(recorder.id)
+        self.assertEqual([x["state"] for x in self.library.trace(clip)], ["retreat"])
+        self.assertEqual((clip["keep"], clip["summary"]["played"], clip["summary"]["runs"]), (True, True, 0))
+
+    def test_a_cancelled_rerun_leaves_nothing(self):
+        name = self.record(3)
+        with self.assertRaises(sim_replay.Cancelled):
+            rerun(self.library, name, "rtdetr", detect_ms=50, loader=lambda n: PaintedDetector(), cancelled=lambda: True)
+        self.assertEqual(list(self.folder.glob("*/run-*")), [])
 
     def test_unchanged_settings_run_once(self):
         name, loads = self.record(3), []
@@ -338,11 +429,60 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.sim.settings["fov_deg"], 50.0)
         self.assertTrue(self.sim.submit(picture(0.1), "browser"))
 
-        self.studio.compare(name)
+        self.sim.configure({"max_age_s": 0.5})
+        self.studio.rerun(name, "yolox-nano", every=True, current=True)
         self.wait(lambda: not self.studio.job["running"])
         self.assertIsNone(self.studio.job["error"])
-        self.assertEqual(self.studio.job["result"]["columns"]["second"]["found_share"], 1.0)
-        json.dumps(self.sim.state() | self.studio.state())
+        detail = self.studio.detail(name)
+        live, again = detail["runs"]
+        self.assertEqual((live["id"], again["id"], again["model"]), ("live", self.studio.job["run"], "yolox-nano"))
+        self.assertEqual(again["changed"], {"max_age_s": [1.0, 0.5]})  # the camera's own values stay as recorded
+        self.assertEqual(again["summary"]["found"], len(detail["clips"][0]["times"]))
+        self.assertEqual(again["scene"]["room_m"], 2.0)
+        self.assertIn("offset_m", next(x for x in live["lines"] if x["kind"] == "result"))
+        self.assertEqual({x["kind"] for x in again["lines"]}, {"result", "decision", "log"})
+        json.dumps([self.sim.state() | self.studio.state(), detail])
+
+    def test_iphone_is_recorded_by_itself_for_a_day(self):
+        stopping = threading.Event()
+        self.addCleanup(stopping.set)
+        threading.Thread(target=self.studio.run, args=(stopping,), daemon=True).start()
+
+        def phone(seconds):
+            for _ in range(round(seconds * 20)):
+                self.sim.submit(picture(box(2.0)), "phone")
+                time.sleep(0.05)
+        self.shoot(0.4)
+        phone(0.4)
+        self.assertIsNone(self.studio.recorder)  # another camera is in use
+        self.sim.configure({"source": "phone"})
+        phone(0.8)
+        recorder = self.studio.recorder
+        self.assertTrue(recorder.auto and self.studio.state()["recording"]["auto"])
+        self.sim.phone_stopped()
+        self.wait(lambda: self.studio.recorder is None and recorder.id in str(self.studio.library.clips))
+        clip = self.studio.library.get(recorder.id)[0]
+        self.assertEqual((clip["auto"], clip["source"]), (True, "phone"))
+        self.assertAlmostEqual(self.studio.library.expires_at(clip) - clip["created"], DAY)
+
+        phone(0.5)  # the owner says no: not again until the camera starts anew
+        self.studio.stop_recording(by_owner=True)
+        phone(0.5)
+        self.assertIsNone(self.studio.recorder)
+        time.sleep(5.2)  # the connection was lost for a while: still the same start
+        phone(0.5)
+        self.assertIsNone(self.studio.recorder)
+        self.sim.phone_stopped()
+        phone(0.5)
+        self.studio.keep_moment(everything=True)
+        name = self.studio.recorder.id
+        self.sim.phone_stopped()
+        self.wait(lambda: self.studio.recorder is None)
+        self.assertTrue(self.studio.library.get(name)[0]["keep"])
+
+        self.studio.library.set_limits({"auto_record": False})
+        phone(0.5)
+        self.assertIsNone(self.studio.recorder)
 
     def test_replay_ends_by_itself_and_keeps_a_change_made_meanwhile(self):
         self.studio.record()
@@ -363,12 +503,16 @@ class StudioTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        def ask(path, body=None, method="POST"):
+        def fetch(path, body=None, method="GET"):
             conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
             self.addCleanup(conn.close)
             conn.request(method, path, body if isinstance(body, (bytes, type(None))) else json.dumps(body))
             reply = conn.getresponse()
-            return reply.status, json.loads(reply.read())
+            return reply.status, reply.read()
+
+        def ask(path, body=None, method="POST"):
+            status, reply = fetch(path, body, method)
+            return status, json.loads(reply)
         self.assertEqual(ask("/api/keep-moment", {})[0], 400)
         self.assertEqual(ask("/api/record", {"on": True})[0], 200)
         reply = ask("/api/frame", picture(0.2))[1]
@@ -381,10 +525,20 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(ask("/api/replay", {"id": recording["id"], "from": 0.1})[0], 200)
         self.assertEqual(ask("/api/replay", {})[0], 200)
         for path, body in (("/api/replay", {"id": "x"}), ("/api/replay", {"id": recording["id"], "from": "a"}),
-                           ("/api/compare", {"id": "../x"}), ("/api/recordings/delete", {"id": 5}),
+                           ("/api/rerun", {"id": "../x", "model": "rtdetr"}),
+                           ("/api/rerun", {"id": recording["id"], "model": "x"}),
+                           ("/api/recordings/delete-run", {"id": recording["id"], "run": "../x"}),
+                           ("/api/recordings/limits", {"auto_record": 1}), ("/api/recordings/delete", {"id": 5}),
                            ("/api/recordings/limits", {"max_gb": -1})):
             with self.subTest(path=path, body=body):
                 self.assertEqual(ask(path, body)[0], 400)
+        clip = recording["clips"][0]
+        path = f"/api/recordings/picture.jpg?clip={clip['id']}&i="
+        self.assertEqual(fetch(path + str(clip["summary"]["best"]["i"])), (200, picture(0.2)))
+        self.assertEqual(fetch(path + "9999")[0], 404)
+        self.assertEqual(fetch("/api/recordings/picture.jpg?clip=../x&i=0")[0], 404)
+        self.assertEqual(ask(f"/api/recordings/detail?id={recording['id']}", method="GET")[1]["size"], [64, 48])
+        self.assertEqual(ask("/api/recordings/detail?id=x", method="GET")[0], 404)
         self.assertEqual(ask("/api/recordings/delete", {"id": recording["id"]})[0], 200)
         self.assertEqual(ask("/api/recordings", method="GET")[1]["recordings"], [])
 

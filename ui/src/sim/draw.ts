@@ -20,8 +20,19 @@ const CAT = `<g fill="#f0a35e"><ellipse cx="0" cy="-.13" rx=".1" ry=".17"/><circ
 const ROBOT = `<g><rect x="-.15" y="-.09" width=".06" height=".18" rx=".025" fill="#8d95a8"/><rect x=".09" y="-.09" width=".06" height=".18" rx=".025" fill="#8d95a8"/>
   <rect x="-.09" y="-.065" width=".18" height=".13" rx=".03" fill="#e8eaf0"/><circle cx="-.035" cy="-.035" r=".018" fill="#12141a"/><circle cx=".035" cy="-.035" r=".018" fill="#12141a"/></g>`;
 
+/** What the top view needs, live or from a recording. */
+export interface SceneInput {
+  config: Pick<SimState["config"], "invite_distance_m" | "retreat_trigger_m" | "freeze_distance_m" | "approach_mps">;
+  limits: Pick<SimState["limits"], "catch_envelope_m">;
+  robot: { offset_m: number };
+  settings: { room_m: number };
+  play: { decision: { state: string } | null };
+  cat_status: string;
+  observation: { distance_m: number | null; closing_speed_mps: number | null; bearing_deg: number | null } | null;
+}
+
 /** Metres, robot start at y = 0, camera looking up the picture, retreat going down. */
-export function scene(s: SimState): string {
+export function scene(s: SceneInput): string {
   const c = s.config, y = s.robot.offset_m, room = s.settings.room_m;
   const state = s.play.decision?.state;
   const colour = (state && STATE_COLOURS[state]) || "#7fa6ff";

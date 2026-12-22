@@ -19,6 +19,7 @@ import importlib.util
 import json
 import math
 import mimetypes
+import re
 import secrets
 import socket
 import ssl
@@ -54,6 +55,8 @@ RESTART_SECONDS = 1.5  # a stop stays on screen this long before a new session i
 SOURCES = ("browser", "phone")
 VIEWS = ("front-camera", "room-camera")
 VERDICTS = ("missed", "false", "good")
+VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,60}$")
+SHARED_FILES = ("dist/build-info.js", "dist/update.js", "dist/version.json")  # both pages need them
 DETECTORS = ("rtdetr", "yolox-tiny", "yolox-nano")
 
 
@@ -77,6 +80,15 @@ def load_detector(name):
 
 class BadRequest(ValueError):
     pass
+
+
+def ui_release():
+    """Version of the built pages on disk, such as "0.8.0+1a2b3c4d5e6f", or None."""
+    try:
+        release = json.loads((UI_DIR / "dist" / "version.json").read_text("utf-8"))
+        return f"{release['ui']}+{release['build']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 # (minimum, maximum) of every numeric setting
@@ -113,6 +125,8 @@ class LiveSim:
         self.compare_at = 0.0
         self.received = {s: deque(maxlen=30) for s in (*SOURCES, "replay")}  # arrival times
         self.replaying = False  # pictures come from a recording; the cameras are ignored
+        self.phone_start = 0  # changes with every start of the camera: sent by the page, else the stops are counted
+        self.phone_version = None  # of the page on the iPhone, as it said with its last picture
         self.recorder = None  # gets every original picture and trace line, see sim_recordings.Recorder
         self.numbers = 0
         self.detector, self.detector_name, self.detector_error = None, None, None
@@ -143,6 +157,7 @@ class LiveSim:
         self.event_count += 1
         self.events.append({"n": self.event_count, "t": round(self.clock() - self.started, 2),
                             "kind": kind, "text": text})
+        self.trace("log", event=kind, text=text)
 
     def trace(self, kind, **data):
         """What happened, for the recording. Call with the lock held."""
@@ -273,7 +288,7 @@ class LiveSim:
             self.finished.append(now)
             ms = (now - begin) * 1000
             self.detect_ms = ms if self.detect_ms is None else self.detect_ms * 0.8 + ms * 0.2
-            self._trace_result(taken, ms)
+            self._trace_result(taken, ms, settings)
             compare = clean is not None and detections is not None and now >= self.compare_at
             sequence = self.sequence
         if compare:
@@ -284,14 +299,23 @@ class LiveSim:
     def found(detections):
         return any(d.confidence >= FOUND for d in detections)
 
-    def _trace_result(self, taken, ms):
-        limits, obs, detections = self.limits(), self.latest(), self.analysed[-1][2]
+    def _trace_result(self, taken, ms, settings):
+        limits, obs = self.limits(), self.latest()
+        _n, frame, detections, _obs, clean, _taken = self.analysed[-1]
+        target = next((t for t in self.estimator.tracks if t.id == self.estimator.target_id), None)
+
+        def place(box):  # boxes are stored for the original picture, also when recognition saw the Parrot's
+            if clean is not None:
+                box = parrot_camera.to_source(box, settings["parrot_fov_deg"], settings["fov_deg"], *jpeg_info(clean)[:2])
+            return [round(v, 4) for v in box]
         best = max((d.confidence for d in detections), default=0.0)
         self.trace("result", picture_t=taken, ms=round(ms), found=self.found(detections), best=round(best, 3),
-                   boxes=[[round(v, 4) for v in d.bbox] for d in detections],
+                   boxes=[place(d.bbox) + [round(d.confidence, 3)] for d in detections],
+                   target=None if target is None else place(target.current_box()),
                    status=classify(obs, limits.min_confidence, limits.absence_sources).value,
                    confidence=round(obs.confidence, 3), distance_m=obs.distance_m,
-                   closing_speed_mps=obs.closing_speed_mps, tracks=len(self.estimator.tracks))
+                   closing_speed_mps=obs.closing_speed_mps, bearing_deg=obs.bearing_deg,
+                   offset_m=round(self.offset_m, 3), tracks=len(self.estimator.tracks))
 
     def _compare(self, detector, settings, sequence, clean, parrot_detections):
         """Run the same model on the clean version of the picture just analysed, and keep score."""
@@ -456,6 +480,18 @@ class LiveSim:
         self.delivered.clear()
         self.pending, self.observation = None, None
         self.estimator.reset()
+
+    def phone_sending(self, within=5.0):
+        with self.cond:
+            times = self.received["phone"]
+            return bool(times) and self.clock() - times[-1] <= within
+
+    def phone_stopped(self):
+        """The iPhone page said that its camera is off."""
+        with self.cond:
+            self.received["phone"].clear()
+            if isinstance(self.phone_start, int):
+                self.phone_start += 1
 
     def cut(self):
         """The next picture has nothing to do with the last one: start tracking and play afresh."""
@@ -622,9 +658,11 @@ class BaseHandler(BaseHTTPRequestHandler):
         used = sim.submit(jpeg, source)
         # the Parrot camera needs something better than its own resolution to start from
         # and a recording must be good enough to replay with it switched on
-        recording = sim.recorder is not None
+        recorder = sim.recorder  # another thread may take it away
+        recording = recorder is not None
         self.reply(200, {"used": used, "long_side": 1280 if sim.settings["parrot"] or recording else 640,
-                         "recording": recording, "replaying": sim.replaying})
+                         "recording": recording, "auto_days": recorder.library.limits["auto_days"] if recording and recorder.auto else None,
+                         "replaying": sim.replaying})
 
 
 class LocalHandler(BaseHandler):
@@ -644,7 +682,7 @@ class LocalHandler(BaseHandler):
         path, sim = url.path, self.server.sim
         if path == "/":
             return self.static("sim/index.html")
-        if path in ("/sim/sim.css", "/icons/icon-192.png") or (path.startswith("/dist/sim/") and path.endswith(".js")):
+        if path in ("/sim/sim.css", "/icons/icon-192.png", *(f"/{name}" for name in SHARED_FILES)) or (path.startswith("/dist/sim/") and path.endswith(".js")):
             return self.static(path.lstrip("/"))
         if path == "/api/state":
             return self.stream()
@@ -659,10 +697,25 @@ class LocalHandler(BaseHandler):
                 else self.reply(200, clip.wav_bytes(), "audio/wav")
         if path == "/api/recordings":
             return self.reply(200, self.server.studio.library.listing())
+        if path.startswith("/api/recordings/"):
+            return self.recording(path, {k: v[0] for k, v in parse_qs(url.query).items()})
         if path == "/api/phone":
             phone = self.server.phone
             return self.reply(200, None if phone is None else {"links": phone.links, "qr": phone.qr})
         return self.reply(404, {"error": "no such page"})
+
+    def recording(self, path, query):
+        studio = self.server.studio
+        try:
+            if path == "/api/recordings/detail":
+                return self.reply(200, studio.detail(query.get("id")))
+            if path == "/api/recordings/picture.jpg" and query.get("i", "").isdecimal():
+                jpeg = studio.library.picture(query.get("clip"), int(query["i"]))
+                if jpeg is not None:
+                    return self.reply(200, jpeg, "image/jpeg")
+        except ValueError as exc:
+            return self.reply(404, {"error": str(exc)})
+        return self.reply(404, {"error": "no such picture"})
 
     def do_POST(self):
         path, sim, studio = urlsplit(self.path).path, self.server.sim, self.server.studio
@@ -687,14 +740,17 @@ class LocalHandler(BaseHandler):
             elif path == "/api/mark":
                 result = {"saved": studio.verdict(data.get("verdict"), data.get("seq"))}
             elif path == "/api/record":
-                studio.record() if data.get("on") is True else studio.stop_recording()
+                studio.record() if data.get("on") is True else studio.stop_recording(by_owner=True)
             elif path == "/api/keep-moment":
-                studio.keep_moment()
+                studio.keep_moment(data.get("all") is True)
             elif path == "/api/replay":
                 studio.replay(data["id"], data.get("from", 0), data.get("repeat") is True) if data.get("id") \
                     else studio.stop_replay()
-            elif path == "/api/compare":
-                studio.compare(data["id"]) if data.get("id") else studio.stop_comparing()
+            elif path == "/api/rerun":
+                studio.rerun(data["id"], data.get("model"), data.get("every") is True, data.get("current") is True) \
+                    if data.get("id") else studio.stop_rerun()
+            elif path == "/api/recordings/delete-run":
+                studio.library.delete_run(data.get("id"), data.get("run"))
             elif path == "/api/recordings/keep":
                 studio.library.keep(data.get("id"), data.get("keep") is True)
             elif path == "/api/recordings/delete":
@@ -728,7 +784,8 @@ class PhoneHandler(BaseHandler):
     nothing but the page itself and, with the key from the QR code, sending frames."""
 
     FILES = {"/": "sim/phone.html", "/sim/sim.css": "sim/sim.css", "/dist/sim/phone.js": "dist/sim/phone.js",
-             "/dist/sim/capture.js": "dist/sim/capture.js"}
+             "/dist/sim/capture.js": "dist/sim/capture.js", "/dist/sim/version.js": "dist/sim/version.js"}
+    FILES |= {f"/{name}": name for name in SHARED_FILES}
 
     def do_GET(self):
         relative = self.FILES.get(urlsplit(self.path).path)
@@ -740,8 +797,17 @@ class PhoneHandler(BaseHandler):
             body = self.body(MAX_FRAME_BYTES)
             if not hmac.compare_digest(key.encode(), self.server.key.encode()):
                 return self.reply(403, {"error": "scan the QR code again"})
-            if urlsplit(self.path).path != "/api/frame":
+            path = urlsplit(self.path).path
+            if path == "/api/stopped":
+                self.server.sim.phone_stopped()
+                return self.reply(200, {})
+            if path != "/api/frame":
                 return self.reply(404, {"error": "no such command"})
+            version = self.headers.get("X-Tiri-Version", "")
+            self.server.sim.phone_version = version if VERSION.match(version) else None
+            start = self.headers.get("X-Tiri-Start", "")
+            if VERSION.match(start):
+                self.server.sim.phone_start = start
             return self.take_frame(body, "phone")
         except ValueError as exc:
             return self.reply(400, {"error": str(exc)})

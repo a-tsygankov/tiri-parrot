@@ -3,6 +3,7 @@ import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
 import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
 import { RecordingsPanel } from "./recordings.js";
+import { OWN_ID, short, watchVersion } from "./version.js";
 import type { SimState } from "./types.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
@@ -43,6 +44,7 @@ async function post(path: string, body: object): Promise<Record<string, unknown>
 
 function connect(): void {
   const events = new EventSource("/api/state");
+  events.onopen = () => version.check(); // the simulator may have been restarted with a newer page
   events.onmessage = (e) => {
     problem("server", null);
     state = JSON.parse(e.data as string) as SimState;
@@ -140,7 +142,14 @@ function renderSettings(s: SimState): void {
   filling = false;
 }
 
+function renderVersions(s: SimState): void {
+  const v = s.versions;
+  $("versions").textContent = `This page ${short(OWN_ID)}. Simulator ${short(v.server)}. iPhone page ${v.phone === null ? "not connected" : short(v.phone)}.`;
+  problem("phone version", v.phone === null || v.phone === v.ui ? null : "The page on the iPhone is out of date. Reload it there.");
+}
+
 function render(s: SimState): void {
+  renderVersions(s);
   $("headline").textContent = headline(s);
   $("play").textContent = s.play.on ? "Stop" : "Play";
   problem("detector", s.detector_error && s.detector_error !== "loading" ? `Recognition is off: ${s.detector_error}.` : null);
@@ -197,6 +206,7 @@ function log(t: number, text: string): void {
 
 // ---- camera
 
+const version = watchVersion();
 const speaker = new Audio();
 const panel = new RecordingsPanel(post);
 const video = $<HTMLVideoElement>("video");
@@ -204,7 +214,7 @@ const sender = new FrameSender(video, {}, (text) => problem("camera", text));
 let stream: MediaStream | null = null;
 
 function stopCamera(): void {
-  sender.stop();
+  void sender.stop();
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;

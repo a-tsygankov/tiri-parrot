@@ -6,8 +6,8 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 
 | Module | Version source | Version |
 |---|---|---|
-| Control UI (PWA) | `ui/package.json` | 0.7.0 |
-| Python package and control server | `tiri_parrot/__init__.py` | 0.12.0 |
+| Control UI (PWA) | `ui/package.json` | 0.8.0 |
+| Python package and control server | `tiri_parrot/__init__.py` | 0.13.0 |
 | Control API wire schema | `SCHEMA` in `tiri_parrot/control_server.py`, `schema` in every status and event | 1 |
 | Session log line format | one control-app event per line (same fields as `/api/v1/events`), `tiri_parrot/session_log.py` | follows API schema 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |
@@ -49,5 +49,7 @@ The service worker never caches `/api/` (status, STOP, arming, WebSocket, video,
 - `cd ui && npm test` (service worker lifecycle, version check, notice rules) and `python -m unittest discover -s tests -v` (headers, diagnostics, version consistency).
 - CI container smoke test: `/version.json` is `no-store` and matches `ui/package.json` plus the commit; `/api/v1/version` reports the same build; `/sw.js` carries the release.
 - UI audit (overflow, 44 px targets, names, WCAG AA contrast, focus ring, STOP visible) at 375/390/430, landscape and desktop: `node ui/tools/ui-audit-check.mjs [outDir]` (not in CI).
+- Simulator audit (axe-core rules, overflow, target sizes, player keys) on phone and desktop sizes: `PYTHON=.venv/bin/python node ui/tools/sim-audit-check.mjs [outDir]` (not in CI).
+- The simulator pages compare their version with `dist/version.json` at start, on return to the page and on reconnect, and show a notice when it differs. They are not installable: the simulator runs only on the owner's computer.
 - Browser test of the update flow with two builds: `node ui/tools/pwa-update-check.mjs` (Chromium via Playwright, not run in CI). Record the result in [JOURNAL.md](JOURNAL.md).
 - Not yet verified: iOS Safari, an installed standalone app on a phone, and a real deployment on the Home Assistant box. A green CI build is not evidence of deployment; after deploying, check `/version.json` and `/api/v1/version` on the box.

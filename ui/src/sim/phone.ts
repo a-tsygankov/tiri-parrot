@@ -1,16 +1,22 @@
 // The page the iPhone opens: its back camera becomes the simulator's camera.
-import { FrameSender, cameraProblem } from "./capture.js";
+import { FPS, FrameSender, cameraProblem } from "./capture.js";
+import { OWN_ID, short, watchVersion } from "./version.js";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>("video");
 const button = $<HTMLButtonElement>("go");
 const status = $("status");
+const quality = $<HTMLSelectElement>("quality");
 const key = location.hash.slice(1);
+const headers: Record<string, string> = { "X-Tiri-Key": key, "X-Tiri-Version": OWN_ID };
 let stream: MediaStream | null = null;
 let lock: WakeLockSentinel | null = null;
 
-const sender = new FrameSender(video, { "X-Tiri-Key": key }, (problem) => {
-  status.textContent = problem ?? `${sender.recording ? "Sending, and the laptop is recording" : "Sending"}. ${sender.sent} pictures so far. Keep this page open.`;
+const sender = new FrameSender(video, headers, (problem) => {
+  if (stream === null) return; // the answer to the last picture came after Stop
+  const recording = !sender.recording ? "The laptop is not recording."
+    : sender.autoDays !== null ? `The laptop is recording and deletes it ${sender.autoDays === 1 ? "tomorrow" : `after ${sender.autoDays} days`}, unless you keep it there.` : "The laptop is recording.";
+  status.textContent = problem ?? `Sending, ${sender.sent} pictures so far. ${recording} Keep this page open.`;
   status.dataset["tone"] = problem === null ? "ok" : "bad";
 });
 
@@ -22,10 +28,28 @@ async function keepAwake(): Promise<void> {
   }
 }
 
+/** What the camera really delivers; Safari picks the nearest it has. */
+function showCamera(): void {
+  const s = stream?.getVideoTracks()[0]?.getSettings();
+  $("camera-now").textContent = !s ? "" :
+    `Camera now: ${s.width ?? "?"} x ${s.height ?? "?"}${s.frameRate ? `, ${Math.round(s.frameRate)} pictures a second` : ""}.`;
+}
+
+function constraints(): MediaTrackConstraints {
+  const [width, height] = quality.value.split("x").map(Number) as [number, number];
+  return { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: FPS, max: 30 } };
+}
+
 function stop(): void {
-  sender.stop();
+  const wasOn = stream !== null;
+  void sender.stop().then(() => { // tell the laptop only after the last picture, so its recording ends here
+    if (wasOn && stream === null) return fetch("/api/stopped", { method: "POST", body: "", headers, keepalive: true }).catch(() => undefined);
+    return undefined;
+  });
+  // The settings belong to this one use of the camera: stopping gives the camera back as it was.
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
+  showCamera();
   void lock?.release();
   button.textContent = "Start camera";
   status.textContent = "Camera is off.";
@@ -36,11 +60,13 @@ async function start(): Promise<void> {
   button.disabled = true;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false, video: { facingMode: { ideal: "environment" }, ...constraints() },
     });
+    headers["X-Tiri-Start"] = String(Date.now()); // tells a new start from a lost connection
     video.srcObject = stream;
     await video.play();
     sender.start();
+    showCamera();
     await keepAwake();
     button.textContent = "Stop camera";
   } catch (err) {
@@ -53,6 +79,16 @@ async function start(): Promise<void> {
 }
 
 button.addEventListener("click", () => { if (stream === null) void start(); else stop(); });
+quality.addEventListener("change", async () => {
+  try {
+    await stream?.getVideoTracks()[0]?.applyConstraints(constraints());
+  } catch {
+    stop(); // this camera cannot change while it runs; the next start uses the choice
+  }
+  showCamera();
+});
+watchVersion();
+$("version").textContent = `Page version ${short(OWN_ID)}`;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && stream !== null) {
     void video.play();

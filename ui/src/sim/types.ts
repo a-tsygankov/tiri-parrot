@@ -38,26 +38,49 @@ export interface Comparison {
 
 // Recordings, sent by /api/recordings (sim_recordings.Library.listing)
 export interface Mark { t: number; reason: string; by: "hand" | "simulator"; cat?: boolean; context?: boolean }
-export interface Clip { id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null }
-export interface Recording { id: string; created: number; bytes: number; duration_s: number; clips: Clip[] }
-export interface Listing {
-  limits: { plain_days: number; marked_days: number; max_gb: number };
-  used_bytes: number;
-  recordings: Recording[];
+/** Counts over one clip or several (sim_recordings.summarize). */
+export interface Counts {
+  analysed: number; found: number; confidence_sum: number; lost: number;
+  runs: number; caught: number; stops: number; played: boolean; ms: number | null;
 }
-
-/** One column of a comparison (sim_replay.metrics). */
-export interface Metrics {
-  pictures: number; results_per_s: number | null; detect_ms: number | null;
-  found_share: number | null; confidence: number | null; known_share: number | null; lost: number;
-  labels: number; labels_right: number;
-  played: boolean; runs: number; caught: number; stops: Record<string, number>;
+export interface ClipSummary extends Counts { best: { i: number; confidence: number; area: number } | null }
+export interface Clip {
+  id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null;
+  frames: number; summary: ClipSummary;
 }
-export interface CompareReport {
-  id: string; seconds: number; same: boolean; holes: number; parrot_off: boolean;
+/** What one model found: "live" while recording, others from later reruns. */
+export interface Run {
+  id: string; model: string; created: number;
+  every: boolean; // analysed every picture; otherwise it skipped pictures while busy, as live
+  current: boolean; // used the page's settings instead of the recorded ones
   changed: Record<string, [unknown, unknown]>;
-  columns: { original: Metrics; first: Metrics; second: Metrics };
-  differences: { t: number; seconds: number; found_by: "first" | "second" }[];
+  parrot: boolean; detect_ms: number | null; clips: number; summary: Counts;
+}
+export interface Recording {
+  id: string; created: number; bytes: number; duration_s: number; clips: Clip[];
+  auto: boolean; source: string; frames: number; runs: Run[];
+}
+export interface Limits { auto_days: number; plain_days: number; marked_days: number; max_gb: number; auto_record: boolean }
+export interface Listing { limits: Limits; used_bytes: number; recordings: Recording[] }
+
+// One recording in full, sent by /api/recordings/detail (sim_replay.Studio.detail). Times run from its start.
+export interface ResultLine {
+  kind: "result"; t: number; picture_t: number; ms: number; found: boolean; best: number;
+  boxes: number[][]; // x, y, width, height as shares of the picture, confidence (missing before 0.13.0)
+  target?: number[] | null; status: string; confidence: number;
+  distance_m: number | null; closing_speed_mps: number | null; tracks: number;
+  bearing_deg?: number | null; offset_m?: number; // how far the robot had run, missing before 0.13.0
+}
+export interface DecisionLine { kind: "decision"; t: number; state: string; stop_cause: string | null; reason: string; again?: boolean } // again: repeated at the start of a part
+export interface LogLine { kind: "log"; t: number; event: string; text: string }
+export interface ErrorLine { kind: "error"; t: number; text: string }
+export type TraceLine = ResultLine | DecisionLine | LogLine | ErrorLine;
+/** Distances of the game that was played, for the top view. */
+export interface SceneSettings { config: SimState["config"]; room_m: number; catch_envelope_m: number }
+export interface Detail {
+  id: string; created: number; size: [number, number] | null; auto: boolean; source: string;
+  clips: { id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null; times: number[] }[];
+  runs: (Run & { lines: TraceLine[]; scene: SceneSettings })[];
 }
 
 export interface Intent { speed_mps: number; reason: string }
@@ -109,11 +132,12 @@ export interface SimState {
     catch_envelope_m: number; min_confidence: number; max_age_s: number; robot_max_age_s: number;
     release_distance_m: number;
   };
-  recording: { id: string; seconds: number; bytes: number; pictures: number; dropped: number } | null;
+  recording: { id: string; seconds: number; bytes: number; pictures: number; dropped: number; auto: boolean; keeping: boolean } | null;
   record_problem: string | null;
   replay: { id: string; t: number; end_s: number; repeat: boolean } | null;
   replay_problem: string | null;
-  compare: { id: string; running: boolean; progress: number; error: string | null; result: CompareReport | null } | null;
+  rerun: { id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null } | null;
+  versions: { server: string; ui: string; phone: string | null };
   recordings_revision: number;
   events: { n: number; t: number; kind: string; text: string }[];
   cue: { n: number; action: string; clip: string | null; gain: number };

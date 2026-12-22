@@ -193,8 +193,9 @@ class ServerTests(unittest.TestCase):
         return reply.status, reply.read()
 
     def test_frame_in_state_and_picture_out(self):
-        self.assertEqual(self.ask("POST", "/api/frame", JPEG), (200, b'{"used": true, "long_side": 640, '
-                         b'"recording": false, "replaying": false}'))
+        status, reply = self.ask("POST", "/api/frame", JPEG)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(reply), {"used": True, "long_side": 640, "recording": False, "auto_days": None, "replaying": False})
         self.rig.detector.height = 0.3
         self.assertTrue(self.rig.sim.analyse_next(0))
         self.assertEqual(self.ask("GET", "/api/frame.jpg?seq=1"), (200, JPEG))
@@ -241,6 +242,13 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(ask("POST", "/api/play", "{}", key), 404)
             self.assertEqual(ask("POST", "/api/frame", JPEG, key), 200)
             self.assertIsNotNone(self.rig.sim.pending)
+            self.assertIsNone(self.rig.sim.phone_version)
+            for sent, shown in (("0.8.0+abc123", "0.8.0+abc123"), ("<b>", None)):
+                ask("POST", "/api/frame", JPEG, key | {"X-Tiri-Version": sent})
+                self.assertEqual(self.rig.sim.phone_version, shown)
+            self.assertTrue(self.rig.sim.phone_sending())
+            self.assertEqual(ask("POST", "/api/stopped", "", key), 200)
+            self.assertFalse(self.rig.sim.phone_sending())
 
 
 if __name__ == "__main__":

@@ -1,13 +1,17 @@
-// The recordings panel: record, keep, replay, compare, delete.
-import { changes, clock, expiry, reasons, size, summary, table } from "./recordings-text.js";
-import type { CompareReport, Listing, Recording, SimState } from "./types.js";
+// The recordings panel: record, keep, open in the player, replay, delete.
+import { Player } from "./player.js";
+import { best, clock, counts, expiry, modelName, reasons, size, summary } from "./recordings-text.js";
+import type { Listing, Recording, SimState } from "./types.js";
 
-type Post = (path: string, body: object) => Promise<Record<string, unknown> | null>;
+export type Post = (path: string, body: object) => Promise<Record<string, unknown> | null>;
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const THUMBNAILS = 4;
 
 function button(action: string, id: string, label: string, more = ""): string {
   return `<button type="button" data-action="${action}" data-id="${id}" ${more}>${label}</button>`;
 }
+
+export const pictureUrl = (clip: string, i: number): string => `/api/recordings/picture.jpg?clip=${clip}&i=${i}`;
 
 export class RecordingsPanel {
   private listing: Listing | null = null;
@@ -16,9 +20,11 @@ export class RecordingsPanel {
   private state: SimState | null = null;
   private readonly open = new Set<string>();
   private confirming = ""; // id whose delete button was tapped once
-  private last = new Map<string, string>();
+  private readonly last = new Map<string, string>();
+  private readonly player: Player;
 
   constructor(private readonly post: Post) {
+    this.player = new Player(post, (id, from) => this.replay(id, from));
     $("record").addEventListener("click", () => void post("/api/record", { on: this.state?.recording === null }));
     $("keep-moment").addEventListener("click", async () => {
       const button = $<HTMLButtonElement>("keep-moment");
@@ -26,20 +32,26 @@ export class RecordingsPanel {
       button.textContent = "Kept";
       window.setTimeout(() => { button.textContent = "Keep this moment"; }, 1500);
     });
+    $("keep-all").addEventListener("click", () => void post("/api/keep-moment", { all: true }));
     $("replay-stop").addEventListener("click", () => void post("/api/replay", {}));
     $("recordings").addEventListener("click", (e) => this.act(e));
-    $("compare").addEventListener("click", (e) => this.act(e));
     $("recordings").addEventListener("toggle", (e) => {
       const details = e.target as HTMLDetailsElement, id = details.dataset["recording"];
       if (id) this.open[details.open ? "add" : "delete"](id);
     }, true);
-    for (const name of ["plain_days", "marked_days", "max_gb"]) {
+    for (const name of ["auto_days", "plain_days", "marked_days", "max_gb"]) {
       const field = $<HTMLInputElement>(name);
       field.addEventListener("change", async () => {
         if (field.value !== "") await post("/api/recordings/limits", { [name]: Number(field.value) });
         this.revision = -1; // show the value that is really in force
       });
     }
+    $("auto_record").addEventListener("change", () => void post("/api/recordings/limits", { auto_record: $<HTMLInputElement>("auto_record").checked }));
+  }
+
+  private replay(id: string, from: number): void {
+    void this.post("/api/replay", { id, from, repeat: $<HTMLInputElement>("repeat").checked });
+    $("picture").scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
   private act(e: Event): void {
@@ -52,32 +64,34 @@ export class RecordingsPanel {
       return;
     }
     this.confirming = "";
-    if (action === "replay") {
-      void this.post("/api/replay", { id, from: Number(el.dataset["from"] ?? 0), repeat: $<HTMLInputElement>("repeat").checked });
-      $("picture").scrollIntoView({ block: "center", behavior: "smooth" });
-    } else if (action === "compare") void this.post("/api/compare", { id });
-    else if (action === "compare-stop") void this.post("/api/compare", {});
+    if (action === "open") void this.player.open(id, el.dataset["clip"] ?? null, Number(el.dataset["i"] ?? 0));
+    else if (action === "replay") this.replay(id, Number(el.dataset["from"] ?? 0));
     else if (action === "keep") void this.post("/api/recordings/keep", { id, keep: el.getAttribute("aria-pressed") !== "true" });
     else if (action === "delete") void this.post("/api/recordings/delete", { id });
     this.renderList();
   }
 
   render(s: SimState): void {
-    const before = this.state;
     this.state = s;
     const recording = s.recording, replay = s.replay;
     $("record").textContent = recording ? "Stop recording" : "Record";
     $<HTMLButtonElement>("record").disabled = replay !== null;
-    $("recording-now").hidden = $("keep-moment").hidden = recording === null;
+    $("recording-bar").hidden = recording === null;
+    $("keep-all").hidden = recording?.keeping ?? false;
     if (recording) {
-      $("recording-now").textContent = `Recording ${clock(recording.seconds)}, ${size(recording.bytes)}` +
+      $("recording-now").textContent = `Recording${recording.auto ? " the iPhone" : ""} ${clock(recording.seconds)}, ${size(recording.bytes)}` +
+        (recording.keeping ? ", kept" : recording.auto ? `, deleted ${this.autoDays()}` : "") +
         (recording.dropped ? `, ${recording.dropped} pictures lost to a slow disk` : "");
     }
     $("replay-bar").hidden = replay === null;
     if (replay) $("replay-text").textContent = `Replaying a recording: ${clock(replay.t)} of ${clock(replay.end_s)}. The live camera is ignored.`;
-    if ((before?.compare?.running ?? false) !== (s.compare?.running ?? false) || (before?.replay?.id !== replay?.id)) this.renderList();
-    this.renderCompare(s);
+    this.player.render(s);
     if (s.recordings_revision !== this.revision && !this.loading) void this.load(s.recordings_revision);
+  }
+
+  private autoDays(): string {
+    const days = this.listing?.limits.auto_days ?? 1;
+    return days === 1 ? "tomorrow" : `after ${days} days`;
   }
 
   private async load(revision: number): Promise<void> {
@@ -109,58 +123,34 @@ export class RecordingsPanel {
   private renderList(): void {
     const list = this.listing;
     if (list === null) return;
-    const now = Date.now() / 1000, busy = this.state?.compare?.running ? "disabled" : "";
-    $("used").textContent = `${size(list.used_bytes)} of ${list.limits.max_gb} GB used.`;
-    if (list.used_bytes === 0) $("used").textContent = "Nothing recorded yet.";
-    for (const [name, value] of Object.entries(list.limits)) {
+    const now = Date.now() / 1000;
+    $("used").textContent = list.used_bytes === 0 ? "Nothing recorded yet." : `${size(list.used_bytes)} of ${list.limits.max_gb} GB used.`;
+    for (const name of ["auto_days", "plain_days", "marked_days", "max_gb"] as const) {
       const field = $<HTMLInputElement>(name);
-      if (field !== document.activeElement) field.value = String(value);
+      if (field !== document.activeElement) field.value = String(list.limits[name]);
     }
-    this.html("recordings", list.recordings.map((r) => this.recording(r, now, busy)).join(""));
+    $<HTMLInputElement>("auto_record").checked = list.limits.auto_record;
+    this.html("recordings", list.recordings.map((r) => this.recording(r, now)).join(""));
   }
 
-  private recording(r: Recording, now: number, busy: string): string {
+  private recording(r: Recording, now: number): string {
     const when = new Date(r.created * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     const kept = r.clips.every((c) => c.keep);
+    const shots = best(r, THUMBNAILS).map((b) =>
+      `<button type="button" class="thumb" data-action="open" data-id="${r.id}" data-clip="${b.clip.id}" data-i="${b.i}">
+        <img src="${pictureUrl(b.clip.id, b.i)}" alt="" loading="lazy"><span>${b.label}</span></button>`).join("");
+    const results = r.runs.map((run) => `<li><b>${run.id === "live" ? "Live" : "Rerun"}, ${modelName(run.model)}${run.id === "live" ? "" : run.every ? ", every picture" : ", at live speed"}</b> ${counts(run.summary)}</li>`).join("");
+    const next = Math.min(...r.clips.map((c) => c.expires_at ?? Infinity));
     const clips = r.clips.map((c) => `<li>
       <span class="when">${clock(c.start_s)} to ${clock(c.start_s + c.duration_s)}</span>
-      <span class="why">${reasons(c.marks).map((x) => `<i>${x}</i>`).join("")}<small>${expiry(c, now)}</small></span>
-      <span class="row">${button("replay", c.id, "Replay", `data-from="${c.start_s}"`)}${button("compare", c.id, "Compare", busy)}
+      <span class="why">${reasons(c.marks).map((x) => `<i>${x}</i>`).join("")}<small>${counts(c.summary)}; ${expiry(c, now)}</small></span>
+      <span class="row">${button("open", r.id, "Open", `data-clip="${c.id}" data-i="0"`)}
       ${button("keep", c.id, c.keep ? "Kept" : "Keep", `aria-pressed="${c.keep}"`)}${this.deleteButton(c.id)}</span></li>`).join("");
-    return `<li class="recording"><div class="row"><b>${when}</b><span>${summary(r)}</span></div>
-      <div class="row">${button("replay", r.id, "Replay", `data-from="0"`)}${button("compare", r.id, "Compare with current settings", busy)}
+    return `<li class="recording"><div class="shots">${shots}</div><div>
+      <div class="row"><b>${when}</b>${r.source === "phone" ? `<i class="tag">iPhone</i>` : ""}<span>${summary(r)}</span><small>${kept ? "" : expiry({ expires_at: next }, now)}</small></div>
+      <ul class="results">${results}</ul>
+      <div class="row">${button("open", r.id, "Open", `class="primary"`)}${button("replay", r.id, "Replay in the simulator", `data-from="0"`)}
       ${button("keep", r.id, kept ? "Kept" : "Keep all", `aria-pressed="${kept}"`)}${this.deleteButton(r.id)}</div>
-      <details data-recording="${r.id}" ${this.open.has(r.id) ? "open" : ""}><summary>${r.clips.length === 1 ? "1 part" : `${r.clips.length} parts`}</summary><ol>${clips}</ol></details></li>`;
-  }
-
-  private renderCompare(s: SimState): void {
-    const job = s.compare;
-    $("compare").hidden = job === null;
-    if (job === null) return;
-    if (job.running) {
-      this.html("compare", `<h3>Comparing</h3><div class="row"><progress value="${job.progress}" max="1"></progress>
-        <span>${Math.round(job.progress * 100)}%</span>${button("compare-stop", job.id, "Cancel")}</div>
-        <p class="hint">This takes about as long as the recording, twice. Live recognition is slower meanwhile.</p>`);
-      return;
-    }
-    const close = button("compare-stop", job.id, "Close");
-    if (job.result === null) {
-      const error = document.createElement("p");
-      error.textContent = job.error === "cancelled" ? "Comparison cancelled." : `Comparison failed. ${job.error ?? ""}`;
-      this.html("compare", `<div class="row">${error.outerHTML}${close}</div>`);
-      return;
-    }
-    this.html("compare", this.report(job.id, job.result) + close);
-  }
-
-  private report(recording: string, report: CompareReport): string {
-    const text = `<h3>Comparison over ${clock(report.seconds)}</h3><p>${changes(report)}</p>`;
-    const rows = table(report).map((r) => `<tr><th scope="row">${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td>${report.same ? "" : `<td>${r[3]}</td>`}</tr>`).join("");
-    const gaps = report.differences.map((d) => `<li>${button("replay", recording, clock(d.t), `data-from="${Math.max(0, d.t - 1)}"`)}
-      only the ${d.found_by === "first" ? "recorded" : "current"} settings found the cat, for ${d.seconds} s</li>`).join("");
-    return `${text}<div class="scroll"><table><thead><tr><td></td><th scope="col">While recording</th><th scope="col">Recorded settings, replayed</th>
-      ${report.same ? "" : `<th scope="col">Current settings, replayed</th>`}</tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="hint">The cat in the recording does not react to the replayed robot, so trust the recognition rows more than the robot rows.</p>
-      ${gaps ? `<h3>Where they differ most</h3><ul class="gaps">${gaps}</ul>` : ""}`;
+      <details data-recording="${r.id}" ${this.open.has(r.id) ? "open" : ""}><summary>${r.clips.length === 1 ? "1 part" : `${r.clips.length} parts`}</summary><ol>${clips}</ol></details></div></li>`;
   }
 }
