@@ -6,7 +6,8 @@ import {
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
-import type { Detail, SimState } from "./types.js";
+import type { Detail, PictureWhy, SimState } from "./types.js";
+import { FOUND, pictureHtml, runHtml, whereLost } from "./why.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 const GUTTER = 118, CACHE = 120, AHEAD = 12;
@@ -30,6 +31,8 @@ export class Player {
   private readonly images = new Map<number, Promise<HTMLImageElement>>();
   private clockAt = 0;
   private job: SimState["rerun"] = null;
+  private readonly whys = new Map<string, PictureWhy>(); // by run and picture
+  private asked: string | null = null; // the picture whose reasons are open or on their way
 
   constructor(private readonly post: Post, private readonly replay: (id: string, from: number) => void) {
     $("player-scene").setAttribute("viewBox", "-3.4 -3.7 6.8 6");
@@ -57,6 +60,12 @@ export class Player {
     this.box.addEventListener("keydown", (e) => this.key(e));
     for (const id of ["whole", "near"]) this.scrubbing($<HTMLCanvasElement>(id), id === "near");
     new ResizeObserver(() => this.draw()).observe($("lines"));
+    $("why").addEventListener("click", () => this.why());
+    $("why-go").addEventListener("click", () => {
+      if (this.job?.running) void this.post("/api/rerun", {});
+      else void this.post("/api/why-all", { id: this.detail!.id, run: this.first })
+        .then((done) => { if (done === null) $("why-text").textContent = $("problem").textContent; });
+    });
     $("rerun-go").addEventListener("click", () => {
       if (this.job?.running) void this.post("/api/rerun", {});
       else {
@@ -73,10 +82,12 @@ export class Player {
     this.first = "live";
     this.other = "";
     this.images.clear();
+    this.whys.clear();
+    this.asked = null;
     if (!await this.fetch(id)) return;
     if (!this.box.open) this.box.showModal();
     $("whole").focus({ preventScroll: true }); // so that the keys work at once
-    if (!this.job?.running) $("rerun-text").textContent = "";
+    if (!this.job?.running) for (const id of ["rerun-text", "why-text"]) $(id).textContent = "";
     this.box.scrollTop = 0;
     const at = clip === null ? 0 : this.shots.findIndex((p) => p.clip === clip && p.i === i);
     this.choose(this.first, this.views.at(-1)!.run.id === "live" ? "" : this.views.at(-1)!.run.id);
@@ -88,7 +99,7 @@ export class Player {
       const reply = await fetch(`/api/recordings/detail?id=${id}`), data = await reply.json() as Detail & { error?: string };
       if (!reply.ok) throw new Error(data.error ?? "the simulator refused");
       const same = this.detail?.id === data.id && this.detail.clips.length === data.clips.length;
-      if (!same) this.images.clear(); // picture numbers moved
+      if (!same) { this.images.clear(); this.whys.clear(); } // picture numbers moved
       this.detail = data;
     } catch (err) {
       this.problem(`This recording cannot be opened: ${err instanceof Error ? err.message : String(err)}.`);
@@ -163,6 +174,8 @@ export class Player {
     }));
     $("legend").innerHTML = `<span style="--c:${FIRST}">${view.name}</span>${second ? `<span style="--c:${OTHER}">${second.name}</span>` : ""}
       <span style="--c:${HELD}">Position held by the tracker</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+    $("why-title").textContent = `Why ${view.name} missed the cat`;
+    $("why-run").innerHTML = view.run.why ? runHtml(view.run.why) : `<p class="hint">Looks at every picture without a find, tries the misses again brighter, sharper, turned and closer, and counts the likely reasons. This can take a minute or two.</p>`;
     this.drawnMarkers = "";
     this.draw();
     this.describe(this.wanted);
@@ -171,6 +184,38 @@ export class Player {
 
   private async remove(id: string): Promise<void> {
     if (await this.post("/api/recordings/delete-run", { id: this.detail!.id, run: id }) !== null) await this.reload();
+  }
+
+  // ---- why the cat was missed
+
+  private whyKey = (): string => `${this.first}:${this.wanted}`;
+
+  private why(): void {
+    const key = this.whyKey(), shot = this.shots[this.wanted];
+    if (this.asked === key || !shot) {
+      this.asked = null;
+      return this.describe(this.wanted);
+    }
+    this.setPlaying(false);
+    this.asked = key;
+    this.describe(this.wanted);
+    if (this.whys.has(key)) return;
+    void this.post("/api/why", { clip: shot.clip, i: shot.i, run: this.first }).then((answer) => {
+      if (answer !== null) this.whys.set(key, answer as unknown as PictureWhy);
+      if (this.asked !== key) return;
+      if (answer !== null) this.describe(this.wanted);
+      else $("why-picture").textContent = `That did not work: ${$("problem").textContent}`;
+    });
+  }
+
+  /** The open reasons belong to one picture; moving on closes them. */
+  private showWhy(): void {
+    const key = this.whyKey(), open = this.asked === key, answer = this.whys.get(key), panel = $("why-picture");
+    if (!open) this.asked = null;
+    $("why").setAttribute("aria-expanded", String(open));
+    panel.hidden = !open;
+    $("now").hidden = open;
+    if (open) panel.innerHTML = answer ? pictureHtml(answer, whereLost(this.view(this.first)!, this.wanted), this.view(this.first)!.run.model) : `<p role="status">Asking the models about this picture. This takes a few seconds.</p>`;
   }
 
   // ---- moving
@@ -215,6 +260,7 @@ export class Player {
     const what = { ArrowLeft: e.shiftKey ? "second-back" : "back", ArrowRight: e.shiftKey ? "second-next" : "next", " ": "play",
       PageUp: "event-back", PageDown: "event-next", a: "analysed-back", s: "analysed-next" }[e.key];
     if (what) this.go(what);
+    else if (e.key === "w") this.why();
     else if (e.key === "Home") this.show(0);
     else if (e.key === "End") this.show(this.shots.length - 1);
     else return;
@@ -311,6 +357,7 @@ export class Player {
     const live = this.views[0]!, analysed = live.analysed(i);
     $("live-badge").textContent = analysed ? "Analysed live" : "Skipped live";
     $("live-badge").dataset["on"] = String(analysed);
+    if (i === this.wanted) this.showWhy();
     const state = this.view(this.first)!.stateAt(shot.t);
     $("robot-now").textContent = state === null ? "Robot: play was off." : `Robot: ${state}.`;
     const top = sceneAt(this.view(this.first)!, i, shot.t);
@@ -342,6 +389,9 @@ export class Player {
         parts.push(rect(b, kind, at.own, `cat${sure === null ? "" : ` ${percent(sure)}`}${at.own ? "" : ", older"}`, kind === "second"));
       }
     }
+    const why = i === this.wanted && this.asked === this.whyKey() ? this.whys.get(this.asked) : undefined;
+    const faint = why?.models.find((m) => m.model === this.view(this.first)!.run.model);
+    if (faint?.box && faint.confidence < FOUND) parts.push(rect(faint.box, "faint", true, `cat ${percent(faint.confidence)}, not enough`, true));
     $("player-boxes").innerHTML = parts.join("");
   }
 
@@ -522,7 +572,7 @@ export class Player {
     const before = this.job;
     this.job = s.rerun;
     if (before?.running && s.rerun && !s.rerun.running && !this.box.open && s.rerun.error !== null && s.rerun.error !== "cancelled") {
-      this.problem(`Running ${modelName(s.rerun.model)} again failed: ${s.rerun.error}.`);
+      this.problem(`${s.rerun.why ? "Finding reasons for" : "Running"} ${modelName(s.rerun.model)}${s.rerun.why ? "" : " again"} failed: ${s.rerun.error}.`);
     }
     if (!this.box.open) return;
     const models = s.detectors.map((d) => `<option value="${d.name}" ${d.problem ? "disabled" : ""}>${modelName(d.name)}${d.problem ? ", not installed" : ""}</option>`).join("");
@@ -534,16 +584,21 @@ export class Player {
       if (fresh) select.value = fresh.name;
     }
     const job = s.rerun, here = job?.id === this.detail?.id;
-    $("rerun-go").textContent = job?.running ? "Cancel" : "Run";
-    $("rerun-progress").hidden = !job?.running;
-    if (job?.running) {
-      $<HTMLProgressElement>("rerun-progress").value = job.progress;
-      $("rerun-text").textContent = `${modelName(job.model)}, ${Math.round(job.progress * 100)}%${here ? "" : ", for another recording"}. Live recognition is slower meanwhile.`;
-    } else if (before?.running && job) {
-      $("rerun-text").textContent = job.error === null ? `${modelName(job.model)} is done and saved.` : job.error === "cancelled" ? "Cancelled." : `It failed: ${job.error}`;
-      if (here && job.run !== null) {
-        const done = job.run;
-        void this.reload().then(() => { if (this.view(done)) this.choose(this.first === done ? "live" : this.first, done); });
+    for (const [part, why, idle] of [["rerun", false, "Run"], ["why", true, "Find reasons"]] as const) {
+      const own = job !== null && job.why === why, busy = job?.running ?? false;
+      $(`${part}-go`).textContent = busy && own ? "Cancel" : idle;
+      $<HTMLButtonElement>(`${part}-go`).disabled = busy && !own;
+      $(`${part}-progress`).hidden = !(busy && own);
+      if (!job || !own) continue;
+      if (busy) {
+        $<HTMLProgressElement>(`${part}-progress`).value = job.progress;
+        $(`${part}-text`).textContent = `${modelName(job.model)}, ${Math.round(job.progress * 100)}%${here ? "" : ", for another recording"}. Live recognition is slower meanwhile.`;
+      } else if (before?.running) {
+        $(`${part}-text`).textContent = job.error === null ? `${modelName(job.model)} is done and saved.` : job.error === "cancelled" ? "Cancelled." : `It failed: ${job.error}`;
+        if (here && job.run !== null) {
+          const done = job.run;
+          void this.reload().then(() => { if (!why && this.view(done)) this.choose(this.first === done ? "live" : this.first, done); });
+        }
       }
     }
   }

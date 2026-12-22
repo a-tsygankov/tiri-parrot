@@ -433,6 +433,7 @@ class Studio:
     def __init__(self, sim, *, library=None, loader=None):
         self.sim, self.loader = sim, loader
         self.library = library or Library(sim.data_dir / "recordings", owner=True)
+        self.why_lock, self.why_detectors = threading.Lock(), {}  # one picture is explained at a time
         self.lock = threading.RLock()  # taken before the simulator's lock, never after it
         self.recorder = None
         self.record_problem = None
@@ -563,24 +564,64 @@ class Studio:
             raise ValueError(f"model must be one of {', '.join(DETECTORS)}")
         with self.lock:
             if self.job is not None and self.job["running"]:
-                raise ValueError("a rerun is under way already")
+                raise ValueError("a rerun or a check is under way already")
             clips = self.library.get(any_id)
             changes = {k: v for k, v in self.sim.settings.items()
                        if k not in CAMERA_SETTINGS and k not in ALWAYS and k != "detector"} if current else {}
             job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
-                              "error": None, "run": None, "cancel": threading.Event()}
+                              "error": None, "run": None, "why": False, "cancel": threading.Event()}
+            self._work(job, lambda: rerun(self.library, any_id, model, changes, every=every, loader=self.loader,
+                                          progress=lambda share: job.update(progress=round(share, 3)),
+                                          cancelled=job["cancel"].is_set))
 
-            def work():
-                try:
-                    job["run"] = rerun(self.library, any_id, model, changes, every=every, loader=self.loader,
-                                       progress=lambda share: job.update(progress=round(share, 3)),
-                                       cancelled=job["cancel"].is_set)
-                except Cancelled:
-                    job["error"] = "cancelled"
-                except Exception as exc:  # shown on the page; the simulator goes on
-                    job["error"] = str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}"
-                job["running"] = False
-            threading.Thread(target=work, name="sim-rerun", daemon=True).start()
+    @staticmethod
+    def _work(job, task):
+        def work():
+            try:
+                job["run"] = task()
+            except Cancelled:
+                job["error"] = "cancelled"
+            except Exception as exc:  # shown on the page; the simulator goes on
+                job["error"] = str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}"
+            job["running"] = False
+        threading.Thread(target=work, name="sim-rerun", daemon=True).start()
+
+    # -- why the cat was missed
+    def why(self, clip_id, i, run):
+        """Every model's view of one picture."""
+        from .live_sim import DETECTORS
+        from .sim_why import explain_picture
+        if not isinstance(i, int) or isinstance(i, bool):
+            raise ValueError("i must be a whole number")
+
+        def load(name):
+            if name not in self.why_detectors:
+                self.why_detectors[name] = models(self.loader)(name)
+            return self.why_detectors[name]
+        with self.why_lock:
+            try:
+                return explain_picture(self.library, clip_id, i, run, load, DETECTORS)
+            except ImportError as exc:
+                raise ValueError("needs pip install -r requirements-vision.txt") from exc
+
+    def why_all(self, any_id, run):
+        """Start looking for the causes of all misses of one run."""
+        from .sim_why import summarize_run
+        with self.lock:
+            if self.job is not None and self.job["running"]:
+                raise ValueError("a rerun or a check is under way already")
+            clips = self.library.get(any_id)
+            model = next((r["model"] for r in self.library.runs(clips) if r["id"] == run), None)
+            if model is None:
+                raise ValueError("no such run")
+            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+                              "error": None, "run": None, "why": True, "cancel": threading.Event()}
+
+            def task():
+                summarize_run(self.library, any_id, run, self.loader, lambda share: job.update(progress=round(share, 3)),
+                              job["cancel"].is_set)
+                return run
+            self._work(job, task)
 
     def stop_rerun(self):
         with self.lock:
@@ -592,6 +633,7 @@ class Studio:
 
     def detail(self, any_id):
         """Everything the player shows about a recording, except the pictures."""
+        from .sim_why import add_up
         clips = self.library.get(any_id)
         with Hold(self.library, clips):
             shown, size = [], None
@@ -610,7 +652,9 @@ class Studio:
                     line["t"] = round(line["t"], 3)
                     if "picture_t" in line:
                         line["picture_t"] = round(line["picture_t"], 3)
-                out.append(run | {"lines": lines, "scene": {
+                whys = [(c["start_s"], self.library.why(c["id"], run["id"])) for c in clips]
+                out.append(run | {"lines": lines, "why": add_up([w for w in whys if w[1] is not None]),
+                                  "min_confidence": GateLimits().min_confidence, "scene": {
                     "config": asdict(mode_config(settings["mode"])), "room_m": settings["room_m"],
                     "catch_envelope_m": GateLimits().catch_envelope_m}})
         return {"id": clips[0]["recording"], "created": clips[0]["created"], "size": size,

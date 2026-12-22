@@ -204,10 +204,11 @@
     <div class="player-top">
       <div class="picture" id="player-picture"><svg id="player-boxes" aria-hidden="true"></svg><span id="live-badge" class="live-badge"></span></div>
       <section class="this-picture" aria-label="This picture">
-        <h3 id="picture-title"></h3>
+        <div class="row"><h3 id="picture-title"></h3><button type="button" id="why" aria-expanded="false" aria-controls="why-picture" title="Why did a model miss the cat here? (W)">Why?</button></div>
         <table><thead><tr><th scope="col">Result of</th><th scope="col">This picture</th><th scope="col">Cat is</th><th scope="col">Took</th></tr></thead><tbody id="picture-results"></tbody></table>
         <p id="robot-now"></p>
-        <div class="now">
+        <div id="why-picture" class="why" role="region" aria-label="Why the cat was missed" tabindex="0" hidden></div>
+        <div class="now" id="now">
         <svg id="player-scene" role="img" aria-label="Top view of the robot and the cat at this picture"></svg>
         <ol id="player-log" class="player-log" aria-label="Log"></ol>
         </div>
@@ -246,6 +247,9 @@
         <p class="hint">Each result is saved with the recording. The same model with the same choices replaces its older result.</p>
       </section>
       <section aria-label="Comparison">
+        <h3 id="why-title"></h3>
+        <div class="row"><button type="button" id="why-go">Find reasons</button><progress id="why-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="why-text" role="status"></span></div>
+        <div id="why-run"></div>
         <h3>All results compared</h3>
         <div id="runs" class="scroll"></div>
         <div id="differences"></div>

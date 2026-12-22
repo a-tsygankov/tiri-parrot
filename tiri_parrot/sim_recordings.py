@@ -8,6 +8,7 @@ A recording is a row of clips of about 30 seconds, each in its own folder:
         index.jsonl   where each picture is and when it was taken
         trace.jsonl   live: what the model found, what the robot decided, the log
         run-*.jsonl   the same from later reruns, one file per model and settings
+        why-*.json    causes of a run's missed cats (sim_why)
 
 Expiry works on clips, so a marked moment outlives the dull minutes around it:
 
@@ -237,7 +238,7 @@ class Library:
     def _remove_files(path):
         """Only files this module writes; anything else in there stays."""
         try:
-            for name in (*FILES, *(p.name for p in path.glob("run-*"))):
+            for name in (*FILES, *(p.name for kind in ("run-*", "why-*") for p in path.glob(kind))):
                 (path / name).unlink(missing_ok=True)
             path.rmdir()
         except OSError:
@@ -319,6 +320,7 @@ class Library:
             temporary = path.with_suffix(".tmp")
             temporary.write_text("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines), encoding="utf-8")
             os.replace(temporary, path)
+            (self.path(clip_id) / f"why-{run['id']}.json").unlink(missing_ok=True)  # it was about the old results
             clip.setdefault("runs", {})[run["id"]] = run | {"summary": summarize(lines, self.index(clip_id))}
             self.save(clip)
 
@@ -330,7 +332,22 @@ class Library:
                 clip = self._read(clip_id)
                 if clip is not None and clip.get("runs", {}).pop(run_id, None) is not None:
                     self.save(clip)
-                    (self.path(clip_id) / f"run-{run_id}.jsonl").unlink(missing_ok=True)
+                    for name in (f"run-{run_id}.jsonl", f"why-{run_id}.json"):
+                        (self.path(clip_id) / name).unlink(missing_ok=True)
+
+    def save_why(self, clip_id, run_id, why):
+        with self.lock:
+            if self._read(clip_id) is None:
+                raise ValueError("the recording was deleted meanwhile")
+            _write_json(self.path(clip_id) / f"why-{run_id}.json", why)
+            self.revision += 1
+
+    def why(self, clip_id, run_id):
+        """What save_why stored, or None."""
+        try:
+            return json.loads((self.path(clip_id) / f"why-{run_id}.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
 
     def _place_old_boxes(self, clip, lines):
         """Before 0.13.0 boxes found on the Parrot camera's picture were stored as places on that

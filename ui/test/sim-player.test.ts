@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RunView, around, comparison, differences, events, holes, log, nearest, pictures, runName, sceneAt } from "../src/sim/player-model.js";
+import { pictureHtml, runHtml, whereLost } from "../src/sim/why.js";
 import type { Counts, Detail, ResultLine, Run, TraceLine } from "../src/sim/types.js";
 
 const counts: Counts = { analysed: 4, found: 3, confidence_sum: 2.7, lost: 0, runs: 0, caught: 0, stops: 0, played: false, ms: 100 };
 const scene = { config: { freeze_distance_m: 1.2, freeze_release_m: 1.5, retreat_trigger_m: 2, invite_distance_m: 2.5, approach_mps: 0.05,
   pounce_freeze_mps: null, disengage_s: 20 }, room_m: 2, catch_envelope_m: 0.8 };
 const run = (lines: TraceLine[], more: Partial<Run> = {}): Detail["runs"][number] => ({
-  scene,
+  scene, why: null, min_confidence: 0.6,
   id: "live", model: "rtdetr", created: 0, every: false, current: false, changed: {}, parrot: false, detect_ms: null, clips: 1, summary: counts, lines, ...more });
 const result = (picture_t: number, found: boolean): ResultLine => ({
   kind: "result", t: picture_t + 0.1, picture_t, ms: 100, found, best: found ? 0.9 : 0, boxes: found ? [[0.4, 0.4, 0.2, 0.2, 0.9]] : [],
@@ -78,4 +79,35 @@ test("comparison rows and names", () => {
 
 test("the zoomed strip stays inside the recording", () => {
   assert.deepEqual([around(5, 6, 0, 20), around(1, 6, 0, 20), around(19, 6, 0, 20), around(1, 6, 0, 3)], [[2, 8], [0, 6], [14, 20], [0, 3]]);
+});
+
+test("why: where the cat was lost, and one model's signs", () => {
+  const shots = pictures(detail(every(0, 0.7, 0.1)));
+  const weak: ResultLine = { ...result(0.2, false), best: 0.31, boxes: [[0.1, 0.1, 0.2, 0.2, 0.31]], target: [0.1, 0.1, 0.2, 0.2] };
+  const unsure: ResultLine = { ...result(0.3, true), status: "unknown", confidence: 0.48, boxes: [[0.8, 0.4, 0.2, 0.2, 0.6]] };
+  const view = new RunView(run([result(0, true), result(0.1, false), weak, unsure, { ...unsure, picture_t: 0.4, confidence: 0.7 }]), shots);
+  const said = [0, 1, 2, 3, 4, 5].map((i) => whereLost(view, i));
+  assert.match(said[0]!, /^Nothing was lost/);
+  assert.match(said[1]!, /saw no cat\. Tracking and play had nothing/);
+  assert.match(said[2]!, /only 31% sure\. A new cat needs 40%\. Tracking still held/);
+  assert.match(said[3]!, /tracking was 48% sure, and play needs 60%\. Tracking trusts a cat less when it is cut off/);
+  assert.match(said[4]!, /distance could not be worked out/);
+  assert.match(said[5]!, /did not look at this picture/);
+
+  const html = pictureHtml({ parrot: false, brightness: 0.1, cat: { box: [0, 0, 1, 1], by: "rtdetr" }, models: [
+    { model: "yolox-nano", confidence: 0.21, box: [0, 0, 1, 1], cause: "confused", others: [{ label: "<dog>", confidence: 0.55, box: [0, 0, 1, 1], instead: true }],
+      tries: [{ name: "brighter", confidence: 0.62, box: null }, { name: "closer", confidence: 0, box: null }] }] }, said[1]!);
+  assert.match(html, /taken for something else/);
+  assert.match(html, /In its place it saw: &#60;dog&#62; 55%/);
+  assert.match(html, /class="helped">brighter 62%<\/span>, <span class="">closer nothing/);
+});
+
+test("why: reasons of a whole result", () => {
+  const html = runHtml({ not_found: 60, looked: 10, missed: 50, explained: 40, causes: [
+    { cause: "dark", count: 39, times: [1.2, 9], instead: ["dog"] }, { cause: "confused", count: 1, times: [3], instead: ["dog"] }] });
+  assert.match(html, /Missed the cat in 50 pictures\. Reasons for 40 of them/);
+  assert.match(html, /<b>39<\/b> too dark\s+<span/);
+  assert.match(html, /taken for something else \(dog\)/);
+  assert.match(html, /In 10 other pictures/);
+  assert.match(runHtml({ not_found: 0, looked: 0, missed: 0, explained: 0, causes: [] }), /every picture/);
 });

@@ -43,6 +43,13 @@ MODELS = {
                Path("local/models/rtdetr_v2_r18vd.onnx")),
 }
 COCO_CAT = 15
+COCO_NAMES = (
+    "person,bicycle,car,motorcycle,airplane,bus,train,truck,boat,traffic light,fire hydrant,stop sign,parking meter,"
+    "bench,bird,cat,dog,horse,sheep,cow,elephant,bear,zebra,giraffe,backpack,umbrella,handbag,tie,suitcase,frisbee,"
+    "skis,snowboard,sports ball,kite,baseball bat,baseball glove,skateboard,surfboard,tennis racket,bottle,wine glass,"
+    "cup,fork,knife,spoon,bowl,banana,apple,sandwich,orange,broccoli,carrot,hot dog,pizza,donut,cake,chair,couch,"
+    "potted plant,bed,dining table,toilet,tv,laptop,mouse,remote,keyboard,cell phone,microwave,oven,toaster,sink,"
+    "refrigerator,book,clock,vase,scissors,teddy bear,hair drier,toothbrush").split(",")
 CAT_FACE_HEIGHT_M = 0.08  # assumed height of a cat's face box, for distance only
 
 
@@ -89,7 +96,45 @@ class HaarCatFaceDetector(Detector):
         return out
 
 
-class YoloxDetector(Detector):
+class CocoDetector(Detector):
+    """A model that scores all 80 COCO classes for every box. `_raw(image)` returns
+    (scores [n, 80], boxes [n, 4] as x, y, w, h, picture width, picture height) or None."""
+
+    def detect(self, frame):
+        image = decode(frame.jpeg)
+        raw = None if image is None else self._raw(image)
+        if raw is None:
+            return None
+        return self._pick(raw, raw[0][:, COCO_CAT], self.score_threshold, "cat")
+
+    def _pick(self, raw, scores, threshold, label):
+        _scores, boxes, width, height = raw
+        keep = scores >= threshold
+        if not keep.any():
+            return []
+        scores, boxes = scores[keep], boxes[keep].astype(float).tolist()
+        result = []
+        for i in np.ravel(cv2.dnn.NMSBoxes(boxes, scores.tolist(), threshold, self.nms_threshold)):
+            box = _clip_box(*boxes[int(i)], width, height)
+            if box is not None:
+                result.append(Detection(label, float(scores[int(i)]), box))
+        return result
+
+    def candidates(self, image, cat_floor=0.05, other_floor=0.25):
+        """What the model considered in a decoded picture, surest first: cats far below the normal
+        limit, and the other things it saw. For explaining a miss, never for play."""
+        raw = self._raw(image)
+        if raw is None:
+            return []
+        scores = raw[0]
+        out = self._pick(raw, scores[:, COCO_CAT], cat_floor, "cat")
+        for k in np.flatnonzero(scores.max(axis=0) >= other_floor):
+            if k != COCO_CAT:
+                out += self._pick(raw, scores[:, k], other_floor, COCO_NAMES[k])
+        return sorted(out, key=lambda d: -d.confidence)
+
+
+class YoloxDetector(CocoDetector):
     name = "yolox-nano"
     absence_confidence = 0.7  # unvalidated: re-estimate from labelled robot footage
 
@@ -111,10 +156,7 @@ class YoloxDetector(Detector):
         self._grid = np.concatenate(grids).astype(np.float32)
         self._stride = np.concatenate(strides).astype(np.float32)
 
-    def detect(self, frame):
-        image = decode(frame.jpeg)
-        if image is None:
-            return None
+    def _raw(self, image):
         height, width = image.shape[:2]
         ratio = min(self.size / height, self.size / width)
         resized = cv2.resize(image, (int(width * ratio), int(height * ratio)), interpolation=cv2.INTER_LINEAR)
@@ -125,21 +167,9 @@ class YoloxDetector(Detector):
         out = self.net.forward()[0]
         if out.shape[0] != self._grid.shape[0]:
             return None
-        xy = (out[:, :2] + self._grid) * self._stride
-        wh = np.exp(out[:, 2:4]) * self._stride
-        scores = out[:, 4] * out[:, 5 + COCO_CAT]
-        keep = scores >= self.score_threshold
-        if not keep.any():
-            return []
-        xy, wh, scores = xy[keep] / ratio, wh[keep] / ratio, scores[keep]
-        boxes = [[float(cx - w / 2), float(cy - h / 2), float(w), float(h)] for (cx, cy), (w, h) in zip(xy, wh)]
-        chosen = cv2.dnn.NMSBoxes(boxes, scores.tolist(), self.score_threshold, self.nms_threshold)
-        result = []
-        for i in np.ravel(chosen):
-            box = _clip_box(*boxes[int(i)], width, height)
-            if box is not None:
-                result.append(Detection("cat", float(scores[int(i)]), box))
-        return result
+        xy = (out[:, :2] + self._grid) * self._stride / ratio
+        wh = np.exp(out[:, 2:4]) * self._stride / ratio
+        return out[:, 4:5] * out[:, 5:], np.concatenate((xy - wh / 2, wh), 1), width, height
 
 
 def fetch_model(path=YOLOX_DEFAULT_PATH, *, url=YOLOX_URL, sha256=YOLOX_SHA256):
@@ -163,7 +193,7 @@ def fetch_named(name, path=None):
     return fetch_model(path or default, url=url, sha256=sha256)
 
 
-class RtDetrDetector(Detector):
+class RtDetrDetector(CocoDetector):
     """RT-DETRv2 R18 COCO via onnxruntime. Input 640x640 RGB scaled to 0..1, no normalisation
     (the export's preprocessor_config: do_normalize false, do_pad false, stretch resize).
     Outputs 300 queries: logits (sigmoid per class) and boxes (cx, cy, w, h fractions)."""
@@ -188,26 +218,14 @@ class RtDetrDetector(Detector):
         self.session = session
         self.size, self.score_threshold, self.nms_threshold = input_size, score_threshold, nms_threshold
 
-    def detect(self, frame):
-        image = decode(frame.jpeg)
-        if image is None:
-            return None
+    def _raw(self, image):
         rgb = cv2.resize(image, (self.size, self.size), interpolation=cv2.INTER_LINEAR)[:, :, ::-1]
         blob = (rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0)
         logits, boxes = self.session.run(None, {"pixel_values": blob})
-        scores = 1 / (1 + np.exp(-logits[0, :, COCO_CAT].astype(np.float64)))
-        keep = scores >= self.score_threshold
-        if not keep.any():
-            return []
-        scores, boxes = scores[keep], boxes[0][keep]
-        xywh = [[float(cx - w / 2), float(cy - h / 2), float(w), float(h)] for cx, cy, w, h in boxes]
-        chosen = cv2.dnn.NMSBoxes(xywh, scores.tolist(), self.score_threshold, self.nms_threshold)
-        result = []
-        for i in np.ravel(chosen):
-            box = _clip_box(*xywh[int(i)], 1.0, 1.0)
-            if box is not None:
-                result.append(Detection("cat", float(scores[int(i)]), box))
-        return result
+        scores = 1 / (1 + np.exp(-logits[0].astype(np.float64)))
+        corners = boxes[0].copy()
+        corners[:, :2] -= corners[:, 2:] / 2
+        return scores, corners, 1.0, 1.0
 
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")

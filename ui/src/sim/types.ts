@@ -80,7 +80,22 @@ export interface SceneSettings { config: SimState["config"]; room_m: number; cat
 export interface Detail {
   id: string; created: number; size: [number, number] | null; auto: boolean; source: string;
   clips: { id: string; start_s: number; duration_s: number; keep: boolean; marks: Mark[]; expires_at: number | null; times: number[] }[];
-  runs: (Run & { lines: TraceLine[]; scene: SceneSettings })[];
+  runs: (Run & { lines: TraceLine[]; scene: SceneSettings; why: RunWhy | null; min_confidence: number })[];
+}
+
+// Why a cat was missed (sim_why.py).
+export type Cause = "parrot" | "dark" | "small" | "edge" | "brighter" | "sharper" | "turned" | "closer" | "confused" | "close-call" | "unclear";
+export interface ModelWhy {
+  model: string; problem?: string; confidence: number; box: number[] | null; cause: Cause | null; // null: it found the cat
+  others: { label: string; confidence: number; box: number[]; instead: boolean }[];
+  tries: { name: string; confidence: number; box: number[] | null }[];
+}
+/** One picture, answered by /api/why. */
+export interface PictureWhy { parrot: boolean; brightness: number; cat: { box: number[]; by: string } | null; models: ModelWhy[] }
+/** All misses of one run. */
+export interface RunWhy {
+  not_found: number; looked: number; missed: number; explained: number;
+  causes: { cause: Cause; count: number; times: number[]; instead: string[] }[];
 }
 
 export interface Intent { speed_mps: number; reason: string }
@@ -136,7 +151,7 @@ export interface SimState {
   record_problem: string | null;
   replay: { id: string; t: number; end_s: number; repeat: boolean } | null;
   replay_problem: string | null;
-  rerun: { id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null } | null;
+  rerun: { id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean } | null;
   versions: { server: string; ui: string; phone: string | null };
   recordings_revision: number;
   events: { n: number; t: number; kind: string; text: string }[];
