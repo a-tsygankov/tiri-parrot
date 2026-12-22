@@ -279,3 +279,19 @@
 - Finding: on this 4-core container, shared with the browser, RT-DETR took about 230 ms a frame and results were older than the robot gate's 0.25 s for 94-99 % of the time; YOLOX-Tiny took 68 ms and was still over for 71 % of a 10 s window that included the switch from RT-DETR. The gate limit, the model or the machine has to change before live play. Measure on the laptop first.
 - Finding: when a track is lost, a few "cannot tell" frames stop play even for a camera that sees the whole room.
 - Limitations: real iPhone Safari, webcam apps and the laptop are untested. The microphone only shows level and loud sounds.
+
+## 2026-12-22 UTC — live simulator: Parrot camera switch
+
+- Task: Andrey asked how to imitate the robot's poor camera with an iPhone, then "Build and restart". Branch `claude/project-thread-ez47mi` from main `ec82cc1`, PR 38. Cloud Linux container, Python 3.13, Node 22, Chromium. No robot or cat contact.
+- Added `tiri_parrot/parrot_camera.py` (`Look`, presets, `Degrader`, `Link`), the switch, side-by-side pictures and running score in the simulator, `scripts/eval_real_clips.py --parrot PRESET`, `tests/test_parrot_camera.py`. With the switch on, marks also save the clean picture. UI 0.5.0 -> 0.6.0, Python package 0.10.0 -> 0.11.0.
+- Basis: 640x480 at 15 fps from published reviews (one says 320x240). View, blur, light, JPEG quality, delay and loss are estimates.
+- Commands and results: `python -m unittest discover -s tests` ran 301, OK (1 skipped). `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. `python -m tiri_parrot.play_sim --all --check` exit 0. `cd ui && npm run typecheck` OK, `npm test` 52 pass. PR 38 CI: 8 of 8 jobs passed on `952ee4e`.
+- Clips (24 random from Hugging Face `Evave7/Cat_Videos`, local only; RT-DETR on the first 12): usable for play clean/daylight/lamp light/dim evening = 73/58/57/55 % with RT-DETR, 57/51/46/16 % with YOLOX-Tiny. No frame labels, so wrong boxes count too.
+- Laptop (Windows, i9-13900H): `run-sim.ps1 -Phone` restarted on `952ee4e`, page and phone port answer. Recognition median at 640x480: RT-DETR 112 ms, YOLOX-Tiny 42 ms, YOLOX-Nano 20 ms.
+- Limitations: real iPhone, webcam apps and the full result age on the laptop are untested. Next: Andrey tries it with an iPhone; compare the presets with the first clip the robot records.
+
+## 2026-12-22 UTC — live simulator: user guide
+
+- Task: Andrey asked for a Markdown document with screenshots on how to use the simulator. Added `docs/SIM-GUIDE.md` and `docs/images/sim/`, linked from README, LIVE-SIM and HANDOFF. Docs only, no version change.
+- Screenshots come from the running simulator at `9dc711a` in Chromium (iPhone 15 emulation for the phone page), with a CC0 cat photo pasted into a drawn room as the fake camera. The QR code and link are covered and the test camera's file name is replaced. The calibrate, play, Parrot camera and mark steps were run in that session.
+- First iPhone run on Andrey's laptop, read from the simulator's state: 330 pictures, RT-DETR about 132 ms, 47.5 % of readings older than 0.25 s near the end of the video, play and Parrot camera off, one mark (correct, 0.92, estimated 1.18 m).

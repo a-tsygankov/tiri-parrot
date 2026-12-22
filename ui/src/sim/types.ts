@@ -15,6 +15,25 @@ export interface Settings {
   owner: boolean;
   battery: boolean;
   path: boolean;
+  parrot: boolean;
+  parrot_fov_deg: number;
+  parrot_blur_px: number;
+  parrot_poor_light: number;
+  parrot_jpeg_quality: number;
+  parrot_fps: number;
+  parrot_delay_ms: number;
+  parrot_loss: number;
+}
+
+/** The same pictures seen by both cameras. Confidences are sums over the pictures. */
+export interface Comparison {
+  seq: number;
+  boxes: { box: [number, number, number, number]; confidence: number }[];
+  pictures: number;
+  clean_found: number;
+  parrot_found: number;
+  clean_confidence: number;
+  parrot_confidence: number;
 }
 
 export interface Intent { speed_mps: number; reason: string }
@@ -39,6 +58,8 @@ export interface SimState {
     age_p95_s: number | null;
     too_old_share: number | null;
   };
+  comparison: Comparison;
+  presets: Record<string, Record<string, number>>;
   detectors: { name: string; problem: string | null }[];
   detector_error: string | null;
   detections: { box: [number, number, number, number]; confidence: number; distance_m: number }[];

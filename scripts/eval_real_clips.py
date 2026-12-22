@@ -15,12 +15,14 @@ import os
 import statistics
 import sys
 import time
+import zlib
 from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 DETECTOR = None
+LOOK = None  # parrot_camera.Look: score the clips as the robot's camera would show them
 
 
 def _make(name):
@@ -32,9 +34,23 @@ def _make(name):
     return detectors_cv.YoloxDetector(detectors_cv.MODELS[name][2])
 
 
-def _init(name):
-    global DETECTOR
+def _init(name, look=None):
+    global DETECTOR, LOOK
+    LOOK = look
     DETECTOR = _make(name)
+
+
+def as_parrot(frames, seed):
+    """Clips are taken as filmed with the robot's field of view: only picture quality and loss differ.
+    A square clip gets black borders to fill 640x480."""
+    from dataclasses import replace  # noqa: PLC0415
+    from tiri_parrot.parrot_camera import HEIGHT, WIDTH, Degrader, Link  # noqa: PLC0415
+    degrade, link, out = Degrader(seed), Link(seed), []
+    for frame in frames:
+        if link.send(frame, frame.captured_at, LOOK):
+            jpeg, _clean = degrade(frame.jpeg, LOOK, LOOK.fov_deg)
+            out.append(replace(frame, jpeg=jpeg, width=WIDTH, height=HEIGHT))
+    return out
 
 
 def score(path):
@@ -45,6 +61,10 @@ def score(path):
     frames = list(detectors_cv.read_video(path))
     if not frames:
         return {"clip": path.name, "error": "no frames"}
+    if LOOK is not None:
+        frames = as_parrot(frames, zlib.crc32(path.name.encode()))
+        if not frames:
+            return {"clip": path.name, "error": "every frame lost"}
     started = time.perf_counter()
     raw = [DETECTOR.detect(f) for f in frames]
     out = {"clip": path.name, "frames": len(frames),
@@ -79,6 +99,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("clips", nargs="?", help="folder of video files")
     parser.add_argument("--detector", choices=("yolox-nano", "yolox-tiny", "rtdetr"), default="yolox-nano")
+    parser.add_argument("--parrot", metavar="PRESET", help="imitate the robot's camera: a preset of "
+                        "tiri_parrot.parrot_camera, such as 'lamp light'")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--summary", help="summarise an earlier results file instead")
     args = parser.parse_args()
@@ -87,9 +109,12 @@ def main():
         return 0
     if not args.clips:
         parser.error("give a clip folder or --summary")
+    from tiri_parrot.parrot_camera import PRESETS  # noqa: PLC0415
+    if args.parrot and args.parrot not in PRESETS:
+        parser.error(f"--parrot must be one of: {', '.join(PRESETS)}")
     from tiri_parrot.detectors_cv import VIDEO_SUFFIXES  # noqa: PLC0415
     paths = sorted(p for p in Path(args.clips).iterdir() if p.suffix.lower() in VIDEO_SUFFIXES)
-    with Pool(args.jobs, _init, (args.detector,)) as pool:
+    with Pool(args.jobs, _init, (args.detector, PRESETS.get(args.parrot))) as pool:
         for result in pool.imap(score, paths):
             print(json.dumps(result), flush=True)
     return 0

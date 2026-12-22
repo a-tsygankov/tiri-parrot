@@ -1,13 +1,13 @@
 // Sends pictures from a <video> element to the simulator, one at a time: the next
 // frame leaves only after the previous one was accepted, so a slow link lowers the
 // frame rate and never builds a queue of old pictures.
-const LONG_SIDE = 640; // about what the robot's camera sends
 const FPS = 15;
 
 export class FrameSender {
   private readonly canvas = document.createElement("canvas");
   private timer: number | undefined;
   private busy = false;
+  private longSide = 640; // the simulator asks for more when it imitates the robot's camera
   sent = 0;
 
   constructor(private readonly video: HTMLVideoElement, private readonly headers: Record<string, string>,
@@ -28,16 +28,17 @@ export class FrameSender {
     if (this.busy || v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || v.paused || v.ended || !v.videoWidth) return;
     this.busy = true;
     try {
-      const scale = Math.min(1, LONG_SIDE / Math.max(v.videoWidth, v.videoHeight));
+      const scale = Math.min(1, this.longSide / Math.max(v.videoWidth, v.videoHeight));
       this.canvas.width = Math.round(v.videoWidth * scale);
       this.canvas.height = Math.round(v.videoHeight * scale);
       this.canvas.getContext("2d")!.drawImage(v, 0, 0, this.canvas.width, this.canvas.height);
       const jpeg = await new Promise<Blob | null>((done) => this.canvas.toBlob(done, "image/jpeg", 0.85));
       if (jpeg === null) throw new Error("the browser could not encode a picture");
       const reply = await fetch("/api/frame", { method: "POST", body: jpeg, headers: this.headers });
-      const data = await reply.json() as { used?: boolean; error?: string };
+      const data = await reply.json() as { used?: boolean; long_side?: number; error?: string };
       if (!reply.ok) throw new Error(data.error ?? `error ${reply.status}`);
       this.sent += 1;
+      this.longSide = data.long_side ?? this.longSide;
       this.onResult(data.used ? null : "The simulator is using another camera. Choose this one there.");
     } catch (err) {
       this.onResult(err instanceof Error ? err.message : String(err));

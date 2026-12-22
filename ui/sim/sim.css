@@ -38,11 +38,18 @@ input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }
 .picture { position: relative; background: #000; border-radius: 8px; height: min(46vh, 420px); overflow: hidden; }
 .picture img, .picture svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .picture p { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
-#boxes rect { fill: none; vector-effect: non-scaling-stroke; }
-#boxes .raw { stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; opacity: .8; }
-#boxes .track { stroke: var(--warn); stroke-width: 2; }
-#boxes .target { stroke: var(--ok); stroke-width: 3; }
-#boxes text { fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 4px; font-weight: 600; }
+.picture svg rect { fill: none; vector-effect: non-scaling-stroke; }
+.picture svg .raw { stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; opacity: .8; }
+.picture svg .track { stroke: var(--warn); stroke-width: 2; }
+.picture svg .target { stroke: var(--ok); stroke-width: 3; }
+.picture svg text { fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 4px; font-weight: 600; }
+.parrot-row { margin-top: 0; justify-content: space-between; } .parrot-row .row { margin: 0; }
+.switch { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; }
+figure { margin: 0; min-width: 0; } figcaption { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.pictures { display: grid; gap: 10px; }
+.pictures.both { grid-template-columns: 1fr 1fr; } .pictures.both .picture { height: auto; aspect-ratio: 4 / 3; }
+.comparison { margin-top: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.parrot-settings { margin: 12px 0; } .parrot-settings summary { cursor: pointer; padding: 8px 0; }
 .marks { margin-bottom: 0; padding-top: 10px; border-top: 1px solid var(--line); }
 #mark-note { color: var(--muted); font-size: 13px; }
 

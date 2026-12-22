@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checks, eventText, headline, rules, stages } from "../src/sim/explain.js";
+import { checks, comparisonText, eventText, headline, rules, stages } from "../src/sim/explain.js";
 import { scene, timeline } from "../src/sim/draw.js";
 import type { Decision, SimState } from "../src/sim/types.js";
 
@@ -12,9 +12,12 @@ function sim(more: Partial<SimState> = {}): SimState {
   return {
     t: 10,
     settings: { source: "browser", view: "front-camera", mode: "mouse", detector: "rtdetr", fov_deg: 65, cat_height_m: 0.25, max_age_s: 0.6,
-      room_m: 2, auto_restart: true, sound: false, link: true, owner: true, battery: true, path: true },
+      room_m: 2, auto_restart: true, sound: false, link: true, owner: true, battery: true, path: true,
+      parrot: false, parrot_fov_deg: 70, parrot_blur_px: 2, parrot_poor_light: 0.35, parrot_jpeg_quality: 45, parrot_fps: 15,
+      parrot_delay_ms: 120, parrot_loss: 0.05 },
     frame: { seq: 1, width: 640, height: 480 },
     rates: { camera_fps: 15, detector_fps: 6, detect_ms: 150, age_p95_s: 0.3, too_old_share: 0.5 },
+    comparison: { seq: 0, boxes: [], pictures: 0, clean_found: 0, parrot_found: 0, clean_confidence: 0, parrot_confidence: 0 }, presets: {},
     detectors: [], detector_error: null,
     detections: [{ box: [0.4, 0.4, 0.2, 0.2], confidence: 0.9, distance_m: 1.8 }],
     tracks: [], target_id: null, camera_distance_m: 1.8,
@@ -68,6 +71,14 @@ test("gate checks fail on an old result, an unknown cat and a catch", () => {
   s.observation!.distance_m = 0.7;
   assert.deepEqual(failed(s), ["age", "envelope"]);
   assert.deepEqual(failed(sim({ observation: null, cat_status: "unknown" })), ["age", "known"]);
+});
+
+test("the comparison names both cameras and averages confidence", () => {
+  const c = { ...sim().comparison };
+  assert.match(comparisonText(c), /starts with the next picture/);
+  Object.assign(c, { pictures: 4, clean_found: 4, parrot_found: 2, clean_confidence: 3.6, parrot_confidence: 1.6 });
+  assert.equal(comparisonText(c),
+    "Cat found on the clean picture: 4 of 4 (average 90% sure). On the Parrot picture: 2 of 4 (average 40% sure).");
 });
 
 test("log lines are readable", () => {
