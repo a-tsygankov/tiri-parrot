@@ -18,7 +18,7 @@ noticed is not counted. Needs OpenCV and NumPy, except for `cause` and `add_up`.
 import math
 from collections import Counter
 
-from .parrot_camera import HEIGHT, LIMITS, WIDTH, Degrader, Look, to_source
+from .parrot_camera import LIMITS, Degrader, Look, from_source, to_source
 from .sim_recordings import LIVE
 from .sim_replay import LABEL_SECONDS, Cancelled, Hold, labels_of, models, settings_for
 from .tracking import TrackingEstimator, iou, overlap_of_smaller
@@ -262,12 +262,7 @@ def explain_picture(library, clip_id, i, run, load, names):
 def _on_parrot(box, settings, original):
     """The place of a box on the original picture, on the Parrot camera's. The opposite of to_source."""
     height, width = original.shape[:2]
-    focal = lambda size, fov: size / 2 / math.tan(math.radians(fov) / 2)
-    scale = focal(WIDTH, settings["parrot_fov_deg"]) / focal(max(width, height), settings["fov_deg"])
-    share = lambda v, size, there: min(1.0, max(0.0, ((v - 0.5) * size * scale + there / 2) / there))
-    x0, x1 = share(box[0], width, WIDTH), share(box[0] + box[2], width, WIDTH)
-    y0, y1 = share(box[1], height, HEIGHT), share(box[1] + box[3], height, HEIGHT)
-    return (x0, y0, x1 - x0, y1 - y0) if x1 > x0 and y1 > y0 else None
+    return from_source(box, settings["parrot_fov_deg"], settings["fov_deg"], width, height)
 
 
 # ------------------------------------------------------------------ a whole recording

@@ -25,6 +25,7 @@ from . import arstream, diagnostics
 from .arstream import FrameAssembler
 from .bench import ACK, EVENT_BUFFER, HEADER, NAV_BUFFER, UdpLink
 from .recording import ClipWriter, default_clip_dir, read_frames
+from .recognition import REGISTRY, RuledEstimator
 from .tracking import TrackingEstimator, snapshot
 from .vision import AnnotationDetector, CameraModel, CatEstimator, VideoPerception, analyze
 
@@ -182,6 +183,7 @@ def main(argv=None):
     ana.add_argument("--hfov", type=float, default=CameraModel.hfov_deg, help="horizontal field of view, degrees")
     ana.add_argument("--cat-height", type=float, default=CameraModel.cat_height_m, help="assumed cat height, m")
     ana.add_argument("--estimator", choices=tuple(ESTIMATORS), default="tracking")
+    ana.add_argument("--rules", help="recognition rules on top of tracking: Flexible, or a file saved by the simulator")
     ana.add_argument("--overlay", help="write an annotated video here (.mp4 or .avi, needs OpenCV)")
     ana.add_argument("--summary", action="store_true", help="print one summary line instead of per-frame JSON")
     ana.add_argument("--tracks", action="store_true",
@@ -232,7 +234,14 @@ def main(argv=None):
                              hfov_deg=args.hfov, cat_height_m=args.cat_height)
         if args.tracks and args.estimator != "tracking":
             parser.error("--tracks needs --estimator tracking")
+        if args.rules and args.estimator != "tracking":
+            parser.error("--rules needs --estimator tracking")
         estimator = ESTIMATORS[args.estimator](camera)
+        if args.rules:
+            try:
+                estimator = RuledEstimator(estimator, REGISTRY.make(REGISTRY.load(args.rules)))
+            except ValueError as exc:
+                parser.error(str(exc))
         hub = overlay = None
         if args.overlay:
             try:
@@ -249,6 +258,8 @@ def main(argv=None):
             observation = perception.update(frame)
             counts["frames"] += 1
             counts[{True: "detected_true", False: "detected_false", None: "unknown"}[observation.detected]] += 1
+            if args.rules:
+                counts["likely"] = counts.get("likely", 0) + (observation.rule is not None)
             if args.estimator == "tracking":
                 counts["track_ids"].update(t.id for t in estimator.tracks)
             if args.summary:

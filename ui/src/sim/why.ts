@@ -22,12 +22,15 @@ export function whereLost(view: RunView, picture: number): string {
   const r = at.result, cut = r.boxes.some((b) => b[0]! <= 0.01 || b[1]! <= 0.01 || b[0]! + b[2]! >= 0.99 || b[1]! + b[3]! >= 0.99);
   if (r.found) {
     if (r.status === "present") return "Nothing was lost: the model found a cat, and play could use it.";
+    if (r.status === "likely") return "Nothing was lost: a recognition rule let this weak find count as likely the cat. The robot then stands still.";
+    if (r.verdict?.blocked) return "The model found a cat, but a recognition rule did not let it count.";
     if (r.confidence < needs) {
       return `The model found a cat, but play did not use it: tracking was ${percent(r.confidence)} sure, and play needs ${percent(needs)}.` +
         (cut ? " Tracking trusts a cat less when it is cut off at the edge." : "");
     }
     return "The model found a cat, but its distance could not be worked out, so play did not use it.";
   }
+  if (r.status === "likely") return `The model was only ${percent(r.best)} sure, but a recognition rule let it count as likely the cat.`;
   const held = r.target ? " Tracking still held the cat from earlier pictures." : "";
   if (r.best >= WEAK) return `The model was only ${percent(r.best)} sure. A new cat needs ${percent(FOUND)}.${held || " Tracking had no cat that this one could belong to."}`;
   return `The model itself saw no cat.${held || " Tracking and play had nothing to work with."}`;

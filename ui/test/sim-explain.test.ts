@@ -23,6 +23,7 @@ function sim(more: Partial<SimState> = {}): SimState {
     tracks: [], target_id: null, camera_distance_m: 1.8,
     observation: { detected: true, distance_m: 1.8, closing_speed_mps: 0.3, bearing_deg: 0, confidence: 0.9, age_s: 0.2 },
     cat_status: "present",
+    verdict: { limit: 0.6, confidence: 0.9, accepted: null, blocked: null },
     play: { on: true, session: 1, refusal: null, decision: decision("watching"), session_s: 120 },
     robot: { offset_m: 0, speed_mps: 0 },
     interlocks: { connected: true, owner_held: true, battery_ok: true, retreat_clear: true },
@@ -36,7 +37,7 @@ function sim(more: Partial<SimState> = {}): SimState {
 }
 const playing = (d: Decision): Partial<SimState> => ({ play: { on: true, session: 1, refusal: null, decision: d, session_s: 120 } });
 // Every reason PreyBehavior in tiri_parrot/play.py can report.
-const REASONS = ["ended", "session-ending", "cooldown", "cooldown-complete", "cat-unknown", "cat-disengaged", "no-cat", "cat-close",
+const REASONS = ["ended", "session-ending", "cooldown", "cooldown-complete", "cat-unknown", "cat-likely", "cat-disengaged", "no-cat", "cat-close",
   "holding-freeze", "path-blocked", "burst", "skitter-step", "skitter-gap", "pause", "invite-wiggle", "invite-wait", "watching"];
 
 test("every play reason marks exactly one rule", () => {

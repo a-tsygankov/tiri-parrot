@@ -1,7 +1,7 @@
 // Turns one simulator state into words: what was seen, which rule won, what the
 // safety gate said. The winning rule always comes from the reason the play logic
 // reported; this file never decides anything itself.
-import type { Comparison, SimState } from "./types.js";
+import type { Comparison, RulePart, SimState, Verdict } from "./types.js";
 
 export interface Rule { id: string; title: string; detail: string; chosen: boolean }
 export interface Check { id: string; title: string; detail: string; ok: boolean }
@@ -9,7 +9,7 @@ export type Tone = "ok" | "warn" | "bad" | "idle";
 export interface Stage { title: string; value: string; detail: string; tone: Tone }
 
 const RULE_OF_REASON: Record<string, string> = {
-  "cat-unknown": "unknown", "no-cat": "absent", "cat-close": "close", "pounce-freeze": "pounce",
+  "cat-unknown": "unknown", "cat-likely": "likely", "no-cat": "absent", "cat-close": "close", "pounce-freeze": "pounce",
   "holding-freeze": "holding", "path-blocked": "blocked", "burst": "flee", "skitter-step": "flee",
   "pause": "pause", "skitter-gap": "pause", "invite-wiggle": "invite", "invite-wait": "invite",
   "watching": "watch", "session-ending": "ending", "cooldown": "ending", "cooldown-complete": "ending",
@@ -53,6 +53,19 @@ export function comparisonText(c: Comparison): string {
     `On the Parrot picture: ${side(c.parrot_found, c.parrot_confidence)}.`;
 }
 
+/** How sure the model had to be of the newest picture, and which rule said so. */
+export function verdictText(v: Verdict | null, parts: readonly RulePart[], normal: number): string {
+  if (v === null) return "No picture judged yet.";
+  const title = (id: string): string => parts.find((p) => p.id === id)?.title ?? id;
+  if (v.accepted !== null) {
+    return v.limit === 0 ? `Likely the cat, although nothing was found. Rule: ${title(v.accepted)}.`
+      : `Likely the cat: ${percent(v.confidence)} sure, ${percent(v.limit)} was enough. Rule: ${title(v.accepted)}.`;
+  }
+  if (v.blocked !== null) return `Not counted: ${percent(v.confidence)} sure, ${percent(v.limit)} needed. Rule: ${title(v.blocked)}.`;
+  if (v.confidence >= normal) return `Surely the cat: ${percent(v.confidence)} sure, ${percent(v.limit)} needed.`;
+  return v.confidence > 0 ? `Not counted: ${percent(v.confidence)} sure, ${percent(v.limit)} needed.` : "No cat found.";
+}
+
 /** Log line for a simulator event; stop causes and refusals arrive as codes. */
 export function eventText(kind: string, text: string): string {
   if (kind === "waiting") return REFUSALS[text] ?? text;
@@ -76,6 +89,7 @@ export function rules(s: SimState): Rule[] {
   const list: [string, string, string][] = [
     ["ending", "Session ending: stay still", `after ${s.play.session_s} s, or no cat for ${c.disengage_s} s`],
     ["unknown", "Cannot tell where the cat is: stop", `below ${percent(s.limits.min_confidence)} sure, or out of view`],
+    ["likely", "Cat is only likely: hold still", "a recognition rule accepted a weak picture"],
     ["absent", "No cat around: watch", "only a camera that sees the whole room can say this"],
     ["close", "Cat is close: freeze", `within ${metres(c.freeze_distance_m)}`],
   ];
@@ -99,8 +113,8 @@ export function checks(s: SimState): Check[] {
     { id: "age", title: "Camera result is fresh", ok: age !== null && age <= s.limits.max_age_s,
       detail: age === null ? "no result yet" : `${age.toFixed(2)} s old, limit ${s.limits.max_age_s.toFixed(2)} s` },
     { id: "known", title: "Cat position is known", ok: s.cat_status !== "unknown",
-      detail: s.cat_status === "present" ? `${percent(o?.confidence ?? 0)} sure` : s.cat_status === "absent" ? "no cat in the room" : "unknown" },
-    { id: "envelope", title: "Cat is not touching the robot", ok: s.cat_status !== "present" || (distance ?? 0) > s.limits.catch_envelope_m,
+      detail: s.cat_status === "present" ? `${percent(o?.confidence ?? 0)} sure` : s.cat_status === "absent" ? "no cat in the room" : s.cat_status === "likely" ? "likely, so it holds still" : "unknown" },
+    { id: "envelope", title: "Cat is not touching the robot", ok: (s.cat_status !== "present" && s.cat_status !== "likely") || (distance ?? 0) > s.limits.catch_envelope_m,
       detail: `caught within ${metres(s.limits.catch_envelope_m)}` },
     { id: "owner", title: "Owner holds the play button", ok: s.interlocks.owner_held, detail: "switch below" },
     { id: "link", title: "Robot link is up", ok: s.interlocks.connected, detail: "switch below" },
@@ -113,6 +127,7 @@ export function checks(s: SimState): Check[] {
 export function headline(s: SimState): string {
   const o = s.observation, d = s.play.decision;
   if (!s.play.on) {
+    if (s.cat_status === "likely") return "Probably still sees the cat, but is not sure.";
     if (s.cat_status === "present") return `Sees the cat ${metres(o?.distance_m)} away. Press Play to let the robot react.`;
     return s.frame === null ? "Pick a camera to begin." : "Looking for a cat.";
   }
@@ -127,6 +142,7 @@ export function headline(s: SimState): string {
     case "flee": return `Running away: ${cat}.`;
     case "invite": return d.allowed.speed_mps > 0 ? "Wiggling to get the cat interested." : `Waiting to wiggle: ${cat}.`;
     case "close": case "holding": return `Frozen: ${cat}.`;
+    case "likely": return "Holding still: this is probably the cat, but it is not sure.";
     case "pounce": return `Frozen, the cat is pouncing: ${cat}.`;
     case "blocked": return "Frozen: it wants to run but has no room.";
     case "pause": return `Pausing after a run: ${cat}.`;
@@ -150,7 +166,7 @@ export function stages(s: SimState): Stage[] {
       detail: r.detect_ms === null ? s.settings.detector : `${r.detect_ms} ms a frame` },
     { title: "Tracking", value: target ? `cat #${target.id}` : "nothing", tone: target ? (target.coasting ? "warn" : "ok") : "idle",
       detail: target ? (target.coasting ? "missed this frame, holding" : target.hits === 1 ? "1 frame" : `${target.hits} frames`) : "" },
-    { title: "Cat", value: s.cat_status === "present" ? metres(o?.distance_m) : s.cat_status, tone: s.cat_status === "unknown" ? "bad" : "ok",
+    { title: "Cat", value: s.cat_status === "present" ? metres(o?.distance_m) : s.cat_status, tone: s.cat_status === "unknown" ? "bad" : s.cat_status === "likely" ? "warn" : "ok",
       detail: s.cat_status === "present" ? motion(o?.closing_speed_mps, s.config.approach_mps) : o ? `${percent(o.confidence)} sure` : "" },
     { title: "Decision", value: d ? d.state : "off", tone: d ? "ok" : "idle",
       detail: d ? (d.latched ? stopText(d.stop_cause ?? "") : `wants ${d.proposed.speed_mps.toFixed(2)} m/s`) : "press Play" },

@@ -10,7 +10,7 @@ observe, short retreat bursts, unpredictable pauses, freeze when stalked. It
 never touches a driver and has no say over safety. PlayGate is the last step
 before any output. It runs the shared SafetyArbiter (clock, timeout, owner,
 connection, battery, freshness) and adds the play-specific checks: unknown cat,
-catch envelope, speed cap, burst length, motion only with a known cat and a
+catch envelope, speed cap, burst length, a limited time with a merely likely cat, motion only with a known cat and a
 verified clear retreat path. The first stop latches zero.
 
 Speed is retreat speed along a verified clear path, never robot-forward, and
@@ -28,7 +28,12 @@ from .perception import CatObservation, CatPerception, CatStatus, WIDE_VIEW_SOUR
 SCHEMA_VERSION = 1
 HARD_MAX_SPEED_MPS = 0.15  # absolute ceiling; no config can exceed it
 MAX_SKITTER_STEPS = 4      # steps per stop-and-go retreat
+MAX_LIKELY_S = 10.0        # no config lets a merely likely cat keep a session going longer
 MIN_SKITTER_GAP_S = 0.2    # still time between steps; the gate sees each step as its own burst
+
+
+SEEN = (CatStatus.PRESENT, CatStatus.LIKELY)
+NOT_SURE = (CatStatus.UNKNOWN, CatStatus.LIKELY)  # never enough to start or to rearm
 
 
 class PreyState(str, Enum):
@@ -53,12 +58,13 @@ class GateLimits:
     max_age_s: float = 0.25
     session_s: float = 120.0
     min_confidence: float = 0.6
+    max_likely_s: float = 5.0  # a cat only a recognition rule vouches for: still, and at most this long
     release_distance_m: float = 1.5  # cat must be at least this far to rearm after a catch
     absence_sources: frozenset = WIDE_VIEW_SOURCES  # whose "no cat" is trusted
 
     def validate(self):
         values = (self.max_speed_mps, self.catch_envelope_m, self.max_burst_s, self.max_age_s,
-                  self.session_s, self.min_confidence, self.release_distance_m)
+                  self.session_s, self.min_confidence, self.release_distance_m, self.max_likely_s)
         if not all(finite(v) for v in values):
             raise ValueError("invalid gate limits")
         if not 0 < self.max_speed_mps <= HARD_MAX_SPEED_MPS:
@@ -67,6 +73,8 @@ class GateLimits:
             raise ValueError("invalid gate limits")
         if self.session_s <= 0 or not 0 < self.min_confidence <= 1:
             raise ValueError("invalid gate limits")
+        if not 0 <= self.max_likely_s <= MAX_LIKELY_S:
+            raise ValueError("likely time out of range")
         if self.release_distance_m <= self.catch_envelope_m:
             raise ValueError("release distance must exceed catch envelope")
         if not isinstance(self.absence_sources, frozenset):
@@ -195,6 +203,13 @@ class PreyBehavior:
             return self._go(PreyState.COOLDOWN, "cooldown")
         if cat.status == CatStatus.UNKNOWN:
             return self._go(PreyState.FREEZE, "cat-unknown")
+        if cat.status == CatStatus.LIKELY:  # stay in the game, but still
+            self.absent_since = None
+            if self.state == PreyState.RETREAT:  # the burst ends here and earns its pause
+                self.until = t + self._draw(c.pause_s)
+            pausing = self.state in (PreyState.RETREAT, PreyState.PAUSE)
+            self.speed, self.steps_left = 0.0, 0
+            return self._go(PreyState.PAUSE if pausing else PreyState.FREEZE, "cat-likely")
         if cat.status == CatStatus.ABSENT:
             if self.absent_since is None:
                 self.absent_since = t
@@ -275,6 +290,7 @@ class PlayGate:
         self.started_at = started_at
         self.arbiter = SafetyArbiter(started_at, limits.session_s, limits.max_age_s)
         self.moving_since = None
+        self.likely_since = None
 
     @property
     def latched(self):
@@ -304,7 +320,13 @@ class PlayGate:
             return self.stop("interlock")
         if cat.status == CatStatus.UNKNOWN:
             return self.stop("unknown-cat")
-        if cat.status == CatStatus.PRESENT and cat.distance_m <= self.limits.catch_envelope_m:
+        if cat.status != CatStatus.LIKELY:
+            self.likely_since = None
+        elif self.likely_since is None:
+            self.likely_since = now
+        elif now - self.likely_since > self.limits.max_likely_s:
+            return self.stop("unknown-cat")
+        if cat.status in SEEN and cat.distance_m <= self.limits.catch_envelope_m:
             return self.stop("catch-envelope")
         speed = proposed.speed_mps if isinstance(proposed, Intent) else None
         if not finite(speed) or not 0 <= speed <= self.limits.max_speed_mps:
@@ -327,6 +349,7 @@ class PlayGate:
         self.arbiter = SafetyArbiter(self.started_at, self.limits.session_s, self.limits.max_age_s)
         self.arbiter.last_now = now
         self.moving_since = None
+        self.likely_since = None
 
 
 _ENDED_CAUSES = {"owner-ended", "session-ended", "timeout"}
@@ -402,7 +425,7 @@ class PlaySession:
         except Exception:
             obs = None
         cat = self._view(now, obs)
-        if cat.status == CatStatus.UNKNOWN:
+        if cat.status in NOT_SURE:
             return "unknown-cat"
         if not 0 <= cat.age_s <= self.limits.max_age_s:
             return "stale-observation"
@@ -415,7 +438,7 @@ class PlaySession:
     def _view(self, now, obs) -> CatView:
         status = classify(obs, self.limits.min_confidence, self.limits.absence_sources)
         age = round(now - obs.observed_at, 3) if status != CatStatus.UNKNOWN and finite(now) else None
-        if status == CatStatus.PRESENT:
+        if status in SEEN:
             v = obs.closing_speed_mps if obs.closing_speed_mps is not None else 0.0
             return CatView(status, obs.distance_m, v, age)
         return CatView(status, None, 0.0, age)
@@ -492,7 +515,7 @@ class PlaySession:
             return False
         if cat.status == CatStatus.PRESENT and cat.distance_m < self.limits.release_distance_m:
             return False
-        if cat.status == CatStatus.UNKNOWN:
+        if cat.status in NOT_SURE:
             return False
         self.gate.rearm(now)
         self.behavior.resume()

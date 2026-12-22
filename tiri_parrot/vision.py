@@ -63,6 +63,13 @@ class Detection:
 
 
 @dataclass(frozen=True)
+class Scene:
+    """What else a detector noticed in a picture. Recognition rules use it."""
+    light: float | None = None  # mean brightness, 0..1; None when not measured
+    others: tuple = ()  # Detections of other things: a person, a television
+
+
+@dataclass(frozen=True)
 class CameraModel:
     """Pinhole model of the robot's front camera. Every default is an unverified placeholder."""
     width: int = 640
@@ -103,6 +110,7 @@ class Detector:
     """Interface. detect() returns detections, or None when the frame cannot be judged."""
     name = "detector"
     absence_confidence = 0.0  # confidence to report when a judged frame has no cat
+    scene = None  # Scene of the picture judged last, if the detector notices such things
 
     def detect(self, frame: Frame):
         raise NotImplementedError
@@ -220,7 +228,8 @@ class VideoPerception:
     """
 
     def __init__(self, detector: Detector, estimator=None, hub=None):
-        """estimator: tracking.TrackingEstimator (default) or the per-frame CatEstimator."""
+        """estimator: tracking.TrackingEstimator (default), recognition.RuledEstimator (the
+        same plus pluggable rules) or the per-frame CatEstimator."""
         self.detector = detector
         if estimator is None:
             from .tracking import TrackingEstimator  # noqa: PLC0415 - tracking imports this module
@@ -236,7 +245,8 @@ class VideoPerception:
             detections = self.detector.detect(frame)
         except Exception:  # a crashing detector means "cannot tell", never "no cat"
             detections = None
-        observation, chosen = self.estimator.update(frame, detections, self.detector.absence_confidence)
+        extra = {"scene": self.detector.scene} if hasattr(self.estimator, "rules") else {}
+        observation, chosen = self.estimator.update(frame, detections, self.detector.absence_confidence, **extra)
         display = getattr(self.estimator, "display_detections", None)
         with self._lock:
             if self._latest is None or observation.observed_at >= self._latest.observed_at:

@@ -411,7 +411,7 @@ class Library:
         return sorted(found.values(), key=lambda r: (r["id"] != LIVE, r["created"], r["id"]))
 
 
-COUNTS = ("analysed", "found", "confidence_sum", "lost", "runs", "caught", "stops")
+COUNTS = ("analysed", "sure", "likely", "found", "confidence_sum", "lost", "runs", "caught", "stops")
 
 
 def summarize(lines, index):
@@ -429,7 +429,9 @@ def summarize(lines, index):
         if line["kind"] != "result":
             continue
         out["analysed"] += 1
-        out["lost"] += status == "present" and line["status"] == "unknown"
+        out["sure"] += line["status"] == "present"
+        out["likely"] += line["status"] == "likely"
+        out["lost"] += status in ("present", "likely") and line["status"] == "unknown"
         status = line["status"]
         millis.append(line["ms"])
         if not line["found"]:
@@ -446,7 +448,8 @@ def summarize(lines, index):
 
 def add_up(summaries):
     """One summary for several clips. The best picture stays with its clip, see the listing."""
-    out = {k: sum(s[k] for s in summaries) for k in COUNTS}
+    # "sure" and "likely" are counted since 0.15.0
+    out = {k: sum(s[k] for s in summaries) if all(k in s for s in summaries) else None for k in COUNTS}
     millis = sorted(s["ms"] for s in summaries if s["ms"] is not None)
     return out | {"confidence_sum": round(out["confidence_sum"], 3), "played": any(s["played"] for s in summaries),
                   "ms": millis[len(millis) // 2] if millis else None}

@@ -48,7 +48,8 @@ export function scene(s: SceneInput): string {
     `<g transform="translate(0 ${n(y)}) scale(1.5)">${ROBOT}</g>`,
   ];
   const o = s.observation;
-  if (s.cat_status === "present" && o?.distance_m != null) {
+  const likely = s.cat_status === "likely"; // drawn fainter
+  if ((s.cat_status === "present" || likely) && o?.distance_m != null) {
     const angle = (o.bearing_deg ?? 0) * Math.PI / 180, d = Math.min(o.distance_m, 3.5 + y);
     const x = Math.sin(angle) * d, cy = y - Math.cos(angle) * d;
     const v = o.closing_speed_mps ?? 0;
@@ -57,8 +58,8 @@ export function scene(s: SceneInput): string {
       const k = 1 - Math.sign(v) * (0.25 + Math.min(1, Math.abs(v)) * 0.6) / d; // longer when faster
       parts.push(`<line x1="${n(x)}" y1="${n(cy)}" x2="${n(x * k)}" y2="${n(y + (cy - y) * k)}" stroke="#f0a35e" stroke-width=".04"/>`);
     }
-    parts.push(`<g transform="translate(${n(x)} ${n(cy)}) scale(1.4)">${CAT}</g>`,
-      `<text x="${n(x + 0.24)}" y="${n(cy)}" style="fill:#fff;font-size:.2px;font-weight:700">${o.distance_m.toFixed(2)} m</text>`);
+    parts.push(`<g transform="translate(${n(x)} ${n(cy)}) scale(1.4)"${likely ? ` opacity=".5"` : ""}>${CAT}</g>`,
+      `<text x="${n(x + 0.24)}" y="${n(cy)}" style="fill:#fff;font-size:.2px;font-weight:700">${likely ? "likely " : ""}${o.distance_m.toFixed(2)} m</text>`);
   }
   return parts.join("");
 }
