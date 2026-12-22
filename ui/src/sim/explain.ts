@@ -67,6 +67,21 @@ export function verdictText(v: Verdict | null, parts: readonly RulePart[], norma
   return v.confidence > 0 ? `Not counted: ${percent(v.confidence)} sure, ${percent(v.limit)} needed.` : "No cat found.";
 }
 
+const STATUS: Record<string, string> = { present: "sure", likely: "likely", absent: "not there", unknown: "not counted" };
+
+/** What the rules made of one picture: from what to what, which rule, and what every rule that had a say wanted. */
+export function traceText(v: Verdict, parts: readonly RulePart[]): string {
+  if (!v.facts || !v.votes) return "";
+  const title = (id: string): string => parts.find((p) => p.id === id)?.title ?? id, f = v.facts;
+  const rule = v.accepted ?? v.blocked ?? v.waits;
+  const change = v.before === v.after ? "Rules changed nothing" : `Rules changed ${STATUS[v.before ?? ""] ?? v.before} to ${STATUS[v.after ?? ""] ?? v.after}`;
+  const said = [...new Set(v.votes.map(([id, sure, limit]) => `${title(id)}: ${limit === "wait" ? `${percent(sure)} sure, wait for the next picture`
+    : limit === 0 ? "nothing found, still counts" : `${percent(sure)} sure, ${percent(limit)} needed`}`))];
+  const known = [f.since_clear !== null && f.clear !== null ? `last clear picture ${f.since_clear.toFixed(2)} s before, ${percent(f.clear)}` : "no clear picture before",
+    f.light !== null ? `brightness ${percent(f.light)}` : ""].filter(Boolean).join("; ");
+  return `${change}${rule && v.before !== v.after ? ` (${title(rule)})` : ""}. ${said.length ? `${said.join(". ")}. ` : ""}Known: ${known}.`;
+}
+
 /** Log line for a simulator event; stop causes and refusals arrive as codes. */
 export function eventText(kind: string, text: string): string {
   if (kind === "waiting") return REFUSALS[text] ?? text;

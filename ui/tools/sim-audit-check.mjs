@@ -97,10 +97,10 @@ try {
       if (tab === "recordings") await page.waitForSelector(".recording");
       check(`${tab}-${label}: only its own sections`, await page.evaluate((name) => [...document.querySelectorAll("main > section")]
         .every((el) => !el.checkVisibility() || el.dataset.on.split(" ").includes(name)), tab));
-      if (tab === "recognition") { // a rule set switches every rule on, so all numbers are on screen for the checks
+      if (tab === "recognition") { // one set of rules on, the others off
         await page.waitForSelector("#rule-list li");
         await page.selectOption("#rule-set", "Flexible, confirmed");
-        await page.waitForFunction(() => [...document.querySelectorAll("#rule-list input[type=checkbox]")].every((el) => el.checked));
+        await page.waitForFunction(() => document.querySelectorAll("#rule-list input[type=checkbox]:checked").length === 6);
         await page.fill("#rule-set-name", `Audit ${label}`);
         await page.press("#rule-set-name", "Enter");
         await page.waitForFunction((name) => document.querySelector("#rule-set").value === name, `Audit ${label}`);

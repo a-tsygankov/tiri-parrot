@@ -19,10 +19,12 @@ The recorded cat does not react to the replayed robot. Recognition numbers are
 therefore fair comparisons; the robot's moves only show how it would have begun.
 """
 import argparse
+import csv
 import hashlib
 import json
 import math
 import statistics
+import sys
 import threading
 import time
 from collections import deque
@@ -315,7 +317,7 @@ def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, l
         settings = settings_for(recorded, changes | {"detector": model})
         key = hashlib.sha256(json.dumps([every, changes], sort_keys=True).encode()).hexdigest()[:8]
         run = {"id": f"{model}-{key}", "model": model, "every": every, "current": current, "rules": rules and rules[0],
-               "parrot": any(settings_for(c["settings"], changes).get("parrot") for c in clips), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1),
+               "parrot": any(settings_for(c["settings"], changes).get("parrot") for c in clips), "detect_ms": round(seconds * 1000), "created": round(library.now(), 1), "made_with": made_with(),
                "changed": {k: [recorded.get(k), v] for k, v in settings.items() if k in changes and recorded.get(k) != v}}
         done, results = 0.0, []
         for group in runs(clips):
@@ -332,6 +334,32 @@ def rerun(library, any_id, model, changes=None, *, every=True, detect_ms=None, l
         for clip, lines in results:
             library.save_run(clip["id"], run, lines)
     return run["id"]
+
+
+def made_with():
+    """The software behind a result, so that it can be compared or repeated later."""
+    from . import __version__
+    from .control_server import server_build
+    return f"{__version__}+{server_build()}"
+
+
+TRACE_COLUMNS = ("recording", "run", "t", "model_best", "before", "after", "rule", "limit", "confidence", "light", "since_clear", "clear",
+                 "votes", "status", "distance_m", "target")
+
+
+def trace_rows(library, any_id, run):
+    """One row per analysed picture of a run: what the model found, and which rule changed the result from what to what."""
+    for clip in library.get(any_id):
+        for line in library.trace(clip, run) if run == LIVE or run in clip.get("runs", {}) else ():
+            if line["kind"] != "result":
+                continue
+            v = line.get("verdict") or {}
+            facts = v.get("facts") or {}
+            yield dict(zip(TRACE_COLUMNS, (
+                clip["recording"], run, round(line["picture_t"], 3), line["best"], v.get("before") or line["status"], v.get("after") or line["status"],
+                v.get("accepted") or v.get("blocked") or v.get("waits"), v.get("limit"), v.get("confidence"), line.get("light"),
+                facts.get("since_clear"), facts.get("clear"), " ".join(f"{name}:{sure}>{limit}" for name, sure, limit in v.get("votes") or ()),
+                line["status"], line["distance_m"], line["target"] and " ".join(map(str, line["target"])))))
 
 
 class Stored(Detector):
@@ -377,7 +405,7 @@ def replay_rules(library, any_id, rules, source=LIVE, progress=lambda share: Non
     key = hashlib.sha256(json.dumps([source, rules[1]], sort_keys=True).encode()).hexdigest()[:8]
     run = {"id": f"{info['model']}-{key}", "model": info["model"], "every": info["every"], "current": info["current"],
            "parrot": info["parrot"], "detect_ms": info["detect_ms"], "created": round(library.now(), 1),
-           "rules": rules[0], "reused": source,
+           "rules": rules[0], "reused": source, "made_with": made_with(),
            "changed": {k: v for k, v in info["changed"].items() if k not in rules[1]}
            | {k: [before[k], v] for k, v in rules[1].items() if before[k] != v}}
     out, blind = [], False
@@ -929,6 +957,9 @@ def main(argv=None):
     u.add_argument("id")
     u.add_argument("rules", help="a built-in name such as Flexible, a name saved in the simulator, or a saved file")
     u.add_argument("--run", default=LIVE, help="whose finds to use (default: live)")
+    w = commands.add_parser("trace", help="every picture of a run as a CSV table: which rule changed the result, from what to what, and why")
+    w.add_argument("id")
+    w.add_argument("--run", default=LIVE)
     commands.add_parser("keep", help="never expire").add_argument("id")
     commands.add_parser("unkeep", help="let it expire again").add_argument("id")
     args = parser.parse_args(argv)
@@ -943,6 +974,10 @@ def main(argv=None):
                     print(f"  {clip['id']}  from {clip['start_s']:g} s  {until}  {marks}")
         elif args.command == "rerun":
             print(rerun(library, args.id, args.model, every=not args.as_live))
+        elif args.command == "trace":
+            table = csv.DictWriter(sys.stdout, TRACE_COLUMNS, lineterminator="\n")
+            table.writeheader()
+            table.writerows(trace_rows(library, args.id, args.run))
         elif args.command == "rules":
             sets = Profiles(Path(args.folder).parent / "settings", REGISTRY)
             known = args.rules in REGISTRY.presets | sets.saved()

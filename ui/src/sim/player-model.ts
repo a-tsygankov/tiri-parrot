@@ -165,6 +165,25 @@ export function confirmedLater(view: RunView, r: ResultLine): boolean | null {
   return next ? next.status === "present" : null;
 }
 
+export interface RuleChange { t: number; pictures: number; before: string; after: string; rule: string }
+
+/** Where the rules of a run changed the result, one entry for each stretch with the same change. */
+export function ruleChanges(view: RunView): RuleChange[] {
+  const out: RuleChange[] = [];
+  let open = false;
+  for (const r of view.results) {
+    const v = r.verdict, rule = v?.accepted ?? v?.blocked ?? v?.waits;
+    const changed = Boolean(v?.before && v.after && v.before !== v.after), last = out.at(-1);
+    if (!changed) { open = false; continue; }
+    // a dropped find names no rule: the wait before it ended
+    const now = { t: r.picture_t, pictures: 1, before: v!.before!, after: v!.after!, rule: rule ?? "next_picture" };
+    if (open && last && last.rule === now.rule && last.before === now.before && last.after === now.after) last.pictures++;
+    else out.push(now);
+    open = true;
+  }
+  return out;
+}
+
 /** Stretches of at least 0.4 s where only one of two runs found the cat, longest first.
  *  With the same model on both sides the finds are the same, so what counted is compared. */
 export function differences(a: RunView, b: RunView, shots: readonly Picture[]): { t: number; seconds: number; only: "a" | "b" }[] {

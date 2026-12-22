@@ -207,3 +207,4 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 .rule-list > li.on { border-color: var(--accent); background: #2a3658; }
 .rule-list p { color: var(--muted); font-size: 13px; margin-bottom: 10px; } .rule-list > li.on p { color: var(--text); }
 .rule-list > li.off .fields { display: none; }
+#show-run, #other-run { max-width: min(100%, 250px); } #player-title { min-width: 14ch; }

@@ -12,7 +12,7 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 - **Without rules nothing changes.** The preset "Fixed 60 %" is the default, and a test compares its output with the plain tracker.
 - **A cat that counts only because of a rule is `likely`, never `present`.** The robot stands still, 5 s at most, see [PLAY.md](PLAY.md#a-likely-cat). A wrong guess costs a pause, not a movement.
-- **The strictest rule wins.** Rules that raise the limit beat rules that lower it.
+- **The strictest rule wins.** A careful rule (`other_thing`, `whole_picture`, `poor_light`) says what is needed at least, whatever the lowering ones allow. That can also be less than 60 %.
 - **Weak pictures are no evidence for each other.** Only pictures that were clear by themselves are remembered as "the cat was here".
 - **A picture that could not be judged stays unknown.**
 - Safety limits (distance, speed, freshness, stops) are not rules and cannot be plugged.
@@ -21,16 +21,24 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 | Id | Effect | Numbers (default) |
 |---|---|---|
-| `just_seen` | lowers after a clear picture, nearby | `seconds` 1.0, `before` 0.75, `confidence` 0.25 |
+| `just_seen` | lowers after a clear picture, nearby | `seconds` 1.0, `before` 0.75, `confidence` 0.25, `reach` 0.3 |
 | `weak_streak` | lowers for steady weak finds in the dark, if the cat was seen clearly before | `pictures` 3, `confidence` 0.3, `light` 0.35, `minutes` 10 |
+| `on_average` | lowers when the average of the last moments at one place is high enough; pictures without a find count as 0, another thing there can count against it | `seconds` 1.0, `average` 0.4, `pictures` 3, `against` 0 |
+| `lower_limit` | lowers always, for a model that is rarely very sure | `confidence` 0.5 |
 | `short_gap` | takes the cat to be where it was when nothing is found | `seconds` 0.4 |
-| `other_thing` | raises on a screen (television, laptop, phone) and where another class is more likely | `confidence` 0.6 |
+| `other_thing` | raises on a screen (television, laptop, phone) and where another class is more likely | `confidence` 0.6, `share` 1.0 |
 | `whole_picture` | raises for boxes that cover much of the picture | `share` 0.5, `confidence` 0.6 |
+| `poor_light` | raises in the dark, also for a sure cat | `light` 0.2, `confidence` 0.7 |
+| `tracking` | other numbers for how tracking adds up finds of one cat | `start` 0.4, `keep` 0.2, `carry` 0.7, `hold` 0.4 s, `fade` 0.2 s |
 | `next_picture` | a new cat, or a weak picture of a known one, is only likely until the next picture shows it | `pictures` 1, `confidence` 0.4 |
 
 `light` is the mean brightness of the picture, 0 to 1. A phone brightens dark rooms by itself, so it is only a rough sign.
 
-All numbers are first guesses, not tuned on Tiri.
+The default numbers are first guesses. The two **Averaged** sets were searched for on public footage (see "Which set for which model"). Nothing is tuned on Tiri.
+
+### Tracking is a dynamic threshold too
+
+Even without rules the limit is not simply 60 % for each picture. `TrackingEstimator` adds up finds of the same cat: two pictures of 45 % in a row at one place are 62 % together, so the cat is sure. `tracking` changes those numbers. The unchanged tracker runs beside it, and a cat that is sure only with the changed numbers counts as likely.
 
 ### Asking the next picture
 
@@ -69,6 +77,79 @@ With `next_picture` on top of the fixed limit, share of pictures (44 cat clips, 
 
 A few waiting pictures at the end of a clip have no answer. Asking for 50 % instead of 40 % cuts the dim zoo film to 6 %, but the dim cats to 32 %.
 
+## Tracing: what did a rule change, and why?
+
+While rules are on, every analysed picture stores in its `verdict`:
+
+| Field | Meaning |
+|---|---|
+| `before`, `after` | the status without any rule, and with them: `present` (sure), `likely`, `unknown` |
+| `accepted`, `blocked`, `waits` | the rule that decided, and in which direction |
+| `limit`, `confidence` | how sure the model had to be, and how sure it was |
+| `votes` | every rule that had a say: its name, the confidence it was asked about, the limit it wanted (or `wait`) |
+| `facts` | what the rules knew: `light`, seconds since the last clear picture (`since_clear`) and how sure that was (`clear`) |
+
+The boxes, other things and brightness are stored beside it, and each result names the software that made it (`made_with`) and its settings. The player shows the trace under the picture and lists all places where rules changed something. As a table:
+
+```sh
+python -m tiri_parrot.sim_replay trace <recording> --run <result> > trace.csv
+```
+
+## Rule lab
+
+`scripts/rule_lab.py` tries rules on what models found in labelled films. The models run once; after that a set of rules takes about a second, so thousands can be compared.
+
+- `search` tries random sets and then neighbours of the best ones, on the films of the split `tune`. Every try is written to `<model>-search.jsonl` with its settings and scores.
+- `pick` takes the best set for each budget of false pictures, leaves out what does not help, and judges it on the films of the split `hold`, which the search never saw.
+- `score` and `trace` do the same for a built-in or saved set.
+
+Input: `<model>-<look>.jsonl` with one film a line (`film`, `kind`, `split`, `w`, `h`, `rows` of time, number, light, cats, other things), and `truth.json` with the cat boxes per film and time: those that must be found and those that may be.
+
+Points: a sure cat 1, a likely one 0.6, a wrong sure picture -2, a wrong likely one -0.6. Each kind of film and each light weighs the same.
+
+## Which set for which model (2026-12-22)
+
+About 700 to 900 combinations of rules and numbers per model were tried with `scripts/rule_lab.py` on one half of the footage and judged on the other half. The default is still "Fixed 60 %".
+
+| Model | Recommended set | Why |
+|---|---|---|
+| YOLOX-Nano, YOLOX-Tiny | "Averaged, sensitive (YOLOX)" | They miss cats more than they invent them, so weak finds that repeat are worth counting. |
+| RT-DETR | "Averaged, strict (RT-DETR)" | It gives dogs 20 % and more as a cat all the time. The sensitive set counted a cat in 29 % of the pictures without one. |
+
+Both sets average the last 2.4 s at one place and need 20 % there. Both let a track start only from a find of 60 %, instead of adding up weaker ones; that removes the wrong sure pictures that tracking had lifted. "Strict" needs 3 pictures instead of 2 and subtracts 80 % of what another class scores at the same place.
+
+Results on the half kept aside, ranked by points. Shares of pictures; "right" are pictures of a cat that counted at the right place, "wrong" are pictures without a cat that counted.
+
+| Model | Rank | Set | Right: sure + likely | Wrong: sure + likely | Lost, per 100 | First sure picture after | Points |
+|---|---|---|---|---|---|---|---|
+| YOLOX-Nano | 1 | Averaged, sensitive | 35 + 13 % | 1.8 + 4.3 % | 2.7 | 3.4 s | 0.362 |
+| | 2 | Averaged, strict | 35 + 10 % | 1.8 + 2.2 % | 2.6 | 3.4 s | 0.359 |
+| | 3 | Flexible | 39 + 2 % | 3.1 + 1.3 % | 3.0 | 3.0 s | 0.338 |
+| | 4 | Fixed 60 % | 39 + 0 % | 3.1 + 0 % | 3.9 | 3.0 s | 0.332 |
+| | 5 | Flexible, confirmed | 33 + 8 % | 2.1 + 2.0 % | 3.1 | 3.2 s | 0.327 |
+| | 6 | Fixed 60 %, confirmed | 33 + 6 % | 2.1 + 1.0 % | 3.9 | 3.2 s | 0.320 |
+| YOLOX-Tiny | 1 | Averaged, sensitive | 43 + 9 % | 2.4 + 2.7 % | 3.4 | 2.9 s | 0.420 |
+| | 2 | Averaged, strict | 43 + 7 % | 2.4 + 1.4 % | 2.9 | 2.9 s | 0.411 |
+| | 3 | Flexible | 46 + 4 % | 3.2 + 2.2 % | 2.6 | 2.5 s | 0.402 |
+| | 4 | Fixed 60 % | 46 + 0 % | 3.2 + 0 % | 4.2 | 2.5 s | 0.394 |
+| | 5 | Flexible, confirmed | 39 + 10 % | 2.5 + 2.8 % | 2.8 | 2.9 s | 0.382 |
+| | 6 | Fixed 60 %, confirmed | 39 + 7 % | 2.5 + 0.7 % | 4.2 | 2.9 s | 0.378 |
+| RT-DETR | 1 | Averaged, sensitive | 63 + 31 % | 5.1 + **23.6 %** | 1.7 | 1.2 s | 0.562 |
+| | **2** | Averaged, strict | 63 + 5 % | 5.1 + 1.6 % | 2.7 | 1.2 s | 0.542 |
+| | 3 | Fixed 60 %, confirmed | 61 + 5 % | 5.6 + 2.0 % | 5.4 | 0.9 s | 0.512 |
+| | 4 | Flexible, confirmed | 61 + 9 % | 5.6 + 6.9 % | 3.7 | 0.9 s | 0.506 |
+| | 5 | Fixed 60 % | 66 + 0 % | 7.6 + 0 % | 5.4 | 0.7 s | 0.495 |
+| | 6 | Flexible | 66 + 5 % | 7.5 + 5.1 % | 3.6 | 0.7 s | 0.494 |
+
+- **The recommended sets trade a few sure pictures for fewer wrong ones.** Change of points against "Fixed 60 %", with the range that covers 95 % of 600 resamplings of the films: Nano +0.031 (0.011 to 0.051), Tiny +0.027 (0.011 to 0.044), RT-DETR strict +0.047 (0.011 to 0.083). Wrong sure pictures fall by about 40 %, 25 % and 33 %.
+- **The cost is time.** The first sure picture comes 0.4 to 0.5 s later on average.
+- **"Sensitive" wins on points with RT-DETR and is still not recommended.** A wrong likely picture costs little in points, but here there are too many of them.
+- **RT-DETR is the model where rules are easiest to get wrong.** The best sets of its search scored 0.393 instead of 0.071 on the first half, where a few dogs decide, and 0.453 instead of 0.495 on the second. They were dropped. The strict set comes from the small models and was fixed before RT-DETR was judged in clean and dim light.
+- **With every second picture** (a slower computer) the order stays the same for the recommended sets, with smaller gains for RT-DETR (+0.012, not clearly more than chance).
+- **Rules do not cure darkness.** In "dim evening" the share of sure pictures stays at 4 % (Nano), 11 % (Tiny) and 38 % (RT-DETR). The model matters more than the rules.
+
+What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (22 of them dogs or toys) filmed by a virtual moving camera, 44 videos without a cat, each as filmed, in "lamp light" and in "dim evening", at 8 pictures a second. RT-DETR ran on 115 to 123 of the 198 films, chosen by kind, so its numbers must not be compared with the YOLOX ones. In the clips a much stronger model (D-FINE-L) said where the cat is, checked by eye on samples; pictures where it saw nothing were left out. The kept-aside half was looked at several times while choosing between sets, so the gains are probably a little smaller in truth. The points are a choice, not a measurement. None of it is Tiri.
+
 ## Saved sets
 
 `{"kind": "tiri-recognition-settings", "schema": 1, "name": ..., "settings": {"rule_just_seen": true, "rule_just_seen_seconds": 1.0, ...}}`, one file per set in `local/sim/settings/recognition`. The simulator page saves, loads and deletes them. On the command line:
@@ -96,7 +177,7 @@ class NearTheBowl(Rule):
         return self.confidence if look.box is not None and near(look.box, BOWL, 0.2) else None
 ```
 
-Settings, their check, saving, the controls on the page, reruns and the command line follow from this. "Flexible" switches on every registered rule except `next_picture`, "Flexible, confirmed" all of them. Add a test to `tests/test_recognition.py`.
+Settings, their check, saving, the controls on the page, reruns and the command line follow from this. The built-in sets name their rules, so a new one is off everywhere until a set uses it. Add a test to `tests/test_recognition.py`.
 
 ## Adding another kind of logic
 

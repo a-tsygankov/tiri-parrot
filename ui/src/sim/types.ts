@@ -37,7 +37,10 @@ export interface Comparison {
 }
 
 /** How the rules judged the newest picture (recognition.Verdict). */
-export interface Verdict { limit: number; confidence: number; accepted: string | null; blocked: string | null; waits?: string | null }
+export interface Verdict { limit: number; confidence: number; accepted: string | null; blocked: string | null; waits?: string | null;
+  // since 0.17.0, only when rules are on: what they changed and why
+  before?: string | null; after?: string | null; votes?: [string, number, number | "wait"][];
+  facts?: { light: number | null; since_clear: number | null; clear: number | null } }
 /** One pluggable rule and its numbers, described by the simulator (plugins.Registry.describe). */
 export interface RulePart {
   id: string; switch: string; title: string; detail: string;
