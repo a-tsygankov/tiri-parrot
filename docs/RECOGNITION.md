@@ -21,16 +21,24 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 | Id | Effect | Numbers (default) |
 |---|---|---|
-| `just_seen` | lowers after a clear picture, nearby | `seconds` 1.0, `before` 0.75, `confidence` 0.25 |
+| `just_seen` | lowers after a clear picture, nearby | `seconds` 1.0, `before` 0.75, `confidence` 0.25, `reach` 0.3 |
 | `weak_streak` | lowers for steady weak finds in the dark, if the cat was seen clearly before | `pictures` 3, `confidence` 0.3, `light` 0.35, `minutes` 10 |
+| `on_average` | lowers when the average of the last moments at one place is high enough; pictures without a find count as 0, another thing there can count against it | `seconds` 1.0, `average` 0.4, `pictures` 3, `against` 0 |
+| `lower_limit` | lowers always, for a model that is rarely very sure | `confidence` 0.5 |
 | `short_gap` | takes the cat to be where it was when nothing is found | `seconds` 0.4 |
-| `other_thing` | raises on a screen (television, laptop, phone) and where another class is more likely | `confidence` 0.6 |
+| `other_thing` | raises on a screen (television, laptop, phone) and where another class is more likely | `confidence` 0.6, `share` 1.0 |
 | `whole_picture` | raises for boxes that cover much of the picture | `share` 0.5, `confidence` 0.6 |
+| `poor_light` | raises in the dark, also for a sure cat | `light` 0.2, `confidence` 0.7 |
+| `tracking` | other numbers for how tracking adds up finds of one cat | `start` 0.4, `keep` 0.2, `carry` 0.7, `hold` 0.4 s, `fade` 0.2 s |
 | `next_picture` | a new cat, or a weak picture of a known one, is only likely until the next picture shows it | `pictures` 1, `confidence` 0.4 |
 
 `light` is the mean brightness of the picture, 0 to 1. A phone brightens dark rooms by itself, so it is only a rough sign.
 
 All numbers are first guesses, not tuned on Tiri.
+
+### Tracking is a dynamic threshold too
+
+Even without rules the limit is not simply 60 % for each picture. `TrackingEstimator` adds up finds of the same cat: two pictures of 45 % in a row at one place are 62 % together, so the cat is sure. `tracking` changes those numbers. The unchanged tracker runs beside it, and a cat that is sure only with the changed numbers counts as likely.
 
 ### Asking the next picture
 
@@ -69,6 +77,36 @@ With `next_picture` on top of the fixed limit, share of pictures (44 cat clips, 
 
 A few waiting pictures at the end of a clip have no answer. Asking for 50 % instead of 40 % cuts the dim zoo film to 6 %, but the dim cats to 32 %.
 
+## Tracing: what did a rule change, and why?
+
+While rules are on, every analysed picture stores in its `verdict`:
+
+| Field | Meaning |
+|---|---|
+| `before`, `after` | the status without any rule, and with them: `present` (sure), `likely`, `unknown` |
+| `accepted`, `blocked`, `waits` | the rule that decided, and in which direction |
+| `limit`, `confidence` | how sure the model had to be, and how sure it was |
+| `votes` | every rule that had a say: its name, the confidence it was asked about, the limit it wanted (or `wait`) |
+| `facts` | what the rules knew: `light`, seconds since the last clear picture (`since_clear`) and how sure that was (`clear`) |
+
+The boxes, other things and brightness are stored beside it, and each result names the software that made it (`made_with`) and its settings. The player shows the trace under the picture and lists all places where rules changed something. As a table:
+
+```sh
+python -m tiri_parrot.sim_replay trace <recording> --run <result> > trace.csv
+```
+
+## Rule lab
+
+`scripts/rule_lab.py` tries rules on what models found in labelled films. The models run once; after that a set of rules takes about a second, so thousands can be compared.
+
+- `search` tries random sets and then neighbours of the best ones, on the films of the split `tune`. Every try is written to `<model>-search.jsonl` with its settings and scores.
+- `pick` takes the best set for each budget of false pictures, leaves out what does not help, and judges it on the films of the split `hold`, which the search never saw.
+- `score` and `trace` do the same for a built-in or saved set.
+
+Input: `<model>-<look>.jsonl` with one film a line (`film`, `kind`, `split`, `w`, `h`, `rows` of time, number, light, cats, other things), and `truth.json` with the cat boxes per film and time: those that must be found and those that may be.
+
+Points: a sure cat 1, a likely one 0.6, a wrong sure picture -2, a wrong likely one -0.6. Each kind of film and each light weighs the same.
+
 ## Saved sets
 
 `{"kind": "tiri-recognition-settings", "schema": 1, "name": ..., "settings": {"rule_just_seen": true, "rule_just_seen_seconds": 1.0, ...}}`, one file per set in `local/sim/settings/recognition`. The simulator page saves, loads and deletes them. On the command line:
@@ -96,7 +134,7 @@ class NearTheBowl(Rule):
         return self.confidence if look.box is not None and near(look.box, BOWL, 0.2) else None
 ```
 
-Settings, their check, saving, the controls on the page, reruns and the command line follow from this. "Flexible" switches on every registered rule except `next_picture`, "Flexible, confirmed" all of them. Add a test to `tests/test_recognition.py`.
+Settings, their check, saving, the controls on the page, reruns and the command line follow from this. The built-in sets name their rules, so a new one is off everywhere until a set uses it. Add a test to `tests/test_recognition.py`.
 
 ## Adding another kind of logic
 

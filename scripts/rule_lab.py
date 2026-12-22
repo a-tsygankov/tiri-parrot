@@ -31,6 +31,7 @@ from tiri_parrot.vision import CameraModel, Detection, Scene  # noqa: E402
 LOOKS = ("clean", "lamp_light", "dim_evening")
 FLOOR = float(os.environ.get("RULE_LAB_FLOOR", 0.2))  # what the detectors report in the simulator and on the robot
 # What a picture is worth. A likely cat makes the robot wait: less useful than a sure one, and less bad when wrong.
+EVERY = int(os.environ.get("RULE_LAB_EVERY", 1))  # 2: every second picture only, as a slower computer would analyse
 POINTS = {"sure_right": 1.0, "likely_right": 0.6, "sure_wrong": -2.0, "likely_wrong": -0.6}
 
 
@@ -55,7 +56,7 @@ def films(folder, model, look):
         f = json.loads(line)
         known = truth[f["film"]].get("looks", {}).get(look) or truth[f["film"]]["pictures"]
         rows = []
-        for t, _n, light, cats, others in f["rows"]:
+        for t, _n, light, cats, others in f["rows"][::EVERY]:
             boxes = tuple(Detection(a, c, tuple(b)) for a, c, b in cats if c >= FLOOR)
             rows.append((t, boxes, Scene(light, tuple(Detection(a, c, tuple(b)) for a, c, b in others)), known[f"{t:.3f}"]))
         out.append(Film(f["film"], f["kind"], f["split"], CameraModel(width=f["w"], height=f["h"]), rows))
