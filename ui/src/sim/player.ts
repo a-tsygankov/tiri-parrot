@@ -32,7 +32,7 @@ export class Player {
   private loadingShot = false;
   private readonly images = new Map<number, Promise<HTMLImageElement>>();
   private clockAt = 0;
-  private job: SimState["rerun"] = null;
+  private job: SimState["rerun"] | undefined; // undefined until the simulator has said
   private readonly whys = new Map<string, PictureWhy>(); // by run and picture
   private asked: string | null = null; // the picture whose reasons are open or on their way
 
@@ -614,7 +614,9 @@ export class Player {
   render(s: SimState): void {
     const before = this.job;
     this.job = s.rerun;
-    if (before?.running && s.rerun && !s.rerun.running && this.box.hidden && s.rerun.error !== null && s.rerun.error !== "cancelled") {
+    // judging again can begin and end between two states, so the number tells too
+    const ended = before !== undefined && s.rerun !== null && !s.rerun.running && (before === null || before.running || before.n !== s.rerun.n);
+    if (ended && s.rerun && this.box.hidden && s.rerun.error !== null && s.rerun.error !== "cancelled") {
       this.problem(`${s.rerun.why ? "Finding reasons for" : "Running"} ${modelName(s.rerun.model)}${s.rerun.why ? "" : " again"} failed: ${s.rerun.error}.`);
     }
     if (this.box.hidden) return;
@@ -637,7 +639,7 @@ export class Player {
       if (busy) {
         $<HTMLProgressElement>(`${part}-progress`).value = job.progress;
         $(`${part}-text`).textContent = `${modelName(job.model)}, ${Math.round(job.progress * 100)}%${here ? "" : ", for another recording"}. Live recognition is slower meanwhile.`;
-      } else if (before?.running) {
+      } else if (ended) {
         $(`${part}-text`).textContent = job.error === null ? `${modelName(job.model)} is done and saved.` : job.error === "cancelled" ? "Cancelled." : `It failed: ${job.error}`;
         if (here && job.run !== null) {
           const done = job.run;

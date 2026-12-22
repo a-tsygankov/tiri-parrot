@@ -571,7 +571,8 @@ class Studio:
         self.playing = None
         self.replay_problem = None
         self.restore = {}
-        self.job = None  # the newest rerun: {"id", "model", "running", "progress", "error", "run", "cancel"}
+        self.jobs = 0
+        self.job = None  # the newest rerun: {"n" (counts up), "id", "model", "running", "progress", "error", "run", "cancel"}
         self.declined = None  # the camera start for which the owner stopped the automatic recording
         self._versions = (-math.inf, None)
 
@@ -712,7 +713,8 @@ class Studio:
             clips = self.library.get(any_id)
             changes = {k: v for k, v in self.sim.settings.items()
                        if k not in CAMERA_SETTINGS and k not in ALWAYS and k != "detector"} if current else {}
-            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+            self.jobs += 1
+            job = self.job = {"n": self.jobs, "id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
                               "error": None, "run": None, "why": False, "reuse": reuse is not None,
                               "cancel": threading.Event()}
             if reuse is not None:
@@ -765,7 +767,8 @@ class Studio:
             model = next((r["model"] for r in self.library.runs(clips) if r["id"] == run), None)
             if model is None:
                 raise ValueError("no such run")
-            job = self.job = {"id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
+            self.jobs += 1
+            job = self.job = {"n": self.jobs, "id": clips[0]["recording"], "model": model, "running": True, "progress": 0.0,
                               "error": None, "run": None, "why": True, "cancel": threading.Event()}
 
             def task():

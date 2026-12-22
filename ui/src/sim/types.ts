@@ -169,7 +169,7 @@ export interface SimState {
   record_problem: string | null;
   replay: { id: string; t: number; end_s: number; repeat: boolean } | null;
   replay_problem: string | null;
-  rerun: { id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean; reuse?: boolean } | null;
+  rerun: { n: number; id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean; reuse?: boolean } | null;
   versions: { server: string; ui: string; phone: string | null };
   recordings_revision: number;
   events: { n: number; t: number; kind: string; text: string }[];

@@ -31,7 +31,22 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 All numbers are first guesses, not tuned on Tiri.
 
-RESULTS_HERE
+## What was measured (2026-12-22)
+
+RT-DETR on public clips that stay out of the repository, as filmed and through the Parrot camera's "dim evening". Share of pictures:
+
+| Footage | Pictures | Sure, both sets | Likely with "Flexible" |
+|---|---|---|---|
+| 14 cat clips, as filmed | 672 | 78 % | 3 % |
+| the same, dim evening | 653 | 59 % | 3 % |
+| zoo film, as filmed | 471 | 6 %, mostly tigers | 1 % |
+| the same, dim evening | 426 | 32 %, tigers and false cats | 2 % |
+
+- The zoo film is a worst case: a clear cat was put 1 s before every 5 s of film, so that the rules expect one.
+- Without the two raising rules, 73 instead of 10 of the dim zoo pictures were likely. The raising rules matter as much as the lowering ones.
+- In the dim zoo film the model itself is often sure of a cat that is not there. Raising both limits to 0.8 cut that from 32 % to 11 %, but sure pictures of real cats in dim light fell from 59 % to 19 %. The default stays at 0.6.
+- On an iPhone recording with a cat, pictures at 26 to 33 % right after one at 79 % became likely with "Flexible". A face on a television at 41 % did not. That recording has no brightness and only the best box's confidence, so it does not test every rule.
+- The gain on these short clips is small. Whether it helps in Tiri's room can only be seen on recordings from there.
 
 ## Saved sets
 
