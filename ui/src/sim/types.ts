@@ -1,7 +1,7 @@
 // State sent by tiri_parrot/live_sim.py (LiveSim.state), ten times a second.
 
 export interface Settings {
-  source: "browser" | "phone";
+  source: "browser" | "phone" | "robot";
   view: "front-camera" | "room-camera";
   mode: string;
   detector: string;
@@ -23,6 +23,13 @@ export interface Settings {
   parrot_fps: number;
   parrot_delay_ms: number;
   parrot_loss: number;
+}
+
+/** The real robot's camera (robot_camera.RobotCamera.state). "lost" tries again by itself. */
+export interface RobotCamera {
+  state: "off" | "connecting" | "waiting" | "live" | "lost";
+  problem: string | null; battery: number | null; address: string;
+  pictures: number; incomplete: number; // since it connected; incomplete ones were lost on the way
 }
 
 /** The same pictures seen by both cameras. Confidences are sums over the pictures. */
@@ -176,6 +183,7 @@ export interface SimState {
   rerun: { n: number; id: string; model: string; running: boolean; progress: number; error: string | null; run: string | null; why: boolean; reuse?: boolean } | null;
   versions: { server: string; ui: string; phone: string | null };
   recordings_revision: number;
+  robot_camera: RobotCamera;
   events: { n: number; t: number; kind: string; text: string }[];
   cue: { n: number; action: string; clip: string | null; gain: number };
 }

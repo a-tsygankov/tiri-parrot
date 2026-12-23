@@ -1,4 +1,4 @@
-# Starts the live simulator (docs/LIVE-SIM.md) and opens it in the browser. Never contacts a robot.
+# Starts the live simulator (docs/LIVE-SIM.md) and opens it in the browser. Never moves a real robot.
 #   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Phone] [-Small] [-IntelGraphics] [more live_sim options]
 # The first run makes .venv, installs the Python packages, downloads the cat models and builds the page.
 # Needs Python 3.11 or newer and Node.js 22 or newer.

@@ -1,6 +1,6 @@
 # Live simulator
 
-A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. There is no code path to a robot in it. For step-by-step use with screenshots, see [SIM-GUIDE.md](SIM-GUIDE.md).
+A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. It can show the real robot's camera, but it cannot move the real robot. For step-by-step use with screenshots, see [SIM-GUIDE.md](SIM-GUIDE.md).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1          # Windows; the first run installs and downloads
@@ -12,7 +12,7 @@ On Linux or macOS: `pip install -r requirements-sim.txt`, `python -m tiri_parrot
 ## How it fits together
 
 ```
-iPhone or laptop camera, a video file or a recording
+iPhone, laptop or robot camera, a video file or a recording
       | JPEG, 640 wide (1280 with the Parrot camera or while recording), one at a time
       v
 live_sim.py on the laptop:  detector -> TrackingEstimator -> PlaySession and its safety gate -> virtual robot
@@ -30,9 +30,22 @@ Recognition, tracking, play logic and gate are the modules the robot uses (`dete
 | iPhone as a webcam | Install a webcam app on the phone and its companion on the laptop (Camo, Iriun or DroidCam), then pick it under "Camera on this laptop" | Works over USB or Wi-Fi depending on the app. No certificate step. |
 | iPhone in Safari | Start with `-Phone`, scan the QR code, accept the certificate warning, tap Start camera | No app. Safari allows the camera only on HTTPS pages, so the laptop makes its own certificate in `local/sim`. |
 | Laptop webcam | "Camera on this laptop" | Quickest first try. |
+| The real robot's camera | Switch the robot on, join its Wi-Fi with the laptop, choose "Parrot robot" and press **Connect** | See [below](#the-real-robots-camera). Tested with a simulated robot only. |
 | Video file | "Video file" | Repeatable: the same clip for every model. |
 
 With `-Phone` the laptop listens on port 8771 on the home network. That listener serves only the camera page and accepts pictures only with the key in the QR code, which changes at every start. Windows Firewall asks once; allow private networks. The simulator page itself answers only on the laptop. Pictures stay on the home network. Keep the phone page and the simulator tab in front: browsers slow down hidden pages.
+
+## The real robot's camera
+
+`robot_camera.py` opens the same session as `video record --live` and feeds the pictures to the simulator. The robot on the screen stays virtual, and **Play** moves only that one.
+
+- **It cannot drive.** The connection lets through answers to pings and events, stream acknowledgments and the command that switches the video stream on. It refuses every other frame, wheel commands included, and a test checks that.
+- **When it connects:** only after **Connect**. Choosing another camera disconnects. After 3 s of silence it says so and tries again every 3 s.
+- **Network:** it expects the robot at 192.168.2.1 and finds the laptop's own address there. It connects only if that address is in the robot's network. Override with `--robot-ip` and `--robot-bind`. A second Wi-Fi adapter keeps the laptop online at home, which the iPhone page and downloads need.
+- **Lens:** the robot has its own "Camera view" value (70°, an estimate) and "The camera is" choice, kept apart from those of your other cameras. The **Parrot camera** switch is off and locked, because the pictures are already the robot's.
+- **Age:** counts from the arrival of a picture's first piece, as in the robot code. The delay before that is unknown.
+- **Recording:** only with **Record**. Such a recording is what the Parrot camera estimates need for a check.
+- **Not known until a real robot has answered:** whether its pictures come at all, their size and rate, and how long the battery lasts while streaming. On 2026-12-12 it fell from 58 % to 38 % in about four minutes of a bench session with the wheels still.
 
 ## Parrot camera
 

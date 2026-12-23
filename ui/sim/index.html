@@ -60,6 +60,7 @@
         <div class="row" role="group" aria-label="Camera source">
           <button type="button" data-source="camera">Camera on this laptop</button>
           <button type="button" data-source="phone">iPhone in Safari</button>
+          <button type="button" data-source="robot">Parrot robot</button>
           <button type="button" data-source="file">Video file</button>
         </div>
         <div id="pane-camera">
@@ -76,6 +77,13 @@
             <p id="phone-links" class="links"></p>
           </div>
           <p id="phone-off" class="hint" hidden>Restart the simulator with <code>--phone</code> to use this.</p>
+        </div>
+        <div id="pane-robot" hidden>
+          <p class="hint">Switch the robot on and join its Wi-Fi with this laptop. Close other apps that use the robot. Only its camera is used: the simulator can't move it.</p>
+          <div class="row">
+            <button type="button" id="robot-go">Connect</button>
+            <span id="robot-text" role="status"></span>
+          </div>
         </div>
         <div id="pane-file" hidden>
           <p class="hint">Plays in a loop. The file stays on this laptop.</p>

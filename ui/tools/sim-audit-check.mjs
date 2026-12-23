@@ -109,6 +109,12 @@ try {
         check(`rules-${label}: saved and deleted`, await page.inputValue("#rule-set") === "Flexible, confirmed", await page.inputValue("#rule-set"));
         await page.locator("#recognition-rules").screenshot({ path: join(OUT, `rules-${label}.png`) });
       }
+      if (tab === "live") { // the robot's camera is offered, not connected
+        await page.click('[data-source="robot"]');
+        await page.waitForSelector('[data-switch="parrot"]:disabled');
+        check(`robot-camera-${label}: not connected by itself`, await page.textContent("#robot-text") === "Not connected.");
+        await page.locator("#source").screenshot({ path: join(OUT, `robot-camera-${label}.png`) });
+      }
       check(`${tab}-${label}: Play in reach`, await page.isVisible("#play"));
       await audit(page, `${tab}-${label}`);
     }

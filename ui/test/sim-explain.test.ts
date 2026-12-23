@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checks, comparisonText, eventText, headline, rules, stages } from "../src/sim/explain.js";
+import { checks, comparisonText, eventText, headline, robotCameraText, rules, stages } from "../src/sim/explain.js";
 import { scene, timeline } from "../src/sim/draw.js";
 import type { Decision, SimState } from "../src/sim/types.js";
 
@@ -31,6 +31,7 @@ function sim(more: Partial<SimState> = {}): SimState {
       pounce_freeze_mps: null, disengage_s: 20 },
     limits: { catch_envelope_m: 0.8, min_confidence: 0.6, max_age_s: 0.6, robot_max_age_s: 0.25, release_distance_m: 1.5 },
     recording: null, record_problem: null, replay: null, replay_problem: null, rerun: null, versions: { server: "0.13.0+x", ui: "0.8.0+x", phone: null }, recordings_revision: 0,
+    robot_camera: { state: "off", problem: null, battery: null, address: "192.168.2.1", pictures: 0, incomplete: 0 },
     events: [], cue: { n: 0, action: "stop", clip: null, gain: 0 },
     ...more,
   };
@@ -93,4 +94,12 @@ test("pictures never contain broken numbers", () => {
   const s = sim({ observation: { detected: true, distance_m: 0.01, closing_speed_mps: null, bearing_deg: null, confidence: 0.9, age_s: 0.1 } });
   const samples = [{ t: 5, distance: 2, state: null }, { t: 6, distance: null, state: "observe" }, { t: 7, distance: 1, state: "freeze" }];
   assert.doesNotMatch(scene(s) + timeline(samples, [6], 10, s), /NaN|Infinity|undefined/);
+});
+
+test("the robot camera line shows battery and lost pictures", () => {
+  const robot = (more: Partial<SimState["robot_camera"]>): string =>
+    robotCameraText(sim({ robot_camera: { state: "live", problem: null, battery: 54, address: "192.168.2.1", pictures: 95, incomplete: 5, ...more } }));
+  assert.equal(robot({}), "Connected, 15 pictures a second, 5% lost. Battery 54%.");
+  assert.equal(robot({ state: "waiting", battery: null }), "Connected, waiting for pictures.");
+  assert.equal(robot({ state: "off" }), "Not connected.");
 });

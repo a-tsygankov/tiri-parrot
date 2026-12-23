@@ -1,7 +1,7 @@
 // Live simulator page: feeds camera pictures in, shows how the robot decides.
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
-import { checks, comparisonText, eventText, headline, rules, stages } from "./explain.js";
+import { checks, comparisonText, eventText, headline, robotCameraText, rules, stages } from "./explain.js";
 import { RulesPanel } from "./recognition-rules.js";
 import { RecordingsPanel } from "./recordings.js";
 import { OWN_ID, short, watchVersion } from "./version.js";
@@ -125,6 +125,17 @@ function renderParrot(s: SimState): void {
   next.src = `/api/clean.jpg?seq=${c.seq}`;
 }
 
+function renderRobotCamera(s: SimState): void {
+  const r = s.robot_camera, on = r.state !== "off", chosen = s.settings.source === "robot";
+  $("robot-go").textContent = on ? "Disconnect" : "Connect";
+  $("robot-text").textContent = robotCameraText(s);
+  problem("robot", r.problem);
+  // these pictures come from the Parrot; there is nothing to imitate
+  document.querySelector<HTMLInputElement>('[data-switch="parrot"]')!.disabled = chosen;
+  if (chosen && shownSource !== "robot" && performance.now() > sourceAsked + 700) showSource("robot"); // the page was loaded again
+  if (chosen) $("source-now").textContent = `: Parrot robot${r.battery === null ? "" : `, battery ${r.battery}%`}`;
+}
+
 function renderSettings(s: SimState): void {
   filling = true;
   const models = document.querySelector<HTMLSelectElement>('[data-setting="detector"]')!;
@@ -158,6 +169,7 @@ function render(s: SimState): void {
   problem("detector", s.detector_error && s.detector_error !== "loading" ? `Recognition is off: ${s.detector_error}.` : null);
   renderFrame(s);
   renderParrot(s);
+  renderRobotCamera(s);
   panel.render(s);
   rulesPanel.render(s);
   problem("record", s.record_problem && `Recording stopped: ${s.record_problem}.`);
@@ -260,19 +272,25 @@ async function startCamera(): Promise<void> {
   }
 }
 
+let shownSource = "";
+let sourceAsked = -Infinity; // the server's next states may still name the old one
 function showSource(name: string): void {
+  shownSource = name;
   for (const b of all<HTMLElement>("[data-source]")) b.setAttribute("aria-pressed", String(b.dataset["source"] === name));
-  for (const pane of ["camera", "phone", "file"]) $(`pane-${pane}`).hidden = pane !== name;
+  for (const pane of ["camera", "phone", "robot", "file"]) $(`pane-${pane}`).hidden = pane !== name;
   $("source-now").textContent = `: ${document.querySelector(`[data-source="${name}"]`)!.textContent}`;
 }
 
 for (const b of all<HTMLElement>("[data-source]")) {
   b.addEventListener("click", () => {
     stopCamera();
+    sourceAsked = performance.now();
     showSource(b.dataset["source"]!);
-    void post("/api/settings", { source: b.dataset["source"] === "phone" ? "phone" : "browser" });
+    const name = b.dataset["source"]!;
+    void post("/api/settings", { source: name === "phone" || name === "robot" ? name : "browser" });
   });
 }
+$("robot-go").addEventListener("click", () => void post("/api/robot-camera", { on: state?.robot_camera.state === "off" }));
 $("camera-go").addEventListener("click", () => { if (stream) stopCamera(); else void startCamera(); });
 $("camera").addEventListener("change", () => { if (stream) void startCamera(); });
 $<HTMLInputElement>("file").addEventListener("change", async (e) => {
@@ -297,7 +315,7 @@ async function phonePane(): Promise<void> {
     $("qr").innerHTML = phone.qr;
     $("phone-links").textContent = phone.links.join("  ");
   }
-  showSource(phone ? "phone" : "camera");
+  if (state?.settings.source !== "robot") showSource(phone ? "phone" : "camera");
 }
 
 // ---- microphone: level and loud sounds only, nothing leaves the page

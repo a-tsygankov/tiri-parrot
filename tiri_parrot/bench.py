@@ -196,7 +196,8 @@ class RobotLink:
 class UdpLink(RobotLink):
     """Real ARNetwork session over UDP after TCP discovery. Opened only by explicit live calls."""
 
-    def __init__(self, robot, bind, discovery_port=44444, *, allow_loopback=False, clock=time.monotonic):
+    def __init__(self, robot, bind, discovery_port=44444, *, allow_loopback=False, clock=time.monotonic,
+                 receive_port=0):
         super().__init__(clock)
         if not allow_loopback:
             robot, bind = diagnostics.endpoint(robot), diagnostics.endpoint(bind)
@@ -205,7 +206,7 @@ class UdpLink(RobotLink):
         self.robot = robot
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            self.udp.bind((bind, 0))
+            self.udp.bind((bind, receive_port))
             with socket.create_connection((robot, discovery_port), timeout=3,
                                           source_address=(bind, 0)) as tcp:
                 port = diagnostics.discovery(tcp, self.udp.getsockname()[1], time.monotonic() + 3)
