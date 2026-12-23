@@ -160,6 +160,21 @@ What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (2
 - **RF-DETR Nano and Small were added on 2026-12-23.** They had no part in choosing the pictures, so the pictures favour them. `models.json` holds each model's own limit: the confidence with 5 % false alarms on 290 pictures without a cat from a separate test (YOLOX-Nano 37 %, YOLOX-Tiny 42 %, RT-DETR 49 %, RF-DETR Nano 26 %, RF-DETR Small 22 %).
 - Finds below 20 % are shown, but the rules never get them, as on the robot.
 
+**What Andrey saw (2026-12-23):** a cat in 22 pictures, none in 19, not sure in 4. He gave every answer before seeing the results. The "own limit" columns look at the picture alone; "fixed 60 %" includes tracking.
+
+| Model | Own limit | Found of 22, false of 19 | Fixed 60 %: found, false |
+|---|---|---|---|
+| YOLOX-Nano | 37 % | 0, 7 | 0, 7 |
+| YOLOX-Tiny | 42 % | 1, 10 | 1, 10 |
+| RT-DETR | 49 % | 8, 11 | 10, 14 |
+| RF-DETR Nano | 26 % | 20, 3 | 20, 2 |
+| RF-DETR Small | 22 % | 20, 3 | 16, 3 |
+
+- **The model matters far more than the rules.** With RF-DETR Nano all six sets find 20 cats, two find one more place that is wrong, and false alarms stay at 2 or 3. That is too little to rank the sets.
+- **With RT-DETR** "Averaged, strict" has the fewest false alarms (11 instead of 14) and finds 9 instead of 10. "Averaged, sensitive" finds 18, with 16 false alarms.
+- **Answers and labels differ in 3 pictures**: 318238 (two dogs, labelled as a cat), 494634 (a blurred dark animal close to the camera) and 14831 (only fur). The last two are the false alarms of RF-DETR Nano at 60 %.
+- The lead of RF-DETR is partly the choice of pictures. None of this is Tiri, and no default was changed.
+
 ## Saved sets
 
 `{"kind": "tiri-recognition-settings", "schema": 1, "name": ..., "settings": {"rule_just_seen": true, "rule_just_seen_seconds": 1.0, ...}}`, one file per set in `local/sim/settings/recognition`. The simulator page saves, loads and deletes them. On the command line:

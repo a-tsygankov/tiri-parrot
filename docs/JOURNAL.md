@@ -386,3 +386,6 @@
 - `hard_pictures.py build` reads an optional `models.json` (name, own limit, whether the model came later). The page shows RF-DETR Nano and Small and what each model says at its own limit. The 45 pictures and the results of the three older models are unchanged (compared).
 - RF-DETR is not a detector of this repository yet; its finds came from the model search in another thread.
 - Commands and results: `python -m unittest tests.test_hard_pictures` ran 5, OK. Page tried again in Chromium at 390 px and 1280 px.
+
+## 2026-12-23 UTC — Andrey's answers on the 45 hardest pictures
+- 22 cat, 19 no cat, 4 not sure; the page's report and a separate count from the stored answers agree. Table and conclusions in RECOGNITION.md. Docs only; no rule, limit or default changed.
