@@ -1,11 +1,12 @@
 # Starts the live simulator (docs/LIVE-SIM.md) and opens it in the browser. Never contacts a robot.
-#   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Phone] [-Small] [more live_sim options]
+#   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Phone] [-Small] [-IntelGraphics] [more live_sim options]
 # The first run makes .venv, installs the Python packages, downloads the cat models and builds the page.
 # Needs Python 3.11 or newer and Node.js 22 or newer.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$Phone,      # let an iPhone on the same Wi-Fi be the camera through Safari
-    [switch]$Small,      # only the small, fast model (4 MB instead of 105 MB)
+    [switch]$Small,      # only the small, fast model (4 MB instead of 213 MB)
+    [switch]$IntelGraphics,  # run RT-DETR and RF-DETR Nano on the Intel graphics (OpenVINO)
     [switch]$SetupOnly,  # prepare everything, do not start
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
@@ -30,10 +31,20 @@ if (-not (Test-Path $marker) -or ((Get-Content $marker -Raw).TrimEnd() -ne $want
     Set-Content -Path $marker -Value $wanted
 }
 
+if ($IntelGraphics) {
+    & $python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('openvino') is None)"
+    if ($LASTEXITCODE -ne 0) {
+        Invoke-Step "Installing OpenVINO" { & $python -m pip install --disable-pip-version-check -q -r requirements-openvino.txt }
+        & (Join-Path $Root ".venv\Scripts\opt_in_out.exe") --opt_out | Out-Null  # no usage statistics to Intel
+    }
+    $env:TIRI_VISION_DEVICE = "intel-graphics"
+}
+
 $models = [ordered]@{ "yolox-nano" = "yolox_nano.onnx" }
 if (-not $Small) {
     $models["yolox-tiny"] = "yolox_tiny.onnx"
     $models["rtdetr"] = "rtdetr_v2_r18vd.onnx"
+    $models["rfdetr-nano"] = "rfdetr_nano.onnx"
 }
 foreach ($name in $models.Keys) {
     if (-not (Test-Path (Join-Path "local\models" $models[$name]))) {

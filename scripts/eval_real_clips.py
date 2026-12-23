@@ -31,9 +31,7 @@ def _make(name):
     import cv2  # noqa: PLC0415
     cv2.setNumThreads(1)
     from tiri_parrot import detectors_cv  # noqa: PLC0415
-    if name == "rtdetr":
-        return detectors_cv.RtDetrDetector(threads=1)
-    return detectors_cv.YoloxDetector(detectors_cv.MODELS[name][2])
+    return detectors_cv.make_detector(name, **({"threads": 1} if name in detectors_cv.ONNXRUNTIME else {}))
 
 
 def _init(name, look=None, rules=()):
@@ -114,7 +112,7 @@ def summary(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("clips", nargs="?", help="folder of video files")
-    parser.add_argument("--detector", choices=("yolox-nano", "yolox-tiny", "rtdetr"), default="yolox-nano")
+    parser.add_argument("--detector", choices=("yolox-nano", "yolox-tiny", "rtdetr", "rfdetr-nano"), default="yolox-nano")
     parser.add_argument("--parrot", metavar="PRESET", help="imitate the robot's camera: a preset of "
                         "tiri_parrot.parrot_camera, such as 'lamp light'")
     parser.add_argument("--rules", help="also score recognition rules: Flexible, or a file saved by the simulator")

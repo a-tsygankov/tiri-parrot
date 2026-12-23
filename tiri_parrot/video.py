@@ -149,10 +149,7 @@ def _detector(args):
         raise SystemExit(f"{args.detector} needs OpenCV: pip install -r requirements-vision.txt ({exc})")
     if args.detector == "haar":
         return detectors_cv.HaarCatFaceDetector()
-    if args.detector == "rtdetr":
-        return detectors_cv.RtDetrDetector(args.model or detectors_cv.MODELS["rtdetr"][2])
-    name = "yolox-tiny" if args.detector == "yolox-tiny" else "yolox-nano"
-    return detectors_cv.YoloxDetector(args.model or detectors_cv.MODELS[name][2])
+    return detectors_cv.make_detector("yolox-nano" if args.detector == "yolox" else args.detector, args.model)
 
 
 def main(argv=None):
@@ -175,8 +172,8 @@ def main(argv=None):
 
     ana = sub.add_parser("analyze", help="run a detector over a clip, .mjpeg file or folder of JPEGs")
     ana.add_argument("clip", help="clip directory, .mjpeg, JPEG folder, or a video file (.mp4 etc., needs OpenCV)")
-    ana.add_argument("--detector", choices=("annotations", "haar", "yolox", "yolox-tiny", "rtdetr"),
-                     default="annotations", help="yolox = YOLOX-Nano; rtdetr finds far more cats but is ~10x slower")
+    ana.add_argument("--detector", choices=("annotations", "haar", "yolox", "yolox-tiny", "rtdetr", "rfdetr-nano"),
+                     default="annotations", help="yolox = YOLOX-Nano; rtdetr and rfdetr-nano find far more cats but are 5 to 10x slower")
     ana.add_argument("--labels", help="JSONL labels for the annotations detector")
     ana.add_argument("--model", help="ONNX path (default: the detector's file in local/models)")
     ana.add_argument("--fps", type=float, default=15.0, help="frame rate for sources without timestamps")
@@ -198,7 +195,7 @@ def main(argv=None):
     ev.add_argument("--jitter", type=float, default=0.05, help="box noise as a fraction of box size")
 
     fetch = sub.add_parser("fetch-model", help="download pinned, sha256-checked detector weights")
-    fetch.add_argument("--name", choices=("yolox-nano", "yolox-tiny", "rtdetr"), default="yolox-nano")
+    fetch.add_argument("--name", choices=("yolox-nano", "yolox-tiny", "rtdetr", "rfdetr-nano"), default="yolox-nano")
     fetch.add_argument("--out", default=None)
 
     args = parser.parse_args(argv)

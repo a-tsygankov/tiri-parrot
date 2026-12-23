@@ -59,25 +59,26 @@ VIEWS = ("front-camera", "room-camera")
 VERDICTS = ("missed", "false", "good")
 VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,60}$")
 SHARED_FILES = ("dist/build-info.js", "dist/update.js", "dist/version.json")  # both pages need them
-DETECTORS = ("rtdetr", "yolox-tiny", "yolox-nano")
+DETECTORS = ("rtdetr", "rfdetr-nano", "yolox-tiny", "yolox-nano")  # the first one installed is the default
 
 
 def detector_status(name):
     """None when `name` can be loaded, else what is missing."""
-    needed = ["cv2", "numpy"] + (["onnxruntime"] if name == "rtdetr" else [])
-    missing = [m for m in needed if importlib.util.find_spec(m) is None]
+    missing = [m for m in ("cv2", "numpy") if importlib.util.find_spec(m) is None]
+    if not missing:
+        from .detectors_cv import MODELS, ONNXRUNTIME
+        if name in ONNXRUNTIME and importlib.util.find_spec("onnxruntime") is None:
+            missing = ["onnxruntime"]
     if missing:
         return "needs pip install -r requirements-vision.txt"
-    from .detectors_cv import MODELS
     if not (ROOT / MODELS[name][2]).is_file():
         return f"needs python -m tiri_parrot.video fetch-model --name {name}"
     return None
 
 
 def load_detector(name):
-    from .detectors_cv import MODELS, RtDetrDetector, YoloxDetector
-    path = ROOT / MODELS[name][2]
-    return RtDetrDetector(path) if name == "rtdetr" else YoloxDetector(path)
+    from .detectors_cv import MODELS, make_detector
+    return make_detector(name, ROOT / MODELS[name][2])
 
 
 class BadRequest(ValueError):

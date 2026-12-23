@@ -24,7 +24,7 @@ You need Windows with Python 3.11 or newer and Node.js 22 or newer. Open PowerSh
 | the iPhone as the camera | `powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 -Phone` |
 | the laptop's camera or a video file | `powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1` |
 
-The first start installs packages and downloads about 105 MB of recognition models. Add `-Small` to get only the small, fast model (4 MB).
+The first start installs packages and downloads about 213 MB of recognition models. Add `-Small` to get only the small, fast model (4 MB). Add `-IntelGraphics` on a computer with Intel graphics: RT-DETR and RF-DETR Nano then answer sooner and leave the processor free.
 
 The page opens by itself. If it doesn't, go to <http://127.0.0.1:8770>. Keep the PowerShell window open: closing it, or pressing Ctrl+C in it, stops the simulator. For Linux and macOS, see [LIVE-SIM.md](LIVE-SIM.md).
 
@@ -220,7 +220,7 @@ Normally the model and the tracking must be 60 % sure. On the **Recognition** ta
 | How tracking adds up pictures | Even without rules, two pictures of 45 % in a row are together sure enough. Here you can change that. |
 | Ask the next picture | A new find is only likely until the next picture shows a cat nearby too, at least 40 % sure. The robot does not move before that. A picture that is weaker than 40 % waits as well, also when the cat was there a moment ago. |
 
-- **Fixed 60 %** switches all rules off. **Flexible** switches on the rules "The cat was here a moment ago", "Weak but steady", "Lost for a blink", "It looks more like something else" and "The box covers most of the picture". The sets named **confirmed** add "Ask the next picture". The two **Averaged** sets did best on public test videos: **sensitive** for the small YOLOX models, **strict** for RT-DETR. They still have to prove themselves on your cat. Tick rules and change numbers to make your own.
+- **Fixed 60 %** switches all rules off. **Flexible** switches on the rules "The cat was here a moment ago", "Weak but steady", "Lost for a blink", "It looks more like something else" and "The box covers most of the picture". The sets named **confirmed** add "Ask the next picture". The three **Averaged** sets did best on public test videos, each for the model in its name: **sensitive** for the small YOLOX models, **strict** for RT-DETR, **short** for RF-DETR Nano. They still have to prove themselves on your cat. Tick rules and change numbers to make your own.
 - **Save as** keeps your settings under a name, also after a restart. The simulator always starts with **Fixed 60 %**; choose your set again.
 - The line at the top says how the newest picture was judged, and the rule that decided it is highlighted.
 - A cat that counts only because of a rule is called **likely**. The robot then stands still, for 5 s at most, and plays on when it is sure again.
@@ -246,7 +246,7 @@ The first five are on the **Recognition** tab, the others on **Settings**.
 
 | Setting | What it does |
 |---|---|
-| Recognition model | RT-DETR finds the most cats. YOLOX Tiny and Nano are faster but miss more, above all in poor light. |
+| Recognition model | RF-DETR Nano finds the most cats in poor light and is faster than RT-DETR, which is still the one chosen at the start. YOLOX Tiny and Nano are faster again but miss far more. |
 | The camera is | "The robot's own eyes" cannot tell an absent cat from one beside it. Choose "watching the whole room" only for a camera that sees everything. |
 | Oldest usable result | The simulator allows 1 s, the real robot only 0.25 s. The line below it shows how often the real limit was broken. The 100 % in the picture comes from a slow test computer. |
 | Camera view across long side | About 65° for the iPhone's normal lens. |

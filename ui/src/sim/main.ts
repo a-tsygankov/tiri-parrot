@@ -128,7 +128,7 @@ function renderParrot(s: SimState): void {
 function renderSettings(s: SimState): void {
   filling = true;
   const models = document.querySelector<HTMLSelectElement>('[data-setting="detector"]')!;
-  const names: Record<string, string> = { "rtdetr": "RT-DETR (best)", "yolox-tiny": "YOLOX Tiny", "yolox-nano": "YOLOX Nano (fastest)" };
+  const names: Record<string, string> = { "rtdetr": "RT-DETR", "rfdetr-nano": "RF-DETR Nano (best in poor light)", "yolox-tiny": "YOLOX Tiny", "yolox-nano": "YOLOX Nano (fastest)" };
   const options = s.detectors.map((d) =>
     `<option value="${d.name}" ${d.problem ? "disabled" : ""}>${names[d.name] ?? d.name}${d.problem ? ", not installed" : ""}</option>`).join("");
   if (models.dataset["options"] !== options) {

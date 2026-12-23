@@ -6,10 +6,13 @@ or set TIRI_YOLOX_MODEL to an existing yolox_nano.onnx.
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tiri_parrot import video
 from tiri_parrot.arstream import Frame
@@ -104,6 +107,78 @@ class OpenCvTests(unittest.TestCase):
         self.assertAlmostEqual(result[0].confidence, 1 / (1 + np.exp(-2.0)), places=4)
         self.assertEqual(tuple(round(v, 3) for v in result[0].bbox), (0.3, 0.35, 0.4, 0.5))
         self.assertIsNone(detector.detect(Frame(b"\xff\xd8bad\xff\xd9", 0.0)))
+
+    def test_rfdetr_postprocessing_with_a_fake_session(self):
+        class FakeSession:
+            def run(self, outputs, feeds):
+                self.outputs, self.inputs = outputs, feeds
+                logits = np.full((1, 300, 91), -9.0, np.float32)
+                boxes = np.zeros((1, 300, 4), np.float32) + 0.1
+                logits[0, 0, 17], boxes[0, 0] = -0.5, (0.5, 0.6, 0.4, 0.5)  # cat is 17 of 90, sigmoid ~0.38
+                logits[0, 1, 18], boxes[0, 1] = 1.0, (0.2, 0.2, 0.1, 0.1)  # a dog
+                logits[0, 2, 90], boxes[0, 2] = 1.0, (0.8, 0.2, 0.1, 0.1)  # the last one, a toothbrush
+                logits[0, 3, 12], boxes[0, 3] = 5.0, (0.8, 0.8, 0.1, 0.1)  # a number without a class
+                return boxes, logits
+
+        session = FakeSession()
+        detector = detectors_cv.RfDetrDetector(session=session)
+        white = cv2.imencode(".png", np.full((240, 320, 3), 255, np.uint8))[1].tobytes()
+        result = detector.detect(Frame(white, 0.0))
+        blob = session.inputs["pixel_values"]
+        self.assertEqual((session.outputs, blob.shape), (["pred_boxes", "logits"], (1, 3, 384, 384)))
+        self.assertEqual([round(float(v), 3) for v in blob[0, :, 0, 0]], [2.249, 2.429, 2.64])  # white, normalised
+        self.assertEqual([(d.label, tuple(round(v, 3) for v in d.bbox)) for d in result], [("cat", (0.3, 0.35, 0.4, 0.5))])
+        self.assertAlmostEqual(result[0].confidence, 1 / (1 + np.exp(0.5)), places=4)
+        self.assertEqual(sorted(d.label for d in detector.scene.others), ["dog", "toothbrush"])
+
+    def test_without_intel_graphics_the_processor_is_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / "m.onnx"
+            model.write_bytes(b"x")
+            runtime = SimpleNamespace(SessionOptions=SimpleNamespace, InferenceSession=lambda path, *_a, **_k: ("cpu", path))
+            core = SimpleNamespace(available_devices=["CPU", "GPU.0"], get_property=lambda *_: "NVIDIA RTX")
+            with patch.dict(sys.modules, {"onnxruntime": runtime, "openvino": SimpleNamespace(Core=lambda: core)}), \
+                    patch.dict(os.environ, {detectors_cv.DEVICE_VARIABLE: detectors_cv.INTEL_GRAPHICS}), \
+                    redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(detectors_cv.onnx_session("rtdetr", model), ("cpu", str(model)))
+            self.assertIn("using the processor", said.getvalue())
+
+    def test_intel_graphics_is_chosen_by_name(self):
+        ran = {}
+
+        class Compiled(dict):
+            outputs = ("pred_boxes", "logits")
+
+            def output(self, name):
+                return name
+
+            def __call__(self, feeds):
+                return {"pred_boxes": 1, "logits": 2}
+
+        class Core:
+            available_devices = ["CPU", "GPU.0", "GPU.1"]
+
+            def get_property(self, device, _name):
+                return {"CPU": "Intel Core", "GPU.0": "NVIDIA RTX", "GPU.1": "Intel(R) Iris(R) Xe Graphics (iGPU)"}[device]
+
+            def read_model(self, path):
+                return path
+
+            def compile_model(self, _model, device, options):
+                ran.update(device=device, **options)
+                return Compiled()
+
+        with patch.dict(sys.modules, {"openvino": SimpleNamespace(Core=Core)}):
+            session = detectors_cv.IntelGraphicsSession("local/models/m.onnx")
+        self.assertEqual((ran["device"], ran["INFERENCE_PRECISION_HINT"]), ("GPU.1", "f32"))
+        self.assertEqual((session.run(["logits"], {}), session.run(None, {})), ([2], [1, 2]))
+
+    def test_make_detector_picks_the_class_for_every_model(self):
+        for name, kind in (("rtdetr", detectors_cv.RtDetrDetector), ("rfdetr-nano", detectors_cv.RfDetrDetector)):
+            self.assertIsInstance(detectors_cv.make_detector(name, session=object()), kind)
+            with self.assertRaisesRegex(FileNotFoundError, f"--name {name}"):
+                detectors_cv.make_detector(name, "local/models/missing.onnx")
+        self.assertEqual({"rtdetr", "rfdetr-nano"}, set(detectors_cv.ONNXRUNTIME))
 
     def test_model_registry_is_pinned(self):
         for name, (url, sha256, path) in detectors_cv.MODELS.items():

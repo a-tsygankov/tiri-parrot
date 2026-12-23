@@ -74,7 +74,7 @@ The RT-DETR clips are the first 12 of the 24, so compare down a column, not acro
 
 1. Start a camera and check the boxes. Dashed white is what the model found on this frame, green is the tracked cat, yellow is another tracked cat.
 2. Put the cat (or a printed or on-screen cat picture) at a known distance, whole body in view, and press **Set distance scale**. Without this, distance rests on a guessed field of view and a 0.25 m cat.
-3. Compare models. RT-DETR finds far more cats, YOLOX is faster.
+3. Compare models. RF-DETR Nano and RT-DETR find far more cats, YOLOX is faster. In poor light RF-DETR Nano is clearly the best (docs/RECOGNITION.md).
 4. Press **Correct**, **Missed the cat** or **Not a cat**. The picture and what the model said go to `local/sim/marks` (never committed) for later tuning. With the Parrot camera on, the clean picture is saved next to it.
 5. Press **Play** and watch the decision.
 
