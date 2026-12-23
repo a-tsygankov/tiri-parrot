@@ -13,7 +13,13 @@ The page has four tabs. The line that says what is happening, **Play**/**Stop**,
 | **Live** | the camera, the virtual robot, and why it decided what it did |
 | **Recognition** | the same camera picture next to the model, the camera's values and the distance scale |
 | **Recordings** | the list, the player, comparing models and **Why?** |
-| **Settings** | the game, sound, and how long recordings last |
+| **Settings** | the game, sound, how long recordings last, and the language of the hints |
+
+**What does this mean?** Rest the mouse on a button, setting, table header or status box, and a short hint explains it. Words with a dotted line under them have one too. With the keyboard, go to a control with Tab. On a touch screen, tap a word or hold a finger on a button. Esc closes the hint. For a list, the hint also explains its choices.
+
+![The hint of the Game setting, in English and in Russian](images/sim/hints.png)
+
+The hints are in English or Russian, following the browser at first. Change that, or switch them off, on the **Settings** tab under **Popup hints**.
 
 ## 1. Start it
 
@@ -273,7 +279,7 @@ The first five are on the **Recognition** tab, the others on **Settings**.
 | Robot sounds from this laptop | Plays the robot's prey sounds. Off by default. |
 | Turn on microphone | Marks loud sounds in the log. The robot does not react to sound. |
 
-Settings go back to the defaults when you restart the simulator, except those for recordings. Saved rule sets stay, but you choose one again after a restart.
+Settings go back to the defaults when you restart the simulator, except those for recordings and the language of the hints. Saved rule sets stay, but you choose one again after a restart.
 
 ## When something doesn't work
 

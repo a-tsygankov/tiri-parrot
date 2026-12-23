@@ -5,6 +5,7 @@ import {
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
 import { changes, clock, exact, modelName, percent, sourceName } from "./recordings-text.js";
+import { slug } from "./hints-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
 import { traceText } from "./explain.js";
 import { rerunOptions, rulesChoice } from "./rule-sets.js";
@@ -13,6 +14,7 @@ import type { Detail, PictureWhy, RulePart, RuleSets, SimState } from "./types.j
 import { FOUND, pictureHtml, runHtml, whereLost } from "./why.js";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
+const NEAR_ROW = 34, WHOLE_ROW = 24; // height of a model's row in the two strips
 const GUTTER = 118, CACHE = 120, AHEAD = 12;
 const FIRST = "#00a888", OTHER = "#e76624", HELD = "#9887ef", LIKELY = "#f2b134", MUTED = "#a6adbd", LINE = "#363b49";
 const EVENT_SIGNS: Record<PlayerEvent["kind"], string> = { cat: "🐾", robot: "▶", stop: "■", mark: "★", settings: "⚙" };
@@ -196,20 +198,20 @@ export class Player {
     const heads = this.views.map((v) => {
       const more = [changes(v.run.changed, v.run.parrot), v.run.clips < d.clips.length ? `${v.run.clips} of ${d.clips.length} parts` : "",
         v.run.blind ? "brightness and other things were not recorded, so rules that need them did not act" : ""].filter(Boolean).join("; ");
-      return `<th scope="col" class="${v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : ""}">${v.name}${more ? `<small>${more}</small>` : ""}
-        <span class="row"><button type="button" data-show="${v.run.id}" ${v.run.id === this.first ? "disabled" : ""}>Show</button>${v.run.id === "live" ? "" : `<button type="button" data-remove="${v.run.id}">Delete</button>`}</span></th>`;
+      return `<th scope="col" data-hint="run-name" class="${v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : ""}">${v.name}${more ? `<small>${more}</small>` : ""}
+        <span class="row"><button type="button" data-show="${v.run.id}" data-hint="run-show" ${v.run.id === this.first ? "disabled" : ""}>Show</button>${v.run.id === "live" ? "" : `<button type="button" data-remove="${v.run.id}" data-hint="run-remove">Delete</button>`}</span></th>`;
     }).join("");
     $("runs").innerHTML = `<table><thead><tr><td></td>${heads}</tr></thead><tbody>${comparison(runs, frames)
-      .map(([title, ...cells]) => `<tr><th scope="row">${title}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      .map(([title, ...cells]) => `<tr><th scope="row" data-hint="row-${slug(title)}">${title}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const second = this.view(this.other), list = second ? differences(view, second, this.shots) : [];
     const found = second?.run.model === view.run.model ? "counted" : "found"; // the same model: compare what the rules made of it
     $("differences").innerHTML = !second ? `<p class="hint">Choose a result under “Compare with” to see where two of them differ.</p>`
-      : `<h3>Where they differ most</h3>` + (list.length ? `<ul class="gaps">${list.slice(0, 12).map((x) =>
+      : `<h3><span data-hint="differences">Where they differ most</span></h3>` + (list.length ? `<ul class="gaps">${list.slice(0, 12).map((x) =>
         `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> only ${x.only === "a" ? view.name : second.name} ${found} the cat, for ${x.seconds.toFixed(1)} s</li>`).join("")}</ul>`
         : `<p>Both ${found} the cat at the same moments, give or take 0.4 s.</p>`);
     const changed = ruleChanges(view), title = (id: string): string => this.parts.find((p) => p.id === id)?.title ?? id;
     const word = (s: string): string => (s === "present" ? "sure" : s === "unknown" ? "not counted" : s);
-    $("rule-changes").innerHTML = changed.length === 0 ? "" : `<h3>What the rules changed in ${view.name}</h3><ul class="gaps">${changed.slice(0, 40).map((x) =>
+    $("rule-changes").innerHTML = changed.length === 0 ? "" : `<h3><span data-hint="rule-changes">What the rules changed in ${view.name}</span></h3><ul class="gaps">${changed.slice(0, 40).map((x) =>
       `<li><button type="button" data-t="${x.t}">${exact(x.t)}</button> ${word(x.before)} to ${word(x.after)}, ${x.pictures} ${x.pictures === 1 ? "picture" : "pictures"}: ${title(x.rule)}</li>`).join("")}</ul>`;
     $("player-log").replaceChildren(...this.log.map((x) => {
       const item = document.createElement("li"), jump = document.createElement("button");
@@ -220,7 +222,7 @@ export class Player {
       return item;
     }));
     $("legend").innerHTML = `<span style="--c:${FIRST}">${view.name}</span>${second ? `<span style="--c:${OTHER}">${second.name}</span>` : ""}
-      <span style="--c:${HELD}">Position held by the tracker</span><span style="--c:${LIKELY}">Likely: counted because of a rule</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
+      <span style="--c:${HELD}" data-hint="legend-held">Position held by the tracker</span><span style="--c:${LIKELY}" data-hint="legend-likely">Likely: counted because of a rule</span><span>Bar height is how sure the model is. A gap is a picture it did not analyse.</span>`;
     $("rules-of").textContent = `Judges what ${view.name} found again with other rules. No model runs, so it takes a moment. Choose another result under “Show” to start from that one.`;
     $("why-title").textContent = `Why ${view.name} missed the cat`;
     $("why-run").innerHTML = view.run.why ? runHtml(view.run.why) : `<p class="hint">Looks at every picture without a find, tries the misses again brighter, sharper, turned and closer, and counts the likely reasons. This can take a minute or two.</p>`;
@@ -403,7 +405,7 @@ export class Player {
       const later = r ? confirmedLater(v, r) : null;
       const then = later === null ? "" : `<small>${later ? "the next picture confirmed it" : "the next picture did not confirm it"}</small>`;
       const tone = v.run.id === this.first ? "first" : v.run.id === this.other ? "other" : "";
-      return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" class="${tone}">${v.name}</th><td>${cell}</td><td>${r?.status === "absent" ? "not there" : cat}${then}</td><td>${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
+      return `<tr class="${at?.own ? "" : "faded"}"><th scope="row" data-hint="col-result" class="${tone}">${v.name}</th><td data-hint="col-picture">${cell}</td><td data-hint="col-cat">${r?.status === "absent" ? "not there" : cat}${then}</td><td data-hint="col-took">${at?.own ? `${r!.ms} ms` : ""}</td></tr>`;
     }).join("");
     const shown = this.view(this.first)?.at(i), verdict = shown?.own ? shown.result.verdict : null;
     $("picture-trace").textContent = verdict ? traceText(verdict, this.parts) : "";
@@ -468,6 +470,10 @@ export class Player {
     canvas.addEventListener("pointermove", (e) => {
       const t = time(e, held ?? this.range(near));
       if (held) this.seek(t);
+      const row = held || e.offsetX >= GUTTER ? null : this.rowHint(e.offsetY, near); // the names at the left explain themselves
+      if (row) canvas.dataset["hint"] = row;
+      else delete canvas.dataset["hint"];
+      if (row) return this.tip(0, 0, null);
       this.tip(e.offsetX + canvas.offsetLeft, canvas.offsetTop, this.hint(this.place(t)));
     });
     const done = (): void => { held = this.frozen = null; this.draw(); };
@@ -476,6 +482,11 @@ export class Player {
     canvas.addEventListener("pointerleave", () => this.tip(0, 0, null));
   }
   private frozen: [number, number] | null = null;
+
+  private rowHint(y: number, near: boolean): string {
+    const models = 18 + (this.view(this.other) ? 2 : 1) * ((near ? NEAR_ROW : WHOLE_ROW) + 6);
+    return y < 18 ? "strip-analysed" : y < models ? "strip-model" : "strip-robot";
+  }
 
   private hint(i: number): string {
     const shot = this.shots[i];
@@ -511,7 +522,7 @@ export class Player {
   }
 
   private strip(canvas: HTMLCanvasElement, [from, to]: [number, number], near: boolean): void {
-    const second = this.view(this.other), rows = second ? 2 : 1, tall = near ? 34 : 24;
+    const second = this.view(this.other), rows = second ? 2 : 1, tall = near ? NEAR_ROW : WHOLE_ROW;
     const width = canvas.clientWidth, height = 18 + rows * (tall + 6) + 14 + 18, scale = devicePixelRatio;
     if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
       canvas.width = Math.round(width * scale);

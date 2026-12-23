@@ -3,10 +3,10 @@
 //   cd ui && npm ci && npm run build && node tools/sim-audit-check.mjs [outDir]
 //
 // Needs Chromium (Playwright) and the packages of requirements-sim.txt; set PYTHON to
-// choose the interpreter. Starts the real simulator in a temporary folder with a drawn
+// choose the interpreter, and SIZES (for example SIZES=375,desktop) to check only some sizes. Starts the real simulator in a temporary folder with a drawn
 // recording, then opens every page, the player and the iPhone page at phone and desktop
-// sizes. Checks with axe-core (WCAG 2 A and AA rules), no sideways scrolling, and the
-// player's keyboard control. Saves screenshots. It cannot prove accessibility, and
+// sizes. Checks with axe-core (WCAG 2 A and AA rules), no sideways scrolling, the popup
+// hints, and the player's keyboard control. Saves screenshots. It cannot prove accessibility, and
 // emulated Chromium is not Safari on an iPhone.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -81,7 +81,84 @@ async function audit(page, name) {
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 }
 
-const SIZES = [["375", 375, 667], ["390", 390, 844], ["430", 430, 932], ["landscape", 844, 390], ["desktop", 1440, 900]];
+/** Controls on screen that explain themselves nowhere. Times to jump to and event signs say what they do. */
+const unexplained = (page) => page.evaluate(() => [...document.querySelectorAll("header :is(button, a), main :is(button, select, input, a, summary, th)")]
+  .filter((el) => el.checkVisibility() && !el.matches("[data-t], .hint a") && !el.closest("[data-hint]"))
+  .map((el) => el.id || el.textContent.trim().slice(0, 30)));
+
+/** Popup hints with the mouse, the keyboard and a finger, in both languages. */
+async function hints(page, label) {
+  const hint = page.locator("#hint"), away = async () => { await page.mouse.move(2, 2); await hint.waitFor({ state: "hidden" }); };
+  const inside = () => hint.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+  await page.click('#tabs [data-tab="settings"]');
+  await page.locator('[data-setting="mode"]').hover();
+  await hint.waitFor();
+  const lines = await hint.locator("p").count();
+  check(`hints-${label}: the choices of a list`, lines === 5 && await hint.locator(".chosen").count() === 1, `${lines} lines`);
+  check(`hints-${label}: inside the window`, await inside());
+  await audit(page, `hint-${label}`);
+  await hint.hover();
+  await page.waitForTimeout(400);
+  check(`hints-${label}: stays while it is read`, await hint.isVisible());
+  await page.keyboard.press("Escape");
+  check(`hints-${label}: Esc closes it`, await hint.isHidden());
+  await away();
+  await page.focus('[data-setting="mode"]');
+  await page.keyboard.press("Tab");
+  await hint.waitFor();
+  check(`hints-${label}: with the Tab key`, await page.evaluate(() => document.activeElement.getAttribute("aria-describedby") === "hint"));
+  await page.keyboard.press("Tab");
+  await page.selectOption("#hint-language", "ru");
+  await page.click('#tabs [data-tab="recognition"]');
+  await page.waitForSelector("#rule-list li");
+  for (const target of ["[name=rule_just_seen]", "#rule-set", "[data-setting=detector]"]) {
+    await away();
+    await page.locator(target).hover();
+    await hint.waitFor();
+    check(`hints-${label}: Russian, ${target}`, /[а-я]/.test(await hint.textContent()) && await inside());
+    if (target === "#rule-set") await page.screenshot({ path: join(OUT, `hint-ru-${label}.png`) });
+  }
+  await page.click('#tabs [data-tab="live"]');
+  for (const target of ["#stages li:nth-child(4)", "#checks li:nth-child(2)"]) { // redrawn while the mouse rests on them
+    await away();
+    await page.locator(target).hover();
+    await hint.waitFor();
+    await page.waitForTimeout(700);
+    check(`hints-${label}: stays on ${target}`, await hint.isVisible());
+  }
+  await away();
+  await page.click('[data-source="robot"]');
+  await page.locator('[data-hint="parrot"]').hover();
+  await hint.waitFor({ timeout: 3000 }).catch(() => undefined);
+  check(`hints-${label}: on a locked switch`, await hint.isVisible());
+  await away();
+  const touch = (type, selector) => page.locator(selector).first().evaluate((el, name) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: "touch", clientX: r.x + 5, clientY: r.y + 5 }));
+  }, type);
+  await touch("pointerdown", "#play");
+  await page.waitForTimeout(700);
+  check(`hints-${label}: a long press on a button`, await hint.isVisible());
+  await touch("pointerup", "#play");
+  await page.locator("#play").evaluate((el) => el.click());
+  await page.waitForTimeout(300);
+  check(`hints-${label}: which does not press it`, await page.textContent("#play") === "Play" && await hint.isVisible());
+  await touch("pointerdown", "h2 [data-hint=gate]");
+  await touch("pointerup", "h2 [data-hint=gate]");
+  check(`hints-${label}: a tap on a heading`, await hint.isVisible());
+  await page.click('#tabs [data-tab="settings"]');
+  await page.selectOption("#hint-language", "off");
+  await page.locator('[data-setting="mode"]').hover();
+  await page.waitForTimeout(900);
+  check(`hints-${label}: can be switched off`, await hint.isHidden());
+  await page.reload();
+  await page.waitForSelector('body[data-tab="settings"]');
+  check(`hints-${label}: the choice is remembered`, await page.inputValue("#hint-language") === "off");
+  await page.selectOption("#hint-language", "en");
+}
+
+const SIZES = [["375", 375, 667], ["390", 390, 844], ["430", 430, 932], ["landscape", 844, 390], ["desktop", 1440, 900]]
+  .filter(([label]) => !process.env.SIZES || process.env.SIZES.split(",").includes(label));
 const browser = await chromium.launch();
 try {
   for (const [label, width, height] of SIZES) {
@@ -115,12 +192,25 @@ try {
         check(`robot-camera-${label}: not connected by itself`, await page.textContent("#robot-text") === "Not connected.");
         await page.locator("#source").screenshot({ path: join(OUT, `robot-camera-${label}.png`) });
       }
+      const bare = await unexplained(page);
+      check(`${tab}-${label}: every control has a hint`, bare.length === 0, bare.join("; "));
       check(`${tab}-${label}: Play in reach`, await page.isVisible("#play"));
       await audit(page, `${tab}-${label}`);
     }
+    await hints(page, label);
+    await page.click('#tabs [data-tab="recordings"]');
     await page.click(".recording .primary");
     await page.waitForSelector("#player-picture img");
     await audit(page, `player-${label}`);
+    const bare = await unexplained(page);
+    check(`player-${label}: every control has a hint`, bare.length === 0, bare.join("; "));
+    await page.locator("#near").hover({ position: { x: 30, y: 30 } });
+    await page.waitForSelector("#hint:not([hidden])");
+    check(`player-${label}: the strip's names have hints`, (await page.textContent("#hint")).startsWith("One bar"), await page.textContent("#hint"));
+    await page.locator("#near").hover({ position: { x: 200, y: 30 } });
+    await page.waitForSelector("#hint", { state: "hidden" });
+    check(`player-${label}: the strip itself shows values`, await page.isVisible("#tip"));
+    await page.mouse.move(2, 2);
     const before = await page.locator("#runs thead th").count(); // the recording is shared by all sizes
     await page.selectOption("#rules-choice", label === "375" ? "=Flexible" : "=Fixed 60 %, confirmed");
     await page.click("#rules-go");

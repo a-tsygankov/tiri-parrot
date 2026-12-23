@@ -172,7 +172,7 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 .player th, .player td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; font-weight: 400; }
 .player thead th { color: var(--muted); font-size: 13px; } .player small { display: block; font-size: 12px; color: var(--muted); }
 .player .faded td { color: var(--muted); } .player th.first::before, .player th.other::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: #00a888; } .player th.other::before { background: #e76624; }
-#runs thead th { min-width: 150px; font-weight: 600; } #runs .row { margin: 6px 0 0; } #runs button { min-height: 32px; padding: 0 10px; font-weight: 400; color: var(--text); }
+#runs thead th { min-width: 150px; font-weight: 600; } #runs .row { display: inline-flex; width: 100%; margin: 6px 0 0; } #runs button { min-height: 32px; padding: 0 10px; font-weight: 400; color: var(--text); }
 #robot-now { margin: 8px 0 6px; }
 .now { flex: 1; min-height: 130px; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
 .now[hidden] { display: none; }
@@ -208,3 +208,12 @@ body.phone #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; ma
 .rule-list p { color: var(--muted); font-size: 13px; margin-bottom: 10px; } .rule-list > li.on p { color: var(--text); }
 .rule-list > li.off .fields { display: none; }
 #show-run, #other-run { max-width: min(100%, 250px); } #player-title { min-width: 14ch; }
+
+#hint { position: fixed; z-index: 10; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 8px;
+  background: #2b3042; border: 1px solid #5a6278; box-shadow: 0 6px 24px #000a; color: var(--text); font-size: 14px; line-height: 1.4; }
+#hint p + p { margin-top: 5px; color: #c3c8d6; } #hint p.chosen { color: var(--text); } #hint b { font-weight: 600; }
+[data-hint]:not(button, a, input, select, label, summary, canvas) { cursor: help; }
+:is(h2, h3) > [data-hint], th[data-hint], .legend [data-hint] { text-decoration: underline dotted #7d859a; text-underline-offset: 4px; }
+.no-hints [data-hint]:not(button, a, input, select, label, summary, canvas) { cursor: auto; text-decoration: none; }
+.hint-language { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (pointer: coarse) { [data-hint] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }

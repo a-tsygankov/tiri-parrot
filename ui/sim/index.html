@@ -11,33 +11,33 @@
 </head>
 <body>
   <header>
-    <div class="title"><h1>Tiri live simulator</h1><p id="versions"></p></div>
-    <span class="badge">Virtual robot</span>
+    <div class="title"><h1>Tiri live simulator</h1><p id="versions" data-hint="versions"></p></div>
+    <span class="badge" data-hint="virtual">Virtual robot</span>
     <p id="headline" role="status">Connecting.</p>
-    <button id="record" type="button">Record</button>
-    <button id="play" type="button" class="primary">Play</button>
+    <button id="record" data-hint="record" type="button">Record</button>
+    <button id="play" data-hint="play" type="button" class="primary">Play</button>
     <div id="recording-bar" class="recording-bar" hidden>
-      <span id="recording-now" class="recording-now"></span>
-      <button id="keep-moment" type="button">Keep this moment</button>
-      <button id="keep-all" type="button">Keep all of it</button>
+      <span id="recording-now" data-hint="recording-now" class="recording-now"></span>
+      <button id="keep-moment" data-hint="keep-moment" type="button">Keep this moment</button>
+      <button id="keep-all" data-hint="keep-all" type="button">Keep all of it</button>
     </div>
     <div id="replay-bar" class="replay-bar" hidden>
       <span id="replay-text" role="status"></span>
-      <button type="button" id="replay-stop">Back to live</button>
+      <button type="button" id="replay-stop" data-hint="replay-stop">Back to live</button>
     </div>
     <nav id="tabs" class="tabs" aria-label="Pages of the simulator">
-      <a href="#live" data-tab="live">Live</a><a href="#recognition" data-tab="recognition">Recognition</a><a href="#recordings" data-tab="recordings">Recordings</a><a href="#settings" data-tab="settings">Settings</a>
+      <a href="#live" data-tab="live" data-hint="tab-live">Live</a><a href="#recognition" data-tab="recognition" data-hint="tab-recognition">Recognition</a><a href="#recordings" data-tab="recordings" data-hint="tab-recordings">Recordings</a><a href="#settings" data-tab="settings" data-hint="tab-settings">Settings</a>
     </nav>
   </header>
   <p id="problem" class="problem" role="alert" hidden></p>
-  <div id="old-page" class="old" hidden><span id="old-text" role="status"></span> <button id="reload" type="button">Reload</button></div>
+  <div id="old-page" class="old" hidden><span id="old-text" role="status"></span> <button id="reload" data-hint="reload" type="button">Reload</button></div>
 
   <!-- data-on: the pages (tabs) that show a section, see tabs.ts -->
   <main>
     <section class="camera" data-on="live recognition" aria-label="Camera">
-      <h2>What the camera sees</h2>
+      <h2><span data-hint="camera-view">What the camera sees</span></h2>
       <div class="row parrot-row">
-        <label class="switch"><input type="checkbox" data-switch="parrot"> Parrot camera</label>
+        <label class="switch" data-hint="parrot"><input type="checkbox" data-switch="parrot"> Parrot camera</label>
         <span id="presets" class="row" role="group" aria-label="Parrot camera conditions" hidden></span>
       </div>
       <div class="pictures" id="pictures">
@@ -54,20 +54,20 @@
       <figcaption id="parrot-caption" hidden>What the Parrot would send, used for play</figcaption>
       </figure>
       </div>
-      <p id="comparison" class="comparison" hidden></p>
+      <p id="comparison" data-hint="comparison" class="comparison" hidden></p>
       <details id="source" class="source" open>
-        <summary>Camera source<span id="source-now"></span></summary>
+        <summary data-hint="source">Camera source<span id="source-now"></span></summary>
         <div class="row" role="group" aria-label="Camera source">
-          <button type="button" data-source="camera">Camera on this laptop</button>
-          <button type="button" data-source="phone">iPhone in Safari</button>
-          <button type="button" data-source="robot">Parrot robot</button>
-          <button type="button" data-source="file">Video file</button>
+          <button type="button" data-source="camera" data-hint="source-camera">Camera on this laptop</button>
+          <button type="button" data-source="phone" data-hint="source-phone">iPhone in Safari</button>
+          <button type="button" data-source="robot" data-hint="source-robot">Parrot robot</button>
+          <button type="button" data-source="file" data-hint="source-file">Video file</button>
         </div>
         <div id="pane-camera">
           <p class="hint">An iPhone running a webcam app (Camo, Iriun, DroidCam) shows up in this list too.</p>
           <div class="row">
-            <select id="camera" aria-label="Camera"><option value="">Default camera</option></select>
-            <button type="button" id="camera-go">Start camera</button>
+            <select id="camera" data-hint="camera" aria-label="Camera"><option value="">Default camera</option></select>
+            <button type="button" id="camera-go" data-hint="camera-go">Start camera</button>
           </div>
         </div>
         <div id="pane-phone" hidden>
@@ -81,30 +81,30 @@
         <div id="pane-robot" hidden>
           <p class="hint">Switch the robot on and join its Wi-Fi with this laptop. Close other apps that use the robot. Only its camera is used: the simulator can't move it.</p>
           <div class="row">
-            <button type="button" id="robot-go">Connect</button>
-            <span id="robot-text" role="status"></span>
+            <button type="button" id="robot-go" data-hint="robot-go">Connect</button>
+            <span id="robot-text" data-hint="robot-text" role="status"></span>
           </div>
         </div>
         <div id="pane-file" hidden>
           <p class="hint">Plays in a loop. The file stays on this laptop.</p>
-          <input type="file" id="file" accept="video/*" aria-label="Video file">
+          <input type="file" id="file" data-hint="file" accept="video/*" aria-label="Video file">
         </div>
       </details>
       <video id="video" playsinline muted loop hidden></video>
       <div class="row marks">
         <span>Was it right?</span>
-        <button type="button" data-verdict="good">Correct</button>
-        <button type="button" data-verdict="missed">Missed the cat</button>
-        <button type="button" data-verdict="false">Not a cat</button>
+        <button type="button" data-verdict="good" data-hint="mark-good">Correct</button>
+        <button type="button" data-verdict="missed" data-hint="mark-missed">Missed the cat</button>
+        <button type="button" data-verdict="false" data-hint="mark-false">Not a cat</button>
         <span id="mark-note" role="status"></span>
       </div>
     </section>
 
     <section class="scene" data-on="live" aria-label="Virtual robot">
-      <h2>What the robot does</h2>
+      <h2><span data-hint="scene">What the robot does</span></h2>
       <svg id="scene" role="img" aria-label="Top view of the robot and the cat"></svg>
       <ol id="states" class="states"></ol>
-      <div class="row"><button type="button" id="put-back">Put the robot back</button></div>
+      <div class="row"><button type="button" id="put-back" data-hint="put-back">Put the robot back</button></div>
     </section>
 
     <section class="flow" data-on="live" aria-label="From picture to movement">
@@ -112,25 +112,25 @@
     </section>
 
     <section data-on="live" aria-label="Decision">
-      <h2>Which rule won</h2>
+      <h2><span data-hint="won">Which rule won</span></h2>
       <p class="hint">Checked from the top. The first one that fits decides.</p>
       <ol id="rules" class="rules"></ol>
     </section>
 
     <section data-on="live" aria-label="Safety gate">
-      <h2>Safety gate</h2>
+      <h2><span data-hint="gate">Safety gate</span></h2>
       <p class="hint">Every check must pass, or the robot stops.</p>
       <ul id="checks" class="checks"></ul>
       <div class="switches">
-        <label><input type="checkbox" data-switch="owner"> Owner holds play</label>
-        <label><input type="checkbox" data-switch="link"> Robot link</label>
-        <label><input type="checkbox" data-switch="battery"> Battery OK</label>
-        <label><input type="checkbox" data-switch="path"> Path clear</label>
+        <label data-hint="owner"><input type="checkbox" data-switch="owner"> Owner holds play</label>
+        <label data-hint="link"><input type="checkbox" data-switch="link"> Robot link</label>
+        <label data-hint="battery"><input type="checkbox" data-switch="battery"> Battery OK</label>
+        <label data-hint="path"><input type="checkbox" data-switch="path"> Path clear</label>
       </div>
     </section>
 
     <section data-on="live" aria-label="History">
-      <h2>Last minute</h2>
+      <h2><span data-hint="minute">Last minute</span></h2>
       <svg id="timeline" role="img" aria-label="Cat distance and robot state over the last minute"></svg>
       <ol id="events" class="events"></ol>
     </section>
@@ -138,36 +138,36 @@
     <section class="recognition" data-on="recognition" aria-label="Recognition settings">
       <h2>Recognition</h2>
       <div class="fields">
-        <label>Recognition model <select data-setting="detector"></select></label>
-        <label>Oldest usable result (s) <input type="number" data-setting="max_age_s" min="0.1" max="2" step="0.05"></label>
+        <label data-hint="detector">Recognition model <select data-setting="detector"></select></label>
+        <label data-hint="max_age_s">Oldest usable result (s) <input type="number" data-setting="max_age_s" min="0.1" max="2" step="0.05"></label>
       </div>
-      <p id="too-old" class="hint"></p>
+      <p id="too-old" data-hint="too-old" class="hint"></p>
       <h3>Camera and distance</h3>
       <div class="fields">
-        <label>The camera is
+        <label data-hint="view">The camera is
           <select data-setting="view">
             <option value="front-camera">the robot's own eyes</option>
             <option value="room-camera">watching the whole room</option>
           </select></label>
-        <label>Camera view across long side (°) <input type="number" data-setting="fov_deg" min="20" max="130" step="1"></label>
-        <label>Cat height (m) <input type="number" data-setting="cat_height_m" min="0.05" max="0.8" step="0.01"></label>
+        <label data-hint="fov_deg">Camera view across long side (°) <input type="number" data-setting="fov_deg" min="20" max="130" step="1"></label>
+        <label data-hint="cat_height_m">Cat height (m) <input type="number" data-setting="cat_height_m" min="0.05" max="0.8" step="0.01"></label>
       </div>
       <div class="row">
         <label for="distance">Cat is really at</label>
-        <input id="distance" type="number" min="0.2" max="10" step="0.1" value="2"> m
-        <button type="button" id="calibrate">Set distance scale</button>
+        <input id="distance" data-hint="distance" type="number" min="0.2" max="10" step="0.1" value="2"> m
+        <button type="button" id="calibrate" data-hint="calibrate">Set distance scale</button>
       </div>
       <details class="parrot-settings">
-        <summary>Parrot camera details</summary>
+        <summary data-hint="parrot-details">Parrot camera details</summary>
         <p class="hint">640 x 480 at 15 pictures a second is published. The other values are estimates until the robot has recorded a clip.</p>
         <div class="fields">
-          <label>View from left to right (°) <input type="number" data-setting="parrot_fov_deg" min="40" max="120" step="1"></label>
-          <label>Motion blur, 4x while driving (pixels) <input type="number" data-setting="parrot_blur_px" min="0" max="20" step="0.5"></label>
-          <label>Poor light (0 to 1) <input type="number" data-setting="parrot_poor_light" min="0" max="1" step="0.05"></label>
-          <label>JPEG quality <input type="number" data-setting="parrot_jpeg_quality" min="5" max="95" step="5"></label>
-          <label>Pictures a second <input type="number" data-setting="parrot_fps" min="1" max="30" step="1"></label>
-          <label>Wi-Fi delay (ms) <input type="number" data-setting="parrot_delay_ms" min="0" max="1000" step="10"></label>
-          <label>Lost pictures (0 to 0.8) <input type="number" data-setting="parrot_loss" min="0" max="0.8" step="0.01"></label>
+          <label data-hint="parrot_fov_deg">View from left to right (°) <input type="number" data-setting="parrot_fov_deg" min="40" max="120" step="1"></label>
+          <label data-hint="parrot_blur_px">Motion blur, 4x while driving (pixels) <input type="number" data-setting="parrot_blur_px" min="0" max="20" step="0.5"></label>
+          <label data-hint="parrot_poor_light">Poor light (0 to 1) <input type="number" data-setting="parrot_poor_light" min="0" max="1" step="0.05"></label>
+          <label data-hint="parrot_jpeg_quality">JPEG quality <input type="number" data-setting="parrot_jpeg_quality" min="5" max="95" step="5"></label>
+          <label data-hint="parrot_fps">Pictures a second <input type="number" data-setting="parrot_fps" min="1" max="30" step="1"></label>
+          <label data-hint="parrot_delay_ms">Wi-Fi delay (ms) <input type="number" data-setting="parrot_delay_ms" min="0" max="1000" step="10"></label>
+          <label data-hint="parrot_loss">Lost pictures (0 to 0.8) <input type="number" data-setting="parrot_loss" min="0" max="0.8" step="0.01"></label>
         </div>
       </details>
     </section>
@@ -178,28 +178,28 @@
       <h2>Recordings</h2>
       <p class="hint">Video from the iPhone is recorded by itself and deleted the next day unless you keep it. Other cameras are recorded only when you press Record.
         Everything stays in <code>local/sim/recordings</code> on this laptop. Sound is never recorded. <a href="#settings">Change how long recordings last</a></p>
-      <div class="row"><span id="used"></span><label class="switch"><input type="checkbox" id="repeat"> Repeat replays</label></div>
+      <div class="row"><span id="used" data-hint="used"></span><label class="switch" data-hint="repeat"><input type="checkbox" id="repeat"> Repeat replays</label></div>
       <p id="recordings-problem" class="problem" role="alert" hidden></p>
       <ul id="recordings-list"></ul>
     </section>
 
     <section id="player" class="player" data-on="recordings" aria-labelledby="player-title" hidden>
       <div class="player-head">
-        <a href="#recordings" id="player-close" class="button">◀ All recordings</a>
+        <a href="#recordings" id="player-close" data-hint="player-close" class="button">◀ All recordings</a>
         <h2 id="player-title"></h2>
-        <label>Show <select id="show-run"></select></label>
-        <label>Compare with <select id="other-run"></select></label>
-        <button type="button" id="player-keep">Keep</button>
-        <button type="button" id="player-replay">Replay in the simulator</button>
+        <label data-hint="show-run">Show <select id="show-run"></select></label>
+        <label data-hint="other-run">Compare with <select id="other-run"></select></label>
+        <button type="button" id="player-keep" data-hint="clip-keep">Keep</button>
+        <button type="button" id="player-replay" data-hint="player-replay">Replay in the simulator</button>
       </div>
       <p id="player-problem" class="problem" role="alert" hidden></p>
       <div class="player-top">
-        <div class="picture" id="player-picture"><svg id="player-boxes" aria-hidden="true"></svg><span id="live-badge" class="live-badge"></span></div>
+        <div class="picture" id="player-picture"><svg id="player-boxes" aria-hidden="true"></svg><span id="live-badge" data-hint="live-badge" class="live-badge"></span></div>
         <section class="this-picture" aria-label="This picture">
-          <div class="row"><h3 id="picture-title"></h3><button type="button" id="why" aria-expanded="false" aria-controls="why-picture" title="Why did a model miss the cat here? (W)">Why?</button></div>
-          <table><thead><tr><th scope="col">Result of</th><th scope="col">This picture</th><th scope="col">Cat is</th><th scope="col">Took</th></tr></thead><tbody id="picture-results"></tbody></table>
-          <p id="picture-trace" class="hint"></p>
-          <p id="robot-now"></p>
+          <div class="row"><h3 id="picture-title"></h3><button type="button" id="why" aria-expanded="false" aria-controls="why-picture" data-hint="why">Why?</button></div>
+          <table><thead><tr><th scope="col" data-hint="col-result">Result of</th><th scope="col" data-hint="col-picture">This picture</th><th scope="col" data-hint="col-cat">Cat is</th><th scope="col" data-hint="col-took">Took</th></tr></thead><tbody id="picture-results"></tbody></table>
+          <p id="picture-trace" data-hint="picture-trace" class="hint"></p>
+          <p id="robot-now" data-hint="robot-now"></p>
           <div id="why-picture" class="why" role="region" aria-label="Why the cat was missed" tabindex="0" hidden></div>
           <div class="now" id="now">
           <svg id="player-scene" role="img" aria-label="Top view of the robot and the cat at this picture"></svg>
@@ -208,22 +208,22 @@
         </section>
       </div>
       <div class="player-controls" role="group" aria-label="Playback">
-        <button type="button" data-go="event-back" title="Previous event (Page Up)">◀ Event</button>
-        <button type="button" data-go="second-back" title="Back 1 second (Shift + ←)">−1 s</button>
-        <button type="button" data-go="back" title="Previous picture (←)">◀ Picture</button>
-        <button type="button" data-go="play" id="player-play" class="primary" title="Play or pause (Space)">Play</button>
-        <button type="button" data-go="next" title="Next picture (→)">Picture ▶</button>
-        <button type="button" data-go="second-next" title="Forward 1 second (Shift + →)">+1 s</button>
-        <button type="button" data-go="event-next" title="Next event (Page Down)">Event ▶</button>
-        <button type="button" data-go="analysed-back" title="Previous analysed picture (A)">◀ Analysed</button>
-        <button type="button" data-go="analysed-next" title="Next analysed picture (S)">Analysed ▶</button>
-        <label>Speed <select id="speed"><option value="0.1">0.1x</option><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
-        <label>Zoom <select id="zoom"><option value="2">2 s</option><option value="6" selected>6 s</option><option value="20">20 s</option></select></label>
-        <output id="player-time"></output>
+        <button type="button" data-go="event-back" data-hint="go-event-back">◀ Event</button>
+        <button type="button" data-go="second-back" data-hint="go-second-back">−1 s</button>
+        <button type="button" data-go="back" data-hint="go-back">◀ Picture</button>
+        <button type="button" data-go="play" id="player-play" class="primary" data-hint="go-play">Play</button>
+        <button type="button" data-go="next" data-hint="go-next">Picture ▶</button>
+        <button type="button" data-go="second-next" data-hint="go-second-next">+1 s</button>
+        <button type="button" data-go="event-next" data-hint="go-event-next">Event ▶</button>
+        <button type="button" data-go="analysed-back" data-hint="go-analysed-back">◀ Analysed</button>
+        <button type="button" data-go="analysed-next" data-hint="go-analysed-next">Analysed ▶</button>
+        <label data-hint="speed">Speed <select id="speed"><option value="0.1">0.1x</option><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+        <label data-hint="zoom">Zoom <select id="zoom"><option value="2">2 s</option><option value="6" selected>6 s</option><option value="20">20 s</option></select></label>
+        <output id="player-time" data-hint="player-time"></output>
       </div>
       <div class="lines" id="lines">
         <div id="event-row" class="event-row"></div>
-        <canvas id="whole" tabindex="0" role="slider" aria-label="Whole recording"></canvas>
+        <canvas id="whole" data-hint-focus="strip-whole" tabindex="0" role="slider" aria-label="Whole recording"></canvas>
         <canvas id="near" aria-hidden="true"></canvas>
         <div id="tip" class="tip" hidden></div>
       </div>
@@ -232,22 +232,22 @@
         <section aria-label="Run another model">
           <h3>Try other recognition rules</h3>
           <p class="hint" id="rules-of"></p>
-          <div class="row"><label>Rules <select id="rules-choice"></select></label><button type="button" id="rules-go" class="primary">Judge again</button><progress id="rules-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="rules-text" role="status"></span></div>
+          <div class="row"><label data-hint="rules-choice">Rules <select id="rules-choice"></select></label><button type="button" id="rules-go" data-hint="rules-go" class="primary">Judge again</button><progress id="rules-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="rules-text" role="status"></span></div>
           <h3>Run recognition again</h3>
           <div class="fields">
-            <label>Model <select id="rerun-model"></select></label>
-            <label>Pictures <select id="rerun-every"><option value="every">every picture, best for comparing</option><option value="live">at live speed, skipping like the real run</option></select></label>
-            <label>Recognition rules <select id="rerun-rules"></select></label>
-            <label>Other settings <select id="rerun-settings"><option value="recorded">as recorded</option><option value="current">as set on the page now</option></select></label>
+            <label data-hint="rerun-model">Model <select id="rerun-model"></select></label>
+            <label data-hint="rerun-every">Pictures <select id="rerun-every"><option value="every">every picture, best for comparing</option><option value="live">at live speed, skipping like the real run</option></select></label>
+            <label data-hint="rerun-rules">Recognition rules <select id="rerun-rules"></select></label>
+            <label data-hint="rerun-settings">Other settings <select id="rerun-settings"><option value="recorded">as recorded</option><option value="current">as set on the page now</option></select></label>
           </div>
-          <div class="row"><button type="button" id="rerun-go" class="primary">Run</button><progress id="rerun-progress" max="1" value="0" hidden></progress><span id="rerun-text" role="status"></span></div>
+          <div class="row"><button type="button" id="rerun-go" data-hint="rerun-go" class="primary">Run</button><progress id="rerun-progress" max="1" value="0" hidden></progress><span id="rerun-text" role="status"></span></div>
           <p class="hint">Each result is saved with the recording. The same model with the same choices replaces its older result.</p>
         </section>
         <section aria-label="Comparison">
           <h3 id="why-title"></h3>
-          <div class="row"><button type="button" id="why-go">Find reasons</button><progress id="why-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="why-text" role="status"></span></div>
+          <div class="row"><button type="button" id="why-go" data-hint="why-go">Find reasons</button><progress id="why-progress" aria-label="Progress" max="1" value="0" hidden></progress><span id="why-text" role="status"></span></div>
           <div id="why-run"></div>
-          <h3>All results compared</h3>
+          <h3><span data-hint="runs">All results compared</span></h3>
           <div id="runs" class="scroll"></div>
           <div id="differences"></div>
           <div id="rule-changes"></div>
@@ -259,35 +259,40 @@
     <section class="settings" data-on="settings" aria-label="Game and sound">
       <h2>Game</h2>
       <div class="fields">
-        <label>Game
+        <label data-hint="mode">Game
           <select data-setting="mode">
             <option value="mouse">Mouse</option><option value="nervous">Nervous</option>
             <option value="skitter">Skitter</option><option value="sleepy">Sleepy</option>
           </select></label>
-        <label>Room behind the robot (m) <input type="number" data-setting="room_m" min="0" max="10" step="0.5"></label>
+        <label data-hint="room_m">Room behind the robot (m) <input type="number" data-setting="room_m" min="0" max="10" step="0.5"></label>
       </div>
       <div class="switches">
-        <label><input type="checkbox" data-switch="auto_restart"> Start again after a stop</label>
-        <label><input type="checkbox" data-switch="sound"> Robot sounds from this laptop</label>
+        <label data-hint="auto_restart"><input type="checkbox" data-switch="auto_restart"> Start again after a stop</label>
+        <label data-hint="sound"><input type="checkbox" data-switch="sound"> Robot sounds from this laptop</label>
       </div>
       <h2>Microphone</h2>
       <div class="row mic">
-        <button type="button" id="mic">Turn on microphone</button>
-        <meter id="level" min="-80" max="0" value="-80" aria-label="Sound level"></meter>
+        <button type="button" id="mic" data-hint="mic">Turn on microphone</button>
+        <meter id="level" data-hint="level" min="-80" max="0" value="-80" aria-label="Sound level"></meter>
         <span id="level-text">off</span>
       </div>
       <p class="hint">The microphone only marks loud sounds in the log. The robot does not react to sound yet.</p>
+      <h2>Popup hints</h2>
+      <label class="hint-language" data-hint="hint-language">Show hints in
+        <select id="hint-language">
+          <option value="en">English</option><option value="ru" lang="ru">Русский</option><option value="off">No hints</option>
+        </select></label>
     </section>
 
     <section class="settings" data-on="settings" aria-label="Recording settings">
       <h2>Recording</h2>
-      <label class="switch"><input type="checkbox" id="auto_record"> Record the iPhone by itself</label>
+      <label class="switch" data-hint="auto_record"><input type="checkbox" id="auto_record"> Record the iPhone by itself</label>
       <h3>How long recordings last</h3>
       <div class="fields">
-        <label>Recorded by itself (days) <input type="number" id="auto_days" min="1" max="365" step="1"></label>
-        <label>Ordinary parts (days) <input type="number" id="plain_days" min="1" max="365" step="1"></label>
-        <label>Parts marked as unusual (days) <input type="number" id="marked_days" min="1" max="3650" step="1"></label>
-        <label>Most disk space (GB) <input type="number" id="max_gb" min="1" max="2000" step="1"></label>
+        <label data-hint="auto_days">Recorded by itself (days) <input type="number" id="auto_days" min="1" max="365" step="1"></label>
+        <label data-hint="plain_days">Ordinary parts (days) <input type="number" id="plain_days" min="1" max="365" step="1"></label>
+        <label data-hint="marked_days">Parts marked as unusual (days) <input type="number" id="marked_days" min="1" max="3650" step="1"></label>
+        <label data-hint="max_gb">Most disk space (GB) <input type="number" id="max_gb" min="1" max="2000" step="1"></label>
       </div>
       <p class="hint">What you keep yourself stays until you delete it. A shorter time applies to old recordings at once. When the space runs out, the oldest ordinary parts go first.</p>
     </section>

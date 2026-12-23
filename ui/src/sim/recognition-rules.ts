@@ -1,5 +1,5 @@
 // The recognition rules on the Recognition tab: switch them, tune them, save and load whole sets.
-// Titles, numbers and ranges come from the simulator (tiri_parrot/recognition.py), so a new rule needs no change here.
+// Titles, numbers and ranges come from the simulator (tiri_parrot/recognition.py), so a new rule needs no change here, only its hints in hints-text.ts.
 import { verdictText } from "./explain.js";
 import { active, setName, setOptions } from "./rule-sets.js";
 import type { RuleSets, SimState } from "./types.js";
@@ -21,15 +21,15 @@ export class RulesPanel {
       <h2>When does a cat count?</h2>
       <p class="hint">Without rules the model and the tracking must be 60 % sure. A rule changes that limit for one picture. If a cat counts only because of a rule,
         the page says “likely”: the game goes on, but the robot stands still until it is sure again, for 5 s at most.</p>
-      <p id="rule-verdict" class="rule-verdict"></p>
+      <p id="rule-verdict" data-hint="rule-verdict" class="rule-verdict"></p>
       <div class="row">
-        <label>Rule set <select id="rule-set"></select></label>
+        <label data-hint="rule-set">Rule set <select id="rule-set"></select></label>
         <span id="rule-set-changed" role="status"></span>
-        <button type="button" id="rule-set-delete" hidden>Delete</button>
+        <button type="button" id="rule-set-delete" data-hint="rule-set-delete" hidden>Delete</button>
       </div>
       <form class="row" id="rule-set-save">
-        <label>Save as <input type="text" id="rule-set-name" maxlength="40" autocomplete="off"></label>
-        <button type="submit">Save</button><span id="rule-set-note" role="status"></span>
+        <label data-hint="rule-set-name">Save as <input type="text" id="rule-set-name" maxlength="40" autocomplete="off"></label>
+        <button type="submit" data-hint="rule-set-save">Save</button><span id="rule-set-note" role="status"></span>
       </form>
       <ul id="rule-list" class="rule-list"></ul>`;
     this.box.hidden = false;
@@ -73,6 +73,7 @@ export class RulesPanel {
       const title = document.createElement("b"), detail = document.createElement("p"), numbers = document.createElement("div");
       item.dataset["rule"] = part.id;
       label.className = "switch";
+      label.dataset["hint"] = part.switch; // a new rule without a hint simply has none
       Object.assign(box, { type: "checkbox", name: part.switch });
       title.textContent = part.title;
       label.append(box, title);
@@ -80,6 +81,7 @@ export class RulesPanel {
       numbers.className = "fields";
       for (const n of part.numbers) {
         const field = document.createElement("label"), input = document.createElement("input");
+        field.dataset["hint"] = n.name;
         Object.assign(input, { type: "number", name: n.name, min: String(n.low), max: String(n.high), step: String(n.step) });
         field.append(`${n.label} `, input);
         numbers.append(field);
