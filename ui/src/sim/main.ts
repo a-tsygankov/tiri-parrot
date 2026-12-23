@@ -2,6 +2,8 @@
 import { FrameSender, cameraProblem } from "./capture.js";
 import { STATE_COLOURS, WINDOW_S, scene, timeline, type Sample } from "./draw.js";
 import { checks, comparisonText, eventText, headline, robotCameraText, rules, stages } from "./explain.js";
+import { watchHints } from "./hints.js";
+import { slug } from "./hints-text.js";
 import { RulesPanel } from "./recognition-rules.js";
 import { RecordingsPanel } from "./recordings.js";
 import { OWN_ID, short, watchVersion } from "./version.js";
@@ -109,7 +111,7 @@ function renderParrot(s: SimState): void {
   if (!on) return;
   const current = s.settings as unknown as Record<string, number>;
   html("presets", Object.entries(s.presets).map(([name, look]) =>
-    `<button type="button" data-preset="${name}" aria-pressed="${Object.entries(look).every(([k, v]) => current[`parrot_${k}`] === v)}">${name}</button>`).join(""));
+    `<button type="button" data-preset="${name}" data-hint="preset-${slug(name)}" aria-pressed="${Object.entries(look).every(([k, v]) => current[`parrot_${k}`] === v)}">${name}</button>`).join(""));
   $("comparison").textContent = comparisonText(c);
   if (c.seq === shownClean || c.seq === 0) return;
   shownClean = c.seq;
@@ -177,11 +179,11 @@ function render(s: SimState): void {
   html("scene", scene(s));
   const current = s.play.decision?.state ?? "";
   html("states", Object.entries(STATE_COLOURS).map(([name, colour]) =>
-    `<li class="${name === current ? "on" : ""}" style="--state:${colour}">${name}</li>`).join(""));
+    `<li data-hint="state-${name}" class="${name === current ? "on" : ""}" style="--state:${colour}">${name}</li>`).join(""));
   html("stages", stages(s).map((x) =>
-    `<li data-tone="${x.tone}"><span>${x.title}</span><b>${escape(x.value)}</b><span>${escape(x.detail)}&nbsp;</span></li>`).join(""));
-  html("rules", rules(s).map((r) => `<li class="${r.chosen ? "on" : ""}">${r.title}<span>${r.detail}</span></li>`).join(""));
-  html("checks", checks(s).map((c) => `<li class="${c.ok ? "" : "fail"}">${c.title}<span>${c.detail}</span></li>`).join(""));
+    `<li data-tone="${x.tone}" data-hint="stage-${slug(x.title)}"><span>${x.title}</span><b>${escape(x.value)}</b><span>${escape(x.detail)}&nbsp;</span></li>`).join(""));
+  html("rules", rules(s).map((r) => `<li data-hint="won-${r.id}" class="${r.chosen ? "on" : ""}">${r.title}<span>${r.detail}</span></li>`).join(""));
+  html("checks", checks(s).map((c) => `<li data-hint="check-${c.id}" class="${c.ok ? "" : "fail"}">${c.title}<span>${c.detail}</span></li>`).join(""));
   renderSettings(s);
   const share = s.rates.too_old_share;
   $("too-old").textContent = share === null ? "" :
@@ -222,6 +224,7 @@ function log(t: number, text: string): void {
 
 // ---- camera
 
+watchHints($<HTMLSelectElement>("hint-language"));
 const version = watchVersion();
 const speaker = new Audio();
 const panel = new RecordingsPanel(post);

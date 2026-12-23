@@ -1,4 +1,5 @@
 // The recordings panel: record, keep, open in the player, replay, delete.
+import { slug } from "./hints-text.js";
 import { Player } from "./player.js";
 import { best, clock, counts, expiry, modelName, reasons, size, sourceName, summary } from "./recordings-text.js";
 import { goTo, watchTabs, type Place } from "./tabs.js";
@@ -9,7 +10,7 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const THUMBNAILS = 4;
 
 function button(action: string, id: string, label: string, more = ""): string {
-  return `<button type="button" data-action="${action}" data-id="${id}" ${more}>${label}</button>`;
+  return `<button type="button" data-hint="clip-${action}" data-action="${action}" data-id="${id}" ${more}>${label}</button>`;
 }
 
 export const pictureUrl = (clip: string, i: number): string => `/api/recordings/picture.jpg?clip=${clip}&i=${i}`;
@@ -154,20 +155,20 @@ export class RecordingsPanel {
     const when = new Date(r.created * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     const kept = r.clips.every((c) => c.keep);
     const shots = best(r, THUMBNAILS).map((b) =>
-      `<button type="button" class="thumb" data-action="open" data-id="${r.id}" data-clip="${b.clip.id}" data-i="${b.i}">
+      `<button type="button" class="thumb" data-hint="shot" data-action="open" data-id="${r.id}" data-clip="${b.clip.id}" data-i="${b.i}">
         <img src="${pictureUrl(b.clip.id, b.i)}" alt="" loading="lazy"><span>${b.label}</span></button>`).join("");
-    const results = r.runs.map((run) => `<li><b>${run.id === "live" ? "Live" : "Rerun"}, ${modelName(run.model)}${run.id === "live" ? "" : run.every ? ", every picture" : ", at live speed"}</b> ${counts(run.summary)}</li>`).join("");
+    const results = r.runs.map((run) => `<li><span data-hint="result-line"><b>${run.id === "live" ? "Live" : "Rerun"}, ${modelName(run.model)}${run.id === "live" ? "" : run.every ? ", every picture" : ", at live speed"}</b> ${counts(run.summary)}</span></li>`).join("");
     const next = Math.min(...r.clips.map((c) => c.expires_at ?? Infinity));
     const clips = r.clips.map((c) => `<li>
       <span class="when">${clock(c.start_s)} to ${clock(c.start_s + c.duration_s)}</span>
-      <span class="why">${reasons(c.marks).map((x) => `<i>${x}</i>`).join("")}<small>${counts(c.summary)}; ${expiry(c, now)}</small></span>
+      <span class="why">${reasons(c.marks).map((x) => `<i data-hint="reason-${slug(x)}">${x}</i>`).join("")}<small>${counts(c.summary)}; ${expiry(c, now)}</small></span>
       <span class="row">${button("open", r.id, "Open", `data-clip="${c.id}" data-i="0"`)}
       ${button("keep", c.id, c.keep ? "Kept" : "Keep", `aria-pressed="${c.keep}"`)}${this.deleteButton(c.id)}</span></li>`).join("");
     return `<li class="recording"><div class="shots">${shots}</div><div>
-      <div class="row"><b>${when}</b>${sourceName(r.source) ? `<i class="tag">${sourceName(r.source)}</i>` : ""}<span>${summary(r)}</span><small>${kept ? "" : expiry({ expires_at: next }, now)}</small></div>
+      <div class="row"><b>${when}</b>${sourceName(r.source) ? `<i class="tag" data-hint="source-tag">${sourceName(r.source)}</i>` : ""}<span>${summary(r)}</span><small data-hint="expiry">${kept ? "" : expiry({ expires_at: next }, now)}</small></div>
       <ul class="results">${results}</ul>
       <div class="row">${button("open", r.id, "Open", `class="primary"`)}${button("replay", r.id, "Replay in the simulator", `data-from="0"`)}
       ${button("keep", r.id, kept ? "Kept" : "Keep all", `aria-pressed="${kept}"`)}${this.deleteButton(r.id)}</div>
-      <details data-recording="${r.id}" ${this.open.has(r.id) ? "open" : ""}><summary>${r.clips.length === 1 ? "1 part" : `${r.clips.length} parts`}</summary><ol>${clips}</ol></details></div></li>`;
+      <details data-recording="${r.id}" ${this.open.has(r.id) ? "open" : ""}><summary data-hint="parts">${r.clips.length === 1 ? "1 part" : `${r.clips.length} parts`}</summary><ol>${clips}</ol></details></div></li>`;
   }
 }

@@ -106,8 +106,8 @@ test("why: reasons of a whole result", () => {
   const html = runHtml({ not_found: 60, looked: 10, missed: 50, explained: 40, causes: [
     { cause: "dark", count: 39, times: [1.2, 9], instead: ["dog"] }, { cause: "confused", count: 1, times: [3], instead: ["dog"] }] });
   assert.match(html, /Missed the cat in 50 pictures\. Reasons for 40 of them/);
-  assert.match(html, /<b>39<\/b> too dark\s+<span/);
-  assert.match(html, /taken for something else \(dog\)/);
+  assert.match(html, /<b>39<\/b> <span data-hint="cause-dark">too dark<\/span>\s+<span/);
+  assert.match(html, /taken for something else<\/span> \(dog\)/);
   assert.match(html, /In 10 other pictures/);
   assert.match(runHtml({ not_found: 0, looked: 0, missed: 0, explained: 0, causes: [] }), /every picture/);
 });

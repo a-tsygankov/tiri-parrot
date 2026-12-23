@@ -44,7 +44,7 @@ function modelPart(m: ModelWhy, doubtful: boolean): string {
   const instead = m.others.filter((o) => o.instead), rest = m.others.filter((o) => !o.instead).slice(0, 3);
   const named = (list: ModelWhy["others"]): string => list.map((o) => `${text(o.label)} ${percent(o.confidence)}`).join(", ");
   const lines = [
-    `Likely reason: <b>${doubtful && m.cause === "unclear" ? "perhaps there is no cat in this picture" : causeText(m.cause)}</b>`,
+    `Likely reason: <b data-hint="cause-${m.cause}">${doubtful && m.cause === "unclear" ? "perhaps there is no cat in this picture" : causeText(m.cause)}</b>`,
     m.confidence > 0 ? `Cat ${percent(m.confidence)} sure, needs ${percent(FOUND)}` : "Not even a faint cat",
     instead.length ? `In its place it saw: ${named(instead)}` : "",
     rest.length ? `Elsewhere it saw: ${named(rest)}` : "",
@@ -67,7 +67,7 @@ export function runHtml(why: RunWhy): string {
   if (!why.not_found) return "<p>It found the cat in every picture it analysed.</p>";
   const others = why.not_found - why.missed;
   const head = why.missed ? `Missed the cat in ${many(why.missed, "picture")}.${why.explained < why.missed ? ` Reasons for ${why.explained} of them, spread over the recording:` : ""}` : "No missed cat found.";
-  const rows = why.causes.map((c) => `<li><b>${c.count}</b> ${causeText(c.cause)}${c.cause === "confused" && c.instead.length ? ` (${c.instead.map(text).join(", ")})` : ""}
+  const rows = why.causes.map((c) => `<li><b>${c.count}</b> <span data-hint="cause-${c.cause}">${causeText(c.cause)}</span>${c.cause === "confused" && c.instead.length ? ` (${c.instead.map(text).join(", ")})` : ""}
     <span class="row">${c.times.map((t) => `<button type="button" data-t="${t}">${exact(t)}</button>`).join("")}</span></li>`).join("");
   return `<p>${head}</p>${rows ? `<ul class="gaps">${rows}</ul>` : ""}${others ? `<p class="hint">In ${many(others, "other picture")} without a result nothing showed a cat${
     why.looked ? ". RT-DETR looked for one in the original pictures" : ""}. A cat that no model noticed is not counted.</p>` : ""}`;

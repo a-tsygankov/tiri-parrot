@@ -436,3 +436,12 @@
 
 - Task: Andrey asked for a simple script to rebuild the simulator. `sim.cmd` in the project folder calls `run-sim.ps1` with the new `-Update` and `-Restart`: newest main (fast-forward only), rebuild, stop the simulator started from this folder unless it records, start with the iPhone page on the first free port from 8770.
 - Scripts and docs only, no version bump. CI starts `sim.cmd` twice on Windows and checks that the second replaces the first.
+
+## 2026-12-23 UTC — popup hints in the simulator
+
+- Task: Andrey asked for popup hints on all controls, settings, options, table headers and some values, written with his English and Russian text skills. Read as: the simulator page on the laptop, hints in both languages, buttons and labels stay English. UI 0.16.0, no new dependency.
+- Change: `ui/src/sim/hints-text.ts` (words), `ui/src/sim/hints.ts` (popup), `data-hint` in the page. Language and "No hints" on the Settings tab, stored in the browser. The browser's own tooltips in the player are gone; their keys are in the hints.
+- A test fails when a control in `ui/sim/index.html`, a recognition rule, one of its numbers, a built-in set or a comparison row has no hint.
+- Tests: in `ui`, `npm run typecheck` clean, `npm test` 85 passed, `node tools/sim-audit-check.mjs` 280 checks passed (56 at each of 5 sizes, with mouse, Tab key and simulated touch). `python -m unittest discover -s tests` ran 406 (2 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+- Limitations: Chromium only, touch is simulated. Without a mouse or a touch screen only controls have hints, not words. The iPhone page has none; its two controls are explained on screen.
+- CI: "sim.cmd starts the simulator, and again in place of the first" failed once on this branch with "the first simulator still runs", although the second one already had port 8770. The check looked for the process number alone, which Windows gives to new programs; that this happened is likely, not proven. It now holds on to the first process and asks whether that one has ended.

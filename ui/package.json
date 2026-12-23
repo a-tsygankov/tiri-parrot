@@ -1,7 +1,7 @@
 {
   "name": "tiri-control-ui",
   "private": true,
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Tiri Parrot control app UI (M3, simulation only)",
   "type": "module",
   "scripts": {
