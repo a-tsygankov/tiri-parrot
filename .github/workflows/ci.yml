@@ -115,9 +115,11 @@ jobs:
           }
           $old = 0
           $old = Start-Sim 1
+          $first = Get-Process -Id $old
+          $null = $first.Handle  # while this is open, Windows cannot give the number to another program
           $new = Start-Sim 2
           Get-Content "$env:RUNNER_TEMP\sim-2.txt"
-          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw "the first simulator still runs" }
+          if (-not $first.HasExited) { throw "the first simulator still runs: $($first.Name), started $($first.StartTime)" }
           if ((curl.exe -s http://127.0.0.1:8770/) -join "" -notmatch "Tiri live simulator") { throw "no page" }
           Stop-Process -Id $new -Force
       - name: Simulator tests
