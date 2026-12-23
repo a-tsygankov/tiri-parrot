@@ -372,3 +372,12 @@
 - Finding: tracking is itself a dynamic threshold (45 % twice is 62 %). Letting tracks start only from 60 % and counting repeated weak finds as likely was better for all three models on films kept aside. New sets "Averaged, sensitive (YOLOX)" and "Averaged, strict (RT-DETR)". Numbers, limits and the search that did not hold up for RT-DETR are in RECOGNITION.md.
 - Footage, finds and per-film results are not in the repository. Not tried: Andrey's recordings with the new sets (laptop offline), a real iPhone, Windows by hand, any robot.
 - Commands and results: `python -m unittest <modules>`, all test modules in three parallel groups, ran 383 (1 skipped), one failure: `test_http_commands`, which depends on timing. It failed 3 of 20 times on main and 2 of 20 here, so the test now accepts either of the two pictures; it then passed 20 of 20. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. `play_sim --all --check` exit 0. In `ui`: `npm run typecheck` clean, `npm test` 78 passed, `sim-audit-check.mjs` all passed.
+
+## 2026-12-22 UTC — hardest pictures judged by a person
+- Task: Andrey asked for a page with the pictures that are hardest for the models, to say whether they see the cat, with confidence and current threshold per model and setting, stored for later adjustments. Script, test and docs only; no version bump.
+- New `scripts/hard_pictures.py` (`find`, `build`), `tests/test_hard_pictures.py`, a section in RECOGNITION.md. The page and pictures are outside the repository.
+- Source: COCO val2017 photos under CC BY, BY-SA, BY-NC, BY-NC-SA or without known restrictions; no photo with a labelled person. The Hugging Face cat clips have no licence and were not used.
+- Finding while choosing: in simulated dim light both YOLOX models often report nothing even for a large, clear cat; RT-DETR gives 20 to 50 %. Dogs, bears and a toy get a sure cat from all three.
+- Limitations: no picture of Tiri or from the robot; the answers are not in yet, so no setting was changed. Running a model again changed some values of other things by 0.001, no cat confidence.
+- Commands and results: `python -m unittest <modules>`, all test modules in three parallel groups, ran 388 (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. Page tried in Chromium at 390 px and 1280 px with a stand-in for its store, not on a real iPhone.
+- Next: read the answers and compare the settings with them; add models once they are chosen.
