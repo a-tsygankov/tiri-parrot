@@ -153,7 +153,7 @@ What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (2
 
 ## RF-DETR Nano (2026-12-23)
 
-Added as `rfdetr-nano`. Since package 0.19.0 the live simulator starts with it and with its set "Averaged, short (RF-DETR Nano)", on the owner's decision. A set the user chose stays when the model changes; otherwise each model brings its own. Replays use the recorded rules, the command line tools and the robot code are unchanged.
+Added as `rfdetr-nano`. Since package 0.19.1 the live simulator starts with it and with its set "Averaged, short (RF-DETR Nano)", on the owner's decision. A set the user chose stays when the model changes; otherwise each model brings its own. Replays use the recorded rules, the command line tools and the robot code are unchanged.
 
 **Alone, on 750 pictures** (460 with a cat). Share of cats found when the limit is set so that 5 % of the pictures without a cat count, and at 60 %:
 

@@ -410,3 +410,9 @@
 - Tests: `python -m unittest <modules>`, all modules in three parallel groups, 393 ran (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
 - Limitations: 29 seconds of one evening. It still misses the cat when only the top of the head shows.
 - Next: more recordings in other light.
+
+## 2026-12-23 UTC — start rules were not switched on
+
+- Bug in package 0.19.0, seen on the laptop right after the restart: the model was RF-DETR Nano, but all rules were off. `live_sim.main()` did not pass `use_own_rules=True`; the test had set it itself. Until the fix the set was switched on by hand.
+- Fix: `main()` passes it, and a test now goes through `main()`; it failed before the fix. Package 0.19.1.
+- Tests: `python -m unittest <modules>`, all modules in three parallel groups, 394 ran (1 skipped), OK. Started `python -m tiri_parrot.live_sim --detector rfdetr-nano` and read its state: `rule_on_average` and `rule_tracking` on. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
