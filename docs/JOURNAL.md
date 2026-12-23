@@ -425,3 +425,14 @@
 - Tried in Chromium with the fake robot over real sockets on one computer, 640 x 480 at 15 a second and YOLOX-Nano: connect, play, record, reload, 5 s of silence, connect again, change the camera. The fake robot received 0 wheel commands.
 - Limitations: no real robot was contacted. Whether the stock firmware sends pictures to this code, their size, rate and the battery drain are unknown.
 - Next: with the robot charged and on its stand, press Connect and record a minute.
+
+## 2026-12-23 UTC — first tries with the real robot's camera
+
+- Andrey switched the robot on; adapter in the laptop (`Wi-Fi 2`, 192.168.2.2). `robot_camera.py` connected, battery 80 %, `VideoEnableChanged` 0 (enabled), but no fragment on buffer 125. Discovery reply: `arstream_fragment_size` 65000, `arstream_fragment_maximum_number` 4, `c2d_port` 54321.
+- Five captures of 15 s with a throwaway script, all without a fragment: VideoEnable acknowledged on buffer 11; Sumo Pilot's off and on again; unacknowledged on buffer 10 as node-sumo does; the same with `d2c_port` as text; and, with Andrey's yes and the robot on its stand, zero PCMD (speed 0, turn 0) every 50 ms with AllSettings, date and time. No speed event. No IP fragments reached Windows.
+- Battery 80 to 56 % in 12 minutes. Cause unknown; the robot's camera or its software is suspected. Next: power-cycle, then the Parrot app as a cross-check.
+
+## 2026-12-23 UTC — sim.cmd
+
+- Task: Andrey asked for a simple script to rebuild the simulator. `sim.cmd` in the project folder calls `run-sim.ps1` with the new `-Update` and `-Restart`: newest main (fast-forward only), rebuild, stop the simulator started from this folder unless it records, start with the iPhone page on the first free port from 8770.
+- Scripts and docs only, no version bump. CI starts `sim.cmd` twice on Windows and checks that the second replaces the first.
