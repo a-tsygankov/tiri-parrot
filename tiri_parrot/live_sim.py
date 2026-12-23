@@ -59,7 +59,12 @@ VIEWS = ("front-camera", "room-camera")
 VERDICTS = ("missed", "false", "good")
 VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,60}$")
 SHARED_FILES = ("dist/build-info.js", "dist/update.js", "dist/version.json")  # both pages need them
-DETECTORS = ("rtdetr", "rfdetr-nano", "yolox-tiny", "yolox-nano")  # the first one installed is the default
+DETECTORS = ("rfdetr-nano", "rtdetr", "yolox-tiny", "yolox-nano")  # the first one installed is the default
+OWN_RULES = {"rfdetr-nano": "Averaged, short (RF-DETR Nano)"}  # the set a model starts with, others with none
+
+
+def own_rules(name):
+    return REGISTRY.presets[OWN_RULES[name]] if name in OWN_RULES else REGISTRY.settings()
 
 
 def detector_status(name):
@@ -105,7 +110,8 @@ class LiveSim:
     """All simulator state; thread-safe. One thread detects, another ticks the play logic."""
 
     def __init__(self, *, detector=None, seed=0, clock=time.monotonic, loader=load_detector,
-                 status=detector_status, data_dir=DATA_DIR):
+                 status=detector_status, data_dir=DATA_DIR, use_own_rules=False):
+        # use_own_rules: start with the rules of the model, and change them with it. Off for replays, which bring theirs.
         self.clock, self.loader, self.detector_status = clock, loader, status
         self.data_dir = Path(data_dir)
         self.rule_sets = Profiles(self.data_dir / "settings", REGISTRY)
@@ -120,7 +126,9 @@ class LiveSim:
             "auto_restart": True, "sound": False, "link": True, "owner": True, "battery": True, "path": True,
             "parrot": False}
         self.settings |= {f"parrot_{k}": v for k, v in asdict(parrot_camera.Look()).items()}
-        self.settings |= REGISTRY.settings()  # every rule off: a cat counts from 60 %
+        self.use_own_rules = use_own_rules
+        # every rule off: a cat counts from 60 %
+        self.settings |= own_rules(self.settings["detector"]) if use_own_rules else REGISTRY.settings()
         # perception
         self.pending = None  # (newest frame not yet analysed, clean JPEG or None)
         self.degrade = parrot_camera.Degrader(seed)
@@ -136,7 +144,7 @@ class LiveSim:
         self.recorder = None  # gets every original picture and trace line, see sim_recordings.Recorder
         self.numbers = 0
         self.detector, self.detector_name, self.detector_error = None, None, None
-        self.estimator = RuledEstimator(sure_confidence=GateLimits().min_confidence)
+        self.estimator = RuledEstimator(rules=REGISTRY.make(self.settings), sure_confidence=GateLimits().min_confidence)
         self.camera_key = None
         self.installed = (-math.inf, [])  # (checked at, detector problems)
         self.observation = None  # as measured by the camera
@@ -471,6 +479,8 @@ class LiveSim:
             raise BadRequest("the Parrot camera needs pip install -r requirements-vision.txt")
         with self.cond:
             before = self.settings
+            if self.use_own_rules and "detector" in clean and REGISTRY.pick(before) == own_rules(before["detector"]):
+                clean = own_rules(clean["detector"]) | clean  # rules the user chose stay
             changed = {k for k in clean if clean[k] != before[k]}
             if not changed:
                 return

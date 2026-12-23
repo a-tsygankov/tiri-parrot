@@ -12,7 +12,7 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 ## RF-DETR Nano and Intel graphics (2026-12-23)
 
-`rfdetr-nano` is a fourth recognition model, with its own rule set "Averaged, short (RF-DETR Nano)". It finds about twice as many cats as RT-DETR in dim pictures and is faster ([RECOGNITION.md](RECOGNITION.md#rf-detr-nano-2026-12-23)). RT-DETR is still the default; changing that is the owner's choice. `run-sim.ps1 -IntelGraphics` runs both on Intel graphics ([VIDEO.md](VIDEO.md#intel-graphics)). Next: judge it on the owner's own recordings, on the laptop.
+`rfdetr-nano` is a fourth recognition model, with its own rule set "Averaged, short (RF-DETR Nano)". It finds about twice as many cats as RT-DETR in dim pictures and is faster ([RECOGNITION.md](RECOGNITION.md#rf-detr-nano-2026-12-23)). The live simulator starts with both since package 0.19.0, on the owner's decision; everything else keeps its defaults. `run-sim.ps1 -IntelGraphics` runs both on Intel graphics ([VIDEO.md](VIDEO.md#intel-graphics)). On the owner's 4 recordings it found 101 of 131 cats without a false one, RT-DETR 79 with 3 false. Next: more recordings, other light.
 
 ## Releases (2026-12-20)
 
