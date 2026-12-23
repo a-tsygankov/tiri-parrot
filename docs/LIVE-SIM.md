@@ -2,6 +2,8 @@
 
 A real camera watches the cat, a virtual robot reacts on the laptop screen. It exists to try cat recognition and the play logic while the robot is waiting for parts. It can show the real robot's camera, but it cannot move the real robot. For step-by-step use with screenshots, see [SIM-GUIDE.md](SIM-GUIDE.md).
 
+On Windows, double-click `sim.cmd` to update, rebuild and restart it. The same by hand:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1          # Windows; the first run installs and downloads
 powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 -Phone   # plus the iPhone camera page

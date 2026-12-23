@@ -17,7 +17,11 @@ The page has four tabs. The line that says what is happening, **Play**/**Stop**,
 
 ## 1. Start it
 
-You need Windows with Python 3.11 or newer and Node.js 22 or newer. Open PowerShell in the project folder and run one of these:
+You need Windows with Python 3.11 or newer and Node.js 22 or newer.
+
+**The short way:** double-click `sim.cmd` in the project folder. It gets the newest version, rebuilds, stops the simulator if it was running, starts it with the iPhone page and opens the page. Do the same whenever you want to update or restart. It stops with a message while the simulator is recording. If another program uses port 8770, it takes the next free one and says so.
+
+**By hand:** open PowerShell in the project folder and run one of these:
 
 | You want to use | Command |
 |---|---|

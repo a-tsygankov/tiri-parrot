@@ -100,6 +100,26 @@ jobs:
       - name: Set up with run-sim.ps1
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-sim.ps1 -SetupOnly -Small
+      - name: sim.cmd starts the simulator, and again in place of the first
+        shell: powershell
+        run: |
+          function Start-Sim {
+            Start-Process cmd.exe -ArgumentList "/c sim.cmd -Small" -RedirectStandardOutput "$env:RUNNER_TEMP\sim-$args.txt" | Out-Null
+            foreach ($i in 1..60) {
+              Start-Sleep 1
+              $listener = Get-NetTCPConnection -State Listen -LocalPort 8770 -ErrorAction SilentlyContinue
+              if ($listener -and $listener.OwningProcess -ne $script:old) { return $listener.OwningProcess }
+            }
+            Get-Content "$env:RUNNER_TEMP\sim-$args.txt"
+            throw "the simulator did not start"
+          }
+          $old = 0
+          $old = Start-Sim 1
+          $new = Start-Sim 2
+          Get-Content "$env:RUNNER_TEMP\sim-2.txt"
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw "the first simulator still runs" }
+          if ((curl.exe -s http://127.0.0.1:8770/) -join "" -notmatch "Tiri live simulator") { throw "no page" }
+          Stop-Process -Id $new -Force
       - name: Simulator tests
         shell: powershell
         run: .venv\Scripts\python.exe -m unittest tests.test_live_sim tests.test_parrot_camera tests.test_sim_recordings tests.test_sim_why tests.test_recognition -v

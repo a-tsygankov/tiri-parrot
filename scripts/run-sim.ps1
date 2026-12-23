@@ -1,9 +1,11 @@
 # Starts the live simulator (docs/LIVE-SIM.md) and opens it in the browser. Never moves a real robot.
-#   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Phone] [-Small] [-IntelGraphics] [more live_sim options]
+#   powershell -ExecutionPolicy Bypass -File scripts\run-sim.ps1 [-Update] [-Restart] [-Phone] [-Small] [-IntelGraphics] [more live_sim options]
 # The first run makes .venv, installs the Python packages, downloads the cat models and builds the page.
 # Needs Python 3.11 or newer and Node.js 22 or newer.
 [CmdletBinding(PositionalBinding = $false)]
 param(
+    [switch]$Update,     # first get the newest version from GitHub, when the checkout is on main
+    [switch]$Restart,    # stop the simulator that already runs from this folder
     [switch]$Phone,      # let an iPhone on the same Wi-Fi be the camera through Safari
     [switch]$Small,      # only the small, fast model (4 MB instead of 213 MB)
     [switch]$IntelGraphics,  # run RT-DETR and RF-DETR Nano on the Intel graphics (OpenVINO)
@@ -20,7 +22,43 @@ function Invoke-Step([string]$What, [scriptblock]$Step) {
     if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
 
+if ($Update) {
+    $branch = git branch --show-current
+    if ($branch -ne "main") {
+        Write-Host "Not updating: the checkout is on '$branch', not on main."
+    } else {
+        $before = git rev-parse HEAD
+        Write-Host "Getting the newest version"
+        $ErrorActionPreference = "Continue"  # git reports progress as errors
+        git pull --ff-only --quiet
+        $pulled = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = "Stop"
+        if (-not $pulled) { Write-Warning "Could not update. Building the version that is here." }
+        if ((git rev-parse HEAD) -ne $before) {  # this script may have changed too
+            $again = @{} + $PSBoundParameters
+            $again.Remove("Update") | Out-Null
+            & $PSCommandPath @again
+            exit $LASTEXITCODE
+        }
+    }
+}
+
 $python = Join-Path $Root ".venv\Scripts\python.exe"
+if ($Restart) {  # before installing: a running simulator keeps package files locked
+    $running = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($python) -and $_.CommandLine.Contains("tiri_parrot.live_sim") })
+    foreach ($process in $running) {
+        $oldPort = if ($process.CommandLine -match "--port[ =](\d+)") { $Matches[1] } else { "8770" }
+        $state = (curl.exe -s -N --max-time 2 "http://127.0.0.1:$oldPort/api/state") -join ""
+        if ($state -match '"recording": \{') {
+            throw "The simulator is recording. Press 'Stop recording' on its page, then start this again."
+        }
+    }
+    if ($running) { Write-Host "Stopping the simulator that was running" }
+    foreach ($process in $running) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($process in $running) { Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+}
+
 if (-not (Test-Path $python)) {
     Invoke-Step "Making .venv" { python -m venv .venv }
 }
@@ -63,6 +101,13 @@ try {
     Pop-Location
 }
 if ($SetupOnly) { Write-Host "Ready."; exit 0 }
+
+if (-not ($Rest -match "^--port")) {  # another program may have the usual port
+    $used = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
+    $port = @(8770) + (8772..8789) | Where-Object { $used -notcontains $_ } | Select-Object -First 1
+    if ($port -ne 8770) { Write-Host "Port 8770 is in use by another program; using $port." }
+    $Rest = @($Rest | Where-Object { $_ }) + @("--port", "$port")
+}
 
 $simArgs = @("-m", "tiri_parrot.live_sim", "--open")
 if ($Phone) { $simArgs += "--phone" }
