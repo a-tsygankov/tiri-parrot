@@ -51,9 +51,12 @@ class HardPictures(unittest.TestCase):
             (folder / "finds" / "yolox-nano.json").write_text(json.dumps(weak_at(20)), "utf-8")
             first = hard.build(folder)[0]["n"]
             (folder / "finds" / "new-model.json").write_text(json.dumps({"1": rows(*[None] * 14, *[0.9] * 7)}), "utf-8")
+            (folder / "models.json").write_text(json.dumps({"new-model": {"name": "New", "limit": 0.27}}), "utf-8")
             again = hard.build(folder)[0]
             self.assertEqual(again["n"], first)
             self.assertEqual(list(again["models"]), ["yolox-nano", "new-model"])
+            self.assertEqual(json.loads((folder / "data.json").read_text("utf-8"))["models"],
+                             [{"id": "yolox-nano", "name": "YOLOX-Nano"}, {"id": "new-model", "name": "New", "limit": 0.27}])
 
 
 if __name__ == "__main__":
