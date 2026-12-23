@@ -190,7 +190,23 @@ Added as `rfdetr-nano`. RT-DETR is still the model chosen at the start, and "Fix
 - **First batch, `hard-1` (2026-12-22): 45 pictures**, 27 with a cat by the collection's labels and 18 without. They come from 303 openly licensed photos of COCO val2017, which the models were not trained on. A virtual camera pans over each for 2.5 s, 8 pictures a second, as filmed, in "lamp light" or in "dim evening". The picture to judge is the one from 1.5 s on that most settings got wrong.
 - **They are chosen because models fail, so shares on them say nothing about normal pictures.** Use them to compare settings, and check a change with the rule lab as well.
 - **Another model:** `find FOLDER --model NAME`, or write `finds/NAME.json` in the same form, then `build FOLDER`. The pictures stay the same, so earlier answers still count.
+- **RF-DETR Nano and Small were added on 2026-12-23.** They had no part in choosing the pictures, so the pictures favour them. `models.json` holds each model's own limit: the confidence with 5 % false alarms on 290 pictures without a cat from a separate test (YOLOX-Nano 37 %, YOLOX-Tiny 42 %, RT-DETR 49 %, RF-DETR Nano 26 %, RF-DETR Small 22 %).
 - Finds below 20 % are shown, but the rules never get them, as on the robot.
+
+**What Andrey saw (2026-12-23):** a cat in 22 pictures, none in 19, not sure in 4. He gave every answer before seeing the results. The "own limit" columns look at the picture alone; "fixed 60 %" includes tracking.
+
+| Model | Own limit | Found of 22, false of 19 | Fixed 60 %: found, false |
+|---|---|---|---|
+| YOLOX-Nano | 37 % | 0, 7 | 0, 7 |
+| YOLOX-Tiny | 42 % | 1, 10 | 1, 10 |
+| RT-DETR | 49 % | 8, 11 | 10, 14 |
+| RF-DETR Nano | 26 % | 20, 3 | 20, 2 |
+| RF-DETR Small | 22 % | 20, 3 | 16, 3 |
+
+- **The model matters far more than the rules.** With RF-DETR Nano all six sets find 20 cats, two find one more place that is wrong, and false alarms stay at 2 or 3. That is too little to rank the sets.
+- **With RT-DETR** "Averaged, strict" has the fewest false alarms (11 instead of 14) and finds 9 instead of 10. "Averaged, sensitive" finds 18, with 16 false alarms.
+- **Answers and labels differ in 3 pictures**: 318238 (two dogs, labelled as a cat), 494634 (a blurred dark animal close to the camera) and 14831 (only fur). The last two are the false alarms of RF-DETR Nano at 60 %.
+- The lead of RF-DETR is partly the choice of pictures. None of this is Tiri, and no default was changed.
 
 ## Saved sets
 

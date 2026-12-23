@@ -6,7 +6,9 @@
 FOLDER holds films.json and frames/<id>/<n>.jpg: short films of 21 pictures, 8 a second, see
 docs/RECOGNITION.md ("Pictures judged by a person"). `find` writes finds/<model>.json. Any model
 with such a file is on the page after the next `build`; the pictures and their ids stay the same,
-so answers given before still count. The rules run exactly as in the robot's pipeline.
+so answers given before still count. An optional models.json names models and gives the limit
+at which each had the same share of false alarms elsewhere: {id: {"name": ..., "limit": ..., "later": true}};
+"later" marks a model that had no part in choosing the pictures. The rules run exactly as in the robot's pipeline.
 """
 import argparse
 import json
@@ -109,6 +111,7 @@ def build(folder):
     films = json.loads((folder / "films.json").read_text("utf-8"))
     finds = {p.stem: json.loads(p.read_text("utf-8")) for p in sorted((folder / "finds").glob("*.json"))}
     order = [m for m in NAMES if m in finds] + [m for m in finds if m not in NAMES]
+    about = json.loads((folder / "models.json").read_text("utf-8")) if (folder / "models.json").exists() else {}
     pictures = []
     for film in films:
         got = {m: {name: play(finds[m][film["id"]], s) for name, s in REGISTRY.presets.items()} for m in order}
@@ -136,7 +139,7 @@ def build(folder):
                         | {"n": n, "light": row["light"], "label": "cat" if film["truth"][n] else "none", "truth": film["truth"][n], "models": models})
     (folder / "films.json").write_text(json.dumps(films), "utf-8")
     pictures.sort(key=lambda p: -p["hard"])
-    data = {"batch": folder.name, "sets": list(REGISTRY.presets), "models": [{"id": m, "name": NAMES.get(m, m)} for m in order],
+    data = {"batch": folder.name, "sets": list(REGISTRY.presets), "models": [{"id": m, "name": NAMES.get(m, m)} | about.get(m, {}) for m in order],
             "rules": {k: p.title for k, p in REGISTRY.parts.items()}, "pictures": pictures}
     (folder / "data.json").write_text(json.dumps(data, separators=(",", ":")), "utf-8")
     return pictures

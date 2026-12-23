@@ -382,6 +382,14 @@
 - Commands and results: `python -m unittest <modules>`, all test modules in three parallel groups, ran 388 (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. Page tried in Chromium at 390 px and 1280 px with a stand-in for its store, not on a real iPhone.
 - Next: read the answers and compare the settings with them; add models once they are chosen.
 
+## 2026-12-23 UTC — RF-DETR on the page with the hardest pictures
+- `hard_pictures.py build` reads an optional `models.json` (name, own limit, whether the model came later). The page shows RF-DETR Nano and Small and what each model says at its own limit. The 45 pictures and the results of the three older models are unchanged (compared).
+- RF-DETR is not a detector of this repository yet; its finds came from the model search in another thread.
+- Commands and results: `python -m unittest tests.test_hard_pictures` ran 5, OK. Page tried again in Chromium at 390 px and 1280 px.
+
+## 2026-12-23 UTC — Andrey's answers on the 45 hardest pictures
+- 22 cat, 19 no cat, 4 not sure; the page's report and a separate count from the stored answers agree. Table and conclusions in RECOGNITION.md. Docs only; no rule, limit or default changed.
+
 ## 2026-12-23 UTC — RF-DETR Nano, its rules, and Intel graphics
 
 - Task: the owner approved adding RF-DETR Nano to the simulator, trying two ideas with it (keep the picture's shape, Intel graphics through OpenVINO) and testing ESPDet-Pico Cat on the same pictures. YOLO26n was left out (AGPL-3.0).
