@@ -114,6 +114,7 @@ About 700 to 900 combinations of rules and numbers per model were tried with `sc
 | Model | Recommended set | Why |
 |---|---|---|
 | YOLOX-Nano, YOLOX-Tiny | "Averaged, sensitive (YOLOX)" | They miss cats more than they invent them, so weak finds that repeat are worth counting. |
+| RF-DETR Nano | "Averaged, short (RF-DETR Nano)" | See [below](#rf-detr-nano-2026-12-23). |
 | RT-DETR | "Averaged, strict (RT-DETR)" | It gives dogs 20 % and more as a cat all the time. The sensitive set counted a cat in 29 % of the pictures without one. |
 
 Both sets average the last 2.4 s at one place and need 20 % there. Both let a track start only from a find of 60 %, instead of adding up weaker ones; that removes the wrong sure pictures that tracking had lifted. "Strict" needs 3 pictures instead of 2 and subtracts 80 % of what another class scores at the same place.
@@ -149,6 +150,38 @@ Results on the half kept aside, ranked by points. Shares of pictures; "right" ar
 - **Rules do not cure darkness.** In "dim evening" the share of sure pictures stays at 4 % (Nano), 11 % (Tiny) and 38 % (RT-DETR). The model matters more than the rules.
 
 What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (22 of them dogs or toys) filmed by a virtual moving camera, 44 videos without a cat, each as filmed, in "lamp light" and in "dim evening", at 8 pictures a second. RT-DETR ran on 115 to 123 of the 198 films, chosen by kind, so its numbers must not be compared with the YOLOX ones. In the clips a much stronger model (D-FINE-L) said where the cat is, checked by eye on samples; pictures where it saw nothing were left out. The kept-aside half was looked at several times while choosing between sets, so the gains are probably a little smaller in truth. The points are a choice, not a measurement. None of it is Tiri.
+
+## RF-DETR Nano (2026-12-23)
+
+Added as `rfdetr-nano`. RT-DETR is still the model chosen at the start, and "Fixed 60 %" the rules.
+
+**Alone, on 750 pictures** (460 with a cat). Share of cats found when the limit is set so that 5 % of the pictures without a cat count, and at 60 %:
+
+| Model | Limit for 5 % | Photos | Photos, dim | Clips | Clips, dim | Real dark photos | At 60 %, same order | Dogs at 60 % |
+|---|---|---|---|---|---|---|---|---|
+| RF-DETR Nano | 26 % | 97 | 79 | 90 | 82 | 81 | 92, 55, 71, 54, 69 | 3 % |
+| RT-DETR | 49 % | 93 | 41 | 76 | 33 | 71 | 92, 33, 62, 25, 63 | 4 % |
+| YOLOX-Tiny | 42 % | 84 | 24 | 51 | 11 | 49 | 78, 14, 41, 6, 42 | 3 % |
+| RF-DETR Nano, shape kept with borders | 23 % | 93 | 78 | 87 | 68 | 81 | not taken | |
+| ESPDet-Pico Cat 416 | 90 % | 55 | 23 | 59 | 18 | 36 | 91, 52, 88, 46, 68 | **49 %** |
+| ESPDet-Pico Cat 224 | 84 % | 49 | 21 | 48 | 19 | 32 | 76, 45, 83, 47, 53 | **41 %** |
+
+- **Keeping the picture's shape does not help.** The model was made for stretched pictures. A 4:3 input does not work with this export.
+- **ESPDet-Pico Cat** (0.36 million parameters, made for the ESP32) finds cats well for its size but knows only cats, so it takes nearly half of the dogs for one. Not added. Its code and `.pt` weights are AGPL-3.0; Espressif's ready INT8 files in esp-dl come under MIT. Tested from the `.pt` files, not in INT8 on a chip.
+
+**In films, with rules.** 142 films of up to 20 pictures: 62 cat clips, 32 pans over photos with a cat, 24 with a dog, 24 with neither, each clean, in "lamp light" and in "dim evening". On the half kept aside:
+
+| Set | Right: sure + likely | Wrong: sure + likely | Lost, per 100 | Points |
+|---|---|---|---|---|
+| **Averaged, short (RF-DETR Nano)** | 85 + 5 % | 0.5 + 1.5 % | 3.2 | 0.856 |
+| Averaged, sensitive | 84 + 6 % | 1.8 + 1.6 % | 3.0 | 0.826 |
+| Averaged, strict | 84 + 4 % | 1.8 + 1.3 % | 2.6 | 0.817 |
+| Fixed 60 % | 85 + 0 % | 1.8 + 0 % | 4.1 | 0.816 |
+
+- **Its own limit is 20 % on average over one second, in at least two pictures, for a likely cat.** For a sure cat 60 % stays: moving it down to 40 % found 4 points more cats and doubled the wrong sure pictures.
+- The set's gain over "Fixed 60 %" is 0.040 points (0.017 to 0.064 in 95 % of 300 resamplings), and 0.061 with every second picture only.
+- **Against RT-DETR on the same 48 films, both at "Fixed 60 %":** 88 against 76 % sure and right, 2.7 against 6.6 % sure and wrong.
+- Limits of this: the wrong pictures rest on 48 films without a cat, mostly on a few dogs. The rules were chosen after about 400 tries on the other half. These films are not those of the table above, so do not compare the points. None of it is Tiri.
 
 ## Pictures judged by a person
 

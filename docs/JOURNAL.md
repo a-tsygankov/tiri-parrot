@@ -381,3 +381,14 @@
 - Limitations: no picture of Tiri or from the robot; the answers are not in yet, so no setting was changed. Running a model again changed some values of other things by 0.001, no cat confidence.
 - Commands and results: `python -m unittest <modules>`, all test modules in three parallel groups, ran 388 (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. Page tried in Chromium at 390 px and 1280 px with a stand-in for its store, not on a real iPhone.
 - Next: read the answers and compare the settings with them; add models once they are chosen.
+
+## 2026-12-23 UTC — RF-DETR Nano, its rules, and Intel graphics
+
+- Task: the owner approved adding RF-DETR Nano to the simulator, trying two ideas with it (keep the picture's shape, Intel graphics through OpenVINO) and testing ESPDet-Pico Cat on the same pictures. YOLO26n was left out (AGPL-3.0).
+- Source: https://huggingface.co/onnx-community/rfdetr_nano-ONNX revision `eae21cee0687a91bcf9fa071605c48d7705d2d91`, `onnx/model.onnx`, sha256 `9cbac6b11ce34a03034e4d5a24cfac5f18632fd6761d1311dd640232088d7fee`, Apache-2.0. ESPDet: https://github.com/espressif/esp-detection commit `28de5902`, AGPL-3.0, tested only, nothing copied.
+- Changes: `RfDetrDetector`, `make_detector` and `IntelGraphicsSession` in `detectors_cv.py`; the model in the simulator, `video`, the scripts and the page; rule set "Averaged, short (RF-DETR Nano)"; `run-sim.ps1 -IntelGraphics`; UI 0.14.0, package 0.18.0. Defaults unchanged.
+- Results: in RECOGNITION.md ("RF-DETR Nano") and VIDEO.md ("Intel graphics"). Shape kept: no gain. ESPDet: takes 41 to 49 % of the dogs for a sure cat. Intel graphics on the laptop: 60 to 44 ms for RF-DETR Nano and 103 to 52 ms for RT-DETR at full precision.
+- Commands: `python scripts/rule_lab.py search FOLDER --model rfdetr-nano --tries 200`, then `pick`; films and scores are kept outside the repository. A first search was dropped: 3 pictures of clips where the reference was unsure had counted as a whole kind of film.
+- Tests: `python -m unittest <modules>`, all modules in three parallel groups, 392 ran (1 skipped), OK. `npm run typecheck`, `npm test` (78 passed) and `node ui/tools/sim-audit-check.mjs` passed. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. `test_sigterm_stops_cleanly` failed twice earlier here, and once on unchanged `main`, when the signal came right after the start; it passed in the last run and was not touched.
+- Limitations: public photos and clips with imitated robot quality, not the robot's camera and not Tiri. Half precision on Intel graphics (31 ms) is not used, because it moved one confidence by 1.7 points.
+- Next: run it on the owner's recordings, then decide on the default model.
