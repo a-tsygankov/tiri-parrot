@@ -4,11 +4,13 @@
     python -m tiri_parrot.live_sim --phone    # plus an HTTPS page the iPhone opens to be the camera
 
 Frames come from a browser page (laptop webcam, an iPhone exposed as a webcam, a
-video file) or straight from an iPhone's Safari. They run through the same code
+video file), straight from an iPhone's Safari, or from the real robot's own camera
+(robot_camera.py, only after Connect on the page). They run through the same code
 the robot will use: a detectors_cv detector, tracking.TrackingEstimator and
 play.PlaySession behind its safety gate. The robot itself is virtual: it moves
-only on screen, and its movement is added to the measured cat distance. There is
-no code path to a real robot here. See docs/LIVE-SIM.md.
+only on screen, and its movement is added to the measured cat distance. Nothing here
+can move a real robot: the camera connection refuses to send commands. See
+docs/LIVE-SIM.md.
 
 The HTTP side is standard library. Detectors need requirements-vision.txt;
 --phone also needs requirements-sim.txt (certificate and QR code).
@@ -33,11 +35,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import parrot_camera
 from .arstream import Frame, jpeg_info
+from .diagnostics import endpoint
 from .perception import classify
 from .play import GateLimits, Interlocks, PlaySession, PreyState
 from .play_modes import DEFAULT_MODE, MODES, mode_config
 from .plugins import Profiles
 from .recognition import REGISTRY, RuledEstimator
+from .robot_camera import ROBOT, RobotCamera
 from .sim_replay import Studio
 from .sound_cues import NullBackend, SoundDirector
 from .sounds import make_library
@@ -54,7 +58,7 @@ ROBOT_MAX_AGE_S = GateLimits().max_age_s  # what the real gate allows; the simul
 FOUND = TrackingEstimator().min_detection_confidence  # a box this sure counts as finding the cat
 COMPARE_SHARE = 5  # with the Parrot camera on, at most 1/5 of the time goes to the clean picture
 RESTART_SECONDS = 1.5  # a stop stays on screen this long before a new session is tried
-SOURCES = ("browser", "phone")
+SOURCES = ("browser", "phone", "robot")
 VIEWS = ("front-camera", "room-camera")
 VERDICTS = ("missed", "false", "good")
 VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,60}$")
@@ -126,6 +130,8 @@ class LiveSim:
             "auto_restart": True, "sound": False, "link": True, "owner": True, "battery": True, "path": True,
             "parrot": False}
         self.settings |= {f"parrot_{k}": v for k, v in asdict(parrot_camera.Look()).items()}
+        # The robot's camera is another lens than yours; each keeps its own values while the other is used.
+        self.other_lens = {"view": "front-camera", "fov_deg": self.settings["parrot_fov_deg"]}
         self.use_own_rules = use_own_rules
         # every rule off: a cat counts from 60 %
         self.settings |= own_rules(self.settings["detector"]) if use_own_rules else REGISTRY.settings()
@@ -190,9 +196,10 @@ class LiveSim:
         return parrot_camera.Look(**{k: self.settings[f"parrot_{k}"] for k in parrot_camera.LIMITS})
 
     # -- frames
-    def submit(self, jpeg, source):
-        """Take a frame from a camera page. Only the newest one waits; older ones are dropped."""
-        now = self.clock()
+    def submit(self, jpeg, source, captured_at=None):
+        """Take a frame from a camera. Only the newest one waits; older ones are dropped.
+        captured_at: when it began to arrive, if that was earlier than now."""
+        now = self.clock() if captured_at is None else captured_at
         info = jpeg_info(jpeg)
         if info is None:
             raise BadRequest("not a complete JPEG")
@@ -479,6 +486,16 @@ class LiveSim:
             raise BadRequest("the Parrot camera needs pip install -r requirements-vision.txt")
         with self.cond:
             before = self.settings
+            to_robot = clean.get("source", before["source"]) == "robot"
+            if to_robot != (before["source"] == "robot"):
+                if self.replaying:
+                    raise BadRequest("stop the replay first")
+                lens, self.other_lens = self.other_lens, {k: before[k] for k in self.other_lens}
+                clean = lens | clean
+            if to_robot:
+                if clean.get("parrot"):
+                    raise BadRequest("these pictures already come from the Parrot's camera")
+                clean["parrot"] = False
             if self.use_own_rules and "detector" in clean and REGISTRY.pick(before) == own_rules(before["detector"]):
                 clean = own_rules(clean["detector"]) | clean  # rules the user chose stay
             changed = {k for k in clean if clean[k] != before[k]}
@@ -767,6 +784,8 @@ class LocalHandler(BaseHandler):
                 result = sim.rule_sets.listing()
             elif path == "/api/play":
                 sim.start() if data.get("on") is True else sim.stop()
+            elif path == "/api/robot-camera":
+                self.server.robot.start() if data.get("on") is True else self.server.robot.stop()
             elif path == "/api/put-back":
                 sim.put_back()
             elif path == "/api/calibrate":
@@ -812,7 +831,8 @@ class LocalHandler(BaseHandler):
         self.close_connection = True
         try:
             while not self.server.stopping.wait(STATE_PERIOD):
-                self.wfile.write(b"data: " + json.dumps(self.server.sim.state() | self.server.studio.state()).encode("utf-8") + b"\n\n")
+                state = self.server.sim.state() | self.server.studio.state() | {"robot_camera": self.server.robot.state()}
+                self.wfile.write(b"data: " + json.dumps(state).encode("utf-8") + b"\n\n")
                 self.wfile.flush()
         except OSError:
             pass  # the page was closed
@@ -855,10 +875,11 @@ class PhoneHandler(BaseHandler):
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, sim, phone=None, studio=None):
+    def __init__(self, port, sim, phone=None, studio=None, robot=None):
         super().__init__(("127.0.0.1", port), LocalHandler)
         self.sim, self.phone = sim, phone
         self.studio = Studio(sim) if studio is None else studio
+        self.robot = RobotCamera(sim) if robot is None else robot  # connects only when asked to
         self.stopping = threading.Event()
 
 
@@ -956,18 +977,22 @@ def make_phone_server(port, sim, folder=DATA_DIR, addresses=None, host="0.0.0.0"
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Live simulator: real camera, virtual robot. Never contacts a robot.")
+    parser = argparse.ArgumentParser(description="Live simulator: real camera, virtual robot. Never moves a real one.")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--phone", action="store_true",
                         help="also serve an HTTPS page on the home network so an iPhone can be the camera")
     parser.add_argument("--phone-port", type=int, default=8771)
     parser.add_argument("--detector", choices=DETECTORS, default=None, help="default: the best one installed")
+    parser.add_argument("--robot-ip", type=endpoint, default=ROBOT,
+                        help="the real robot, if you use its camera (default: %(default)s)")
+    parser.add_argument("--robot-bind", type=endpoint, default=None,
+                        help="this computer's address on the robot's Wi-Fi (default: found by itself)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     args = parser.parse_args(argv)
     sim = LiveSim(detector=args.detector, seed=args.seed, use_own_rules=True)
     phone = make_phone_server(args.phone_port, sim) if args.phone else None
-    server = LocalServer(args.port, sim, phone)
+    server = LocalServer(args.port, sim, phone, robot=RobotCamera(sim, args.robot_ip, args.robot_bind))
     if phone is not None:
         sim.configure({"source": "phone"})
         threading.Thread(target=phone.serve_forever, daemon=True).start()
@@ -975,7 +1000,7 @@ def main(argv=None):
     threading.Thread(target=sim.run, args=(server.stopping,), daemon=True).start()
     threading.Thread(target=server.studio.run, args=(server.stopping,), daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"Simulator, no robot involved: {url}  (Ctrl+C to quit)", flush=True)
+    print(f"Simulator with a virtual robot: {url}  (Ctrl+C to quit)", flush=True)
     if args.open:
         import webbrowser
         webbrowser.open(url)
@@ -985,6 +1010,7 @@ def main(argv=None):
         print("Stopped.")
     finally:
         server.stopping.set()
+        server.robot.close()
         server.studio.close()
         server.server_close()
         if phone is not None:

@@ -38,6 +38,10 @@ export function expiry(clip: { expires_at: number | null }, now: number): string
   return `deleted in ${Math.round(days)} ${Math.round(days) === 1 ? "day" : "days"}`;
 }
 
+/** Where the pictures came from, when it was not the laptop's own camera. */
+export const sourceName = (source: string): string | null =>
+  source === "phone" ? "iPhone" : source === "robot" ? "Robot camera" : null;
+
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 
 /** The size of a recording and what will happen to it. */

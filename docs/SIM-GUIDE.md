@@ -1,6 +1,6 @@
 # How to use the live simulator
 
-The simulator watches your cat through a real camera and shows on the laptop what the robot would do. The robot on the screen is virtual. Nothing here can move the real one.
+The simulator watches your cat through a real camera and shows on the laptop what the robot would do. The robot on the screen is virtual. Nothing here can move the real one, also when you use its camera.
 
 ![The simulator while the virtual robot runs away from an approaching cat](images/sim/overview.jpg)
 
@@ -54,6 +54,18 @@ The QR code changes at every start of the simulator, so scan it again after a re
 ### Laptop camera or a webcam app
 
 Choose **Camera on this laptop**, pick the camera and press **Start camera**. An iPhone running a webcam app (Camo, Iriun or DroidCam) should appear in the same list; these apps have not been tested yet.
+
+### The robot's own camera
+
+![The Parrot robot as the camera source, with its battery and lost pictures](images/sim/robot-camera.jpg)
+
+1. Switch the robot on, and close other apps that use it.
+2. Join the robot's Wi-Fi with the laptop. With a second Wi-Fi adapter the laptop stays online at home as well.
+3. Choose **Parrot robot** and press **Connect**.
+
+Below the button you see the pictures a second, how many were lost on the way, and the robot's battery. The simulator only watches: **Play** moves the robot on the screen, never the real one. The **Parrot camera** switch is locked, because these pictures are already the robot's. Press **Record** to keep what it saw.
+
+This was tested with a simulated robot. The real one has not sent a picture yet.
 
 ### Video file
 
@@ -266,6 +278,9 @@ Settings go back to the defaults when you restart the simulator, except those fo
 | The iPhone can't open the page | Check that both are on the same Wi-Fi (not a guest network), that the simulator was started with `-Phone`, and that Windows Firewall allows Python on private networks. |
 | It worked before, now the iPhone page fails | The simulator was restarted. Scan the new QR code. |
 | The phone says the simulator is using another camera | Choose **iPhone in Safari** on the laptop. |
+| "This laptop is not on the robot's Wi-Fi" | Join the robot's network in Windows. The simulator tries again by itself. |
+| "The robot is connected but sends no pictures" | Close other robot apps, switch the robot off and on, and wait for the next try. |
+| "The robot went silent" | Move closer and check its battery. It connects again by itself. |
 | Pictures stop | Keep the iPhone page and the simulator tab in front. Browsers slow down hidden pages. |
 | "Camera result too old" | Choose a faster model, or close other programs. |
 | Distances look wrong | Set the distance scale again, with the whole cat in view. |

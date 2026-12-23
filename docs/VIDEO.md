@@ -24,6 +24,7 @@ robot buffer 125 --ARStream fragments--> arstream.FrameAssembler --JPEG Frame-->
 | `video_hub.py` | stdlib | latest JPEG, detection message and MJPEG multipart chunks for the control app |
 | `synthetic.py` | stdlib | baseline grayscale JPEG encoder and a toy scene with a cat-like blob |
 | `fake_camera.py` | stdlib | fake robot that streams JPEGs over ARStream, with seeded fragment loss |
+| `robot_camera.py` | stdlib | keeps a camera-only connection to the robot for the live simulator ([LIVE-SIM.md](LIVE-SIM.md#the-real-robots-camera)) |
 | `video.py` | stdlib | CLI: `simulate` (default), `record --live`, `analyze`, `fetch-model` |
 | `detectors_cv.py` | OpenCV 4.x, NumPy | optional pixel detectors (Haar cat face, YOLOX-Nano), video-file input, annotated overlay video |
 

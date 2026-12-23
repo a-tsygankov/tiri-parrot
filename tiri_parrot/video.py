@@ -74,8 +74,10 @@ class VideoMixin:
 
 
 class UdpVideoLink(VideoMixin, UdpLink):
-    def __init__(self, robot, bind, discovery_port=44444, *, on_frame=None, allow_loopback=False, clock=time.monotonic):
-        super().__init__(robot, bind, discovery_port, allow_loopback=allow_loopback, clock=clock)
+    def __init__(self, robot, bind, discovery_port=44444, *, on_frame=None, allow_loopback=False, clock=time.monotonic,
+                 receive_port=0):
+        super().__init__(robot, bind, discovery_port, allow_loopback=allow_loopback, clock=clock,
+                         receive_port=receive_port)
         self._video_init(on_frame)
 
 

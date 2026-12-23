@@ -83,6 +83,21 @@ export function traceText(v: Verdict, parts: readonly RulePart[]): string {
 }
 
 /** Log line for a simulator event; stop causes and refusals arrive as codes. */
+/** The connection to the real robot's camera, in one line. */
+export function robotCameraText(s: SimState): string {
+  const r = s.robot_camera, battery = r.battery === null ? "" : ` Battery ${r.battery}%.`;
+  switch (r.state) {
+    case "off": return "Not connected.";
+    case "connecting": return `Connecting to ${r.address}.`;
+    case "waiting": return `Connected, waiting for pictures.${battery}`;
+    case "lost": return "Not connected, trying again every few seconds.";
+    case "live": {
+      const all = r.pictures + r.incomplete;
+      return `Connected, ${s.rates.camera_fps} pictures a second, ${percent(r.incomplete / Math.max(1, all))} lost.${battery}`;
+    }
+  }
+}
+
 export function eventText(kind: string, text: string): string {
   if (kind === "waiting") return REFUSALS[text] ?? text;
   if (kind !== "state") return text;

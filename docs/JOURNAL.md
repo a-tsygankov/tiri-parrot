@@ -416,3 +416,12 @@
 - Bug in package 0.19.0, seen on the laptop right after the restart: the model was RF-DETR Nano, but all rules were off. `live_sim.main()` did not pass `use_own_rules=True`; the test had set it itself. Until the fix the set was switched on by hand.
 - Fix: `main()` passes it, and a test now goes through `main()`; it failed before the fix. Package 0.19.1.
 - Tests: `python -m unittest <modules>`, all modules in three parallel groups, 394 ran (1 skipped), OK. Started `python -m tiri_parrot.live_sim --detector rfdetr-nano` and read its state: `rule_on_average` and `rule_tracking` on. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+
+## 2026-12-23 UTC — the robot's camera as a source in the simulator
+
+- Task: Andrey asked to add the running robot to the simulator as a video source. Read as: its camera only; the robot on the screen stays virtual. UI 0.15.0, package 0.20.0. No new dependency.
+- Change: `robot_camera.py` (connection thread, status, retry) and "Parrot robot" on the page. `CameraLink.send` refuses everything but pongs, acknowledgments and VideoEnable. `UdpLink` takes an optional `receive_port`; the camera always uses 43210, because a robot may go on sending to the port of an earlier session (first robot session above). The robot's lens values are kept apart from the other cameras'.
+- Tests: `python -m unittest <modules>`, all modules in three groups, 406 ran (1 skipped), OK. In `ui`: `npm run typecheck` clean, `npm test` 79 passed, `node ui/tools/sim-audit-check.mjs` 155 checks passed. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+- Tried in Chromium with the fake robot over real sockets on one computer, 640 x 480 at 15 a second and YOLOX-Nano: connect, play, record, reload, 5 s of silence, connect again, change the camera. The fake robot received 0 wheel commands.
+- Limitations: no real robot was contacted. Whether the stock firmware sends pictures to this code, their size, rate and the battery drain are unknown.
+- Next: with the robot charged and on its stand, press Connect and record a minute.

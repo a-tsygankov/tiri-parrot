@@ -4,7 +4,7 @@ import {
   RunView, around, comparison, confidence, confirmedLater, counted, differences, events, holes, lastAt, log, nearest, pictures, ruleChanges, sceneAt,
   type Band, type Picture, type PlayerEvent,
 } from "./player-model.js";
-import { changes, clock, exact, modelName, percent } from "./recordings-text.js";
+import { changes, clock, exact, modelName, percent, sourceName } from "./recordings-text.js";
 import { pictureUrl, type Post } from "./recordings.js";
 import { traceText } from "./explain.js";
 import { rerunOptions, rulesChoice } from "./rule-sets.js";
@@ -184,7 +184,7 @@ export class Player {
     this.events = events(view, d.clips.flatMap((c) => c.marks));
     this.log = log(view);
     const when = new Date(d.created * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    $("player-title").textContent = `${when}, ${clock(this.end())}${d.source === "phone" ? ", iPhone" : ""}`;
+    $("player-title").textContent = `${when}, ${clock(this.end())}${sourceName(d.source) ? `, ${sourceName(d.source)}` : ""}`;
     $("player-keep").textContent = this.kept() ? "Kept" : "Keep";
     $("player-keep").setAttribute("aria-pressed", String(this.kept()));
     const options = (chosen: string, except: string): HTMLOptionElement[] => this.views.filter((v) => v.run.id !== except)

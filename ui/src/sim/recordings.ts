@@ -1,6 +1,6 @@
 // The recordings panel: record, keep, open in the player, replay, delete.
 import { Player } from "./player.js";
-import { best, clock, counts, expiry, modelName, reasons, size, summary } from "./recordings-text.js";
+import { best, clock, counts, expiry, modelName, reasons, size, sourceName, summary } from "./recordings-text.js";
 import { goTo, watchTabs, type Place } from "./tabs.js";
 import type { Listing, Recording, SimState } from "./types.js";
 
@@ -164,7 +164,7 @@ export class RecordingsPanel {
       <span class="row">${button("open", r.id, "Open", `data-clip="${c.id}" data-i="0"`)}
       ${button("keep", c.id, c.keep ? "Kept" : "Keep", `aria-pressed="${c.keep}"`)}${this.deleteButton(c.id)}</span></li>`).join("");
     return `<li class="recording"><div class="shots">${shots}</div><div>
-      <div class="row"><b>${when}</b>${r.source === "phone" ? `<i class="tag">iPhone</i>` : ""}<span>${summary(r)}</span><small>${kept ? "" : expiry({ expires_at: next }, now)}</small></div>
+      <div class="row"><b>${when}</b>${sourceName(r.source) ? `<i class="tag">${sourceName(r.source)}</i>` : ""}<span>${summary(r)}</span><small>${kept ? "" : expiry({ expires_at: next }, now)}</small></div>
       <ul class="results">${results}</ul>
       <div class="row">${button("open", r.id, "Open", `class="primary"`)}${button("replay", r.id, "Replay in the simulator", `data-from="0"`)}
       ${button("keep", r.id, kept ? "Kept" : "Keep all", `aria-pressed="${kept}"`)}${this.deleteButton(r.id)}</div>
