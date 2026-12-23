@@ -1,0 +1,4 @@
+# Optional: runs RT-DETR and RF-DETR Nano on Intel graphics (docs/VIDEO.md, "Intel graphics"). Apache-2.0.
+# It comes with openvino-telemetry, which reports usage to Intel unless told not to: opt_in_out --opt_out
+-r requirements-vision.txt
+openvino==2026.5.1

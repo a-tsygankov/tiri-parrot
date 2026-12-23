@@ -32,8 +32,7 @@ WORDS = {"present": SURE, "likely": LIKELY}
 
 def find(folder, model):
     from tiri_parrot import detectors_cv as cv  # noqa: PLC0415
-    kind = cv.RtDetrDetector if model == "rtdetr" else cv.YoloxDetector
-    detector = kind(cv.MODELS[model][2], score_threshold=0.05)
+    detector = cv.make_detector(model, score_threshold=0.05)
     out = {}
     for film in json.loads((folder / "films.json").read_text("utf-8")):
         rows = out[film["id"]] = []

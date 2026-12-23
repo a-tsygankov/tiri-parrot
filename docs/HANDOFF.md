@@ -10,6 +10,10 @@ Updated 2026-12-12 UTC. Next hardware milestone: a supervised settings-only read
 
 `recognition.py` puts pluggable rules between the tracker and the play logic; simulator, reruns and `VideoPerception` run the same code. Default is the fixed 60 %, so nothing changes until rules are switched on. A cat that counts only because of a rule is `likely`: the robot stands still, 5 s at most. Sets are saved in `local/sim/settings/recognition`, and stored finds can be judged again without a model. See [RECOGNITION.md](RECOGNITION.md). The numbers are first guesses. Next: recordings of Tiri in the evening, then tune.
 
+## RF-DETR Nano and Intel graphics (2026-12-23)
+
+`rfdetr-nano` is a fourth recognition model, with its own rule set "Averaged, short (RF-DETR Nano)". It finds about twice as many cats as RT-DETR in dim pictures and is faster ([RECOGNITION.md](RECOGNITION.md#rf-detr-nano-2026-12-23)). RT-DETR is still the default; changing that is the owner's choice. `run-sim.ps1 -IntelGraphics` runs both on Intel graphics ([VIDEO.md](VIDEO.md#intel-graphics)). Next: judge it on the owner's own recordings, on the laptop.
+
 ## Releases (2026-12-20)
 
 UI and Python package are versioned independently; current versions are in [RELEASES.md](RELEASES.md). The installed app checks `/version.json` network-only on launch, foreground, reconnect and every 15 minutes, and offers Reload (held back while the robot may move). `node ui/tools/pwa-update-check.mjs` passed 22/22 browser checks in Chromium. Not yet verified on iOS Safari, an installed phone app or the HA box.

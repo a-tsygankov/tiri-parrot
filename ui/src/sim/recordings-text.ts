@@ -21,7 +21,7 @@ export const exact = (seconds: number): string => `${clock(seconds)}.${Math.floo
 
 export const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
-const MODELS: Record<string, string> = { "rtdetr": "RT-DETR", "yolox-tiny": "YOLOX Tiny", "yolox-nano": "YOLOX Nano" };
+const MODELS: Record<string, string> = { "rtdetr": "RT-DETR", "rfdetr-nano": "RF-DETR Nano", "yolox-tiny": "YOLOX Tiny", "yolox-nano": "YOLOX Nano" };
 export const modelName = (id: string): string => MODELS[id] ?? id;
 export const reasonText = (reason: string): string => REASONS[reason] ?? reason;
 

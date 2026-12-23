@@ -298,7 +298,10 @@ REGISTRY.presets |= {
     "Averaged, strict (RT-DETR)": REGISTRY.settings(on=["on_average", "tracking"]) | _AVERAGED
     | {"rule_on_average_pictures": 3.0, "rule_on_average_against": 0.8},
     "Averaged, sensitive (YOLOX)": REGISTRY.settings(on=["on_average", "tracking"]) | _AVERAGED
-    | {"rule_on_average_pictures": 2.0, "rule_on_average_against": 0.0}}
+    | {"rule_on_average_pictures": 2.0, "rule_on_average_against": 0.0},
+    # RF-DETR Nano is rarely wrong and rarely very sure: two weak finds within a second are enough to call a cat likely.
+    "Averaged, short (RF-DETR Nano)": REGISTRY.settings(on=["on_average", "tracking"])
+    | {"rule_on_average_seconds": 1.0, "rule_on_average_average": 0.2, "rule_on_average_pictures": 2.0, "rule_tracking_fade": 0.15}}
 
 
 # ---------------------------------------------------------------------- running them

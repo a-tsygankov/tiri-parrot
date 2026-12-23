@@ -16,10 +16,16 @@ dependency-free.
   ONNX export onnx-community/rtdetr_v2_r18vd-ONNX) run with onnxruntime, which
   cv2.dnn cannot load. Far better recall on real cat video (docs/VIDEO.md),
   about 10x slower than YOLOX-Nano on a CPU.
+- RfDetrDetector: RF-DETR Nano COCO (Apache-2.0, Roboflow, ONNX export
+  onnx-community/rfdetr_nano-ONNX), also with onnxruntime. Finds about twice as
+  many cats as RT-DETR in dim pictures, in less time, but is less sure of them:
+  its own limit is below the 60 % that play asks for (docs/RECOGNITION.md).
 
 Neither detector has been evaluated on footage from this robot or of Tiri.
 Confidence values, thresholds and absence confidence are starting points.
 """
+import os
+import sys
 from pathlib import Path
 
 import cv2
@@ -33,6 +39,8 @@ YOLOX_DEFAULT_PATH = Path("local/models/yolox_nano.onnx")
 _YOLOX_RELEASE = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"
 _RTDETR_REPO = ("https://huggingface.co/onnx-community/rtdetr_v2_r18vd-ONNX/resolve/"
                 "936f90b6a476c6da4dfe053fc521af55285976ba/onnx/model.onnx")  # pinned revision
+_RFDETR_REPO = ("https://huggingface.co/onnx-community/rfdetr_nano-ONNX/resolve/"
+                "eae21cee0687a91bcf9fa071605c48d7705d2d91/onnx/model.onnx")  # pinned revision
 # name -> (url, sha256, local path). All Apache-2.0.
 MODELS = {
     "yolox-nano": (YOLOX_URL, YOLOX_SHA256, YOLOX_DEFAULT_PATH),
@@ -41,7 +49,11 @@ MODELS = {
                    Path("local/models/yolox_tiny.onnx")),
     "rtdetr": (_RTDETR_REPO, "583a236ac21c95a7fd94f284fc21485e42355bfef82c27011ba78fbc09ee87e2",
                Path("local/models/rtdetr_v2_r18vd.onnx")),
+    "rfdetr-nano": (_RFDETR_REPO, "9cbac6b11ce34a03034e4d5a24cfac5f18632fd6761d1311dd640232088d7fee",
+                    Path("local/models/rfdetr_nano.onnx")),
 }
+DEVICE_VARIABLE, INTEL_GRAPHICS = "TIRI_VISION_DEVICE", "intel-graphics"  # environment variable and its one value
+ONNXRUNTIME = ("rtdetr", "rfdetr-nano")  # models that cv2.dnn cannot load
 COCO_CAT = 15
 OTHER_THRESHOLD = 0.25  # other things from this confidence are noted for recognition rules
 COCO_NAMES = (
@@ -51,6 +63,8 @@ COCO_NAMES = (
     "cup,fork,knife,spoon,bowl,banana,apple,sandwich,orange,broccoli,carrot,hot dog,pizza,donut,cake,chair,couch,"
     "potted plant,bed,dining table,toilet,tv,laptop,mouse,remote,keyboard,cell phone,microwave,oven,toaster,sink,"
     "refrigerator,book,clock,vase,scissors,teddy bear,hair drier,toothbrush").split(",")
+# The 80 classes above by their number in the original COCO list of 90, which has gaps.
+_COCO_90 = [n for n in range(1, 91) if n not in (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)]
 CAT_FACE_HEIGHT_M = 0.08  # assumed height of a cat's face box, for distance only
 
 
@@ -206,6 +220,53 @@ def fetch_named(name, path=None):
     return fetch_model(path or default, url=url, sha256=sha256)
 
 
+class IntelGraphicsSession:
+    """Runs a model on the Intel graphics of the computer with OpenVINO; stands in for an onnxruntime session.
+    Calculates with full precision, so that results stay comparable with those of the processor."""
+
+    def __init__(self, model_path, device=None):
+        import openvino  # noqa: PLC0415 - optional
+        core = openvino.Core()
+        device = device or next((d for d in core.available_devices if d.startswith("GPU")
+                                 and "Intel" in core.get_property(d, "FULL_DEVICE_NAME")), None)
+        if device is None:
+            raise RuntimeError("OpenVINO lists none")
+        model = core.read_model(str(model_path))
+        self.compiled = core.compile_model(model, device, {
+            "PERFORMANCE_HINT": "LATENCY", "INFERENCE_PRECISION_HINT": "f32",
+            "CACHE_DIR": str(Path(model_path).parent / "openvino-cache")})
+
+    def run(self, names, feeds):
+        result = self.compiled(feeds)
+        return [result[self.compiled.output(n)] for n in names] if names else [result[o] for o in self.compiled.outputs]
+
+
+def onnx_session(name, model_path, threads=None):
+    model_path = Path(model_path)
+    if not model_path.is_file():
+        raise FileNotFoundError(f"{model_path} missing; run python -m tiri_parrot.video fetch-model --name {name}")
+    try:
+        import onnxruntime as ort  # noqa: PLC0415 - optional, only for these detectors
+    except ImportError as exc:
+        raise RuntimeError(f"the {name} detector needs onnxruntime: pip install -r requirements-vision.txt") from exc
+    if os.environ.get(DEVICE_VARIABLE) == INTEL_GRAPHICS:
+        try:
+            return IntelGraphicsSession(model_path)
+        except (ImportError, RuntimeError) as exc:
+            print(f"{name}: no Intel graphics, using the processor ({str(exc).strip().splitlines()[0]})", file=sys.stderr)
+    options = ort.SessionOptions()
+    if threads:
+        options.intra_op_num_threads = threads
+    return ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
+
+
+def _corners(boxes):
+    """Centre, width and height to top left corner, width and height."""
+    out = boxes.copy()
+    out[:, :2] -= out[:, 2:] / 2
+    return out
+
+
 class RtDetrDetector(CocoDetector):
     """RT-DETRv2 R18 COCO via onnxruntime. Input 640x640 RGB scaled to 0..1, no normalisation
     (the export's preprocessor_config: do_normalize false, do_pad false, stretch resize).
@@ -215,20 +276,7 @@ class RtDetrDetector(CocoDetector):
 
     def __init__(self, model_path=MODELS["rtdetr"][2], *, input_size=640, score_threshold=0.2,
                  nms_threshold=0.6, threads=None, session=None):
-        if session is None:
-            model_path = Path(model_path)
-            if not model_path.is_file():
-                raise FileNotFoundError(f"{model_path} missing; run python -m tiri_parrot.video fetch-model --name rtdetr")
-            try:
-                import onnxruntime as ort  # noqa: PLC0415 - optional, only for this detector
-            except ImportError as exc:
-                raise RuntimeError("the rtdetr detector needs onnxruntime: pip install -r requirements-vision.txt") \
-                    from exc
-            options = ort.SessionOptions()
-            if threads:
-                options.intra_op_num_threads = threads
-            session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
-        self.session = session
+        self.session = session or onnx_session("rtdetr", model_path, threads)
         self.size, self.score_threshold, self.nms_threshold = input_size, score_threshold, nms_threshold
 
     def _raw(self, image):
@@ -236,9 +284,35 @@ class RtDetrDetector(CocoDetector):
         blob = (rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0)
         logits, boxes = self.session.run(None, {"pixel_values": blob})
         scores = 1 / (1 + np.exp(-logits[0].astype(np.float64)))
-        corners = boxes[0].copy()
-        corners[:, :2] -= corners[:, 2:] / 2
-        return scores, corners, 1.0, 1.0
+        return scores, _corners(boxes[0]), 1.0, 1.0
+
+
+class RfDetrDetector(CocoDetector):
+    """RF-DETR Nano COCO via onnxruntime. Input 384x384 RGB, stretched, normalised with the ImageNet
+    mean and spread. Outputs 300 boxes (cx, cy, w, h fractions) and their logits for the 90 numbers of
+    the original COCO list. Borders that keep the picture's shape were tried and find fewer cats."""
+    name = "rfdetr-nano"
+    absence_confidence = 0.7  # unvalidated: re-estimate from labelled robot footage
+    MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+    SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
+
+    def __init__(self, model_path=MODELS["rfdetr-nano"][2], *, input_size=384, score_threshold=0.2,
+                 nms_threshold=0.6, threads=None, session=None):
+        self.session = session or onnx_session("rfdetr-nano", model_path, threads)
+        self.size, self.score_threshold, self.nms_threshold = input_size, score_threshold, nms_threshold
+
+    def _raw(self, image):
+        rgb = cv2.resize(image, (self.size, self.size), interpolation=cv2.INTER_LINEAR)[:, :, ::-1]
+        blob = ((rgb.astype(np.float32) / 255.0 - self.MEAN) / self.SPREAD).transpose(2, 0, 1)[None]
+        boxes, logits = self.session.run(["pred_boxes", "logits"], {"pixel_values": blob})
+        scores = 1 / (1 + np.exp(-logits[0][:, _COCO_90].astype(np.float64)))
+        return scores, _corners(boxes[0]), 1.0, 1.0
+
+
+def make_detector(name, path=None, **options):
+    """The detector for a name in MODELS."""
+    kind = {"rtdetr": RtDetrDetector, "rfdetr-nano": RfDetrDetector}.get(name, YoloxDetector)
+    return kind(path or MODELS[name][2], **options)
 
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")

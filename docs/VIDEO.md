@@ -120,10 +120,24 @@ Recommendation: use `rtdetr` where the CPU allows (the laptop for bench sessions
 | `annotations` | stdlib | replays JSONL labels: `{"frame": i, "objects": [{"label": "cat", "bbox": [x, y, w, h], "confidence": 1.0}]}` or `{"t": seconds, ...}`. Unlabeled frames are unknown. |
 | `haar` | OpenCV 4.x | bundled frontal cat-face cascade, no download. Faces only, so absence confidence is 0.3 and its "no cat" always stops the play logic. Box height assumed 0.08 m for distance. |
 | `rtdetr` | OpenCV 4.x, NumPy, onnxruntime, weights | RT-DETRv2 R18 COCO (Apache-2.0, [PekingU/rtdetr_v2_r18vd](https://huggingface.co/PekingU/rtdetr_v2_r18vd), ONNX from [onnx-community/rtdetr_v2_r18vd-ONNX](https://huggingface.co/onnx-community/rtdetr_v2_r18vd-ONNX) at revision `936f90b6`), 640x640 stretched RGB input, sigmoid scores, boxes from 0.2. 81 MB, sha256 `583a236a...e7e2`; `fetch-model --name rtdetr`. Best recall on real cat video, about 10x slower than YOLOX-Nano. |
+| `rfdetr-nano` | OpenCV 4.x, NumPy, onnxruntime, weights | RF-DETR Nano COCO (Apache-2.0, [roboflow/rf-detr](https://github.com/roboflow/rf-detr), ONNX from [onnx-community/rfdetr_nano-ONNX](https://huggingface.co/onnx-community/rfdetr_nano-ONNX) at revision `eae21cee`), 384x384 stretched RGB input with ImageNet normalisation, sigmoid scores, boxes from 0.2. 108 MB, sha256 `9cbac6b1...7fee`; `fetch-model --name rfdetr-nano`. |
 | `yolox-tiny` | OpenCV 4.x, NumPy, weights | YOLOX-Tiny, same release and decoding as YOLOX-Nano, 20 MB, sha256 `427cc366...b0f7`; `fetch-model --name yolox-tiny`. |
 | `yolox` | OpenCV 4.x, NumPy, weights | returns boxes from score 0.2 (the estimators start a cat at 0.4). YOLOX-Nano COCO (Apache-2.0, [Megvii-BaseDetection/YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0)), 416x416 input, COCO class 15. Weights 3.6 MB, sha256 `c789161e...0b7d`, fetched into `local/models`. Absence confidence 0.7 is a placeholder. |
 
 Why these: the core must stay stdlib-only and CI offline, so pixel work is isolated in one module that nothing else imports. OpenCV's `cv2.dnn` runs ONNX models on a laptop CPU without PyTorch. YOLOX is permissively licensed (Ultralytics YOLO models are AGPL) and its nano model is small. The Haar cascade gives a zero-download fallback. OpenCV 5 wheels dropped the cascades, so the requirement pins 4.x.
+
+### Intel graphics
+
+`pip install -r requirements-openvino.txt` and the environment variable `TIRI_VISION_DEVICE=intel-graphics` run `rtdetr` and `rfdetr-nano` on the Intel graphics of the computer, through OpenVINO (Apache-2.0). `scripts/run-sim.ps1 -IntelGraphics` does both. Without a usable one the processor is used and a line says so. OpenVINO's usage statistics are switched off by `opt_in_out --opt_out`, which the script runs.
+
+Measured on the laptop (i9-13900H, Iris Xe, OpenVINO 2026.5.1, on mains) on 2026-12-23, median of 60 runs, the model alone:
+
+| Model | onnxruntime, processor | OpenVINO, processor | Intel graphics, full precision (used) | Intel graphics, half precision |
+|---|---|---|---|---|
+| RT-DETR | 103 ms | 97 ms | 52 ms | 32 ms |
+| RF-DETR Nano | 60 ms | 56 ms | 44 ms | 31 ms |
+
+Full precision gave the same confidences as the processor. Half precision moved one dark picture by 1.7 points with RF-DETR Nano; it is left out until its effect on many pictures is known. The first start of a model takes 10 to 27 s, later ones 1 to 2 s. When another program uses the same graphics (20 to 50 % busy), the gain shrinks: a whole detection with RF-DETR Nano took 80 to 88 ms against 100 to 127 ms on the processor, and RT-DETR was faster in one of two rounds only.
 
 Local check, 2026-12-12: YOLOX-Nano found the cat in all three public sample photos (confidence 0.58 to 0.77) and nothing in the synthetic empty scene. The Haar cascade found the one frontal face and missed the other two cats. Public photos are not robot footage. Real tuning needs labelled clips from the robot's camera at floor height.
 
