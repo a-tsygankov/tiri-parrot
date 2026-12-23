@@ -10,7 +10,7 @@ The simulator, its reruns, `video.py analyze --rules` and `vision.VideoPerceptio
 
 ## What rules may do
 
-- **Without rules nothing changes.** The preset "Fixed 60 %" is the default, and a test compares its output with the plain tracker.
+- **Without rules nothing changes.** The preset "Fixed 60 %" is the default everywhere except in the live simulator with RF-DETR Nano, and a test compares its output with the plain tracker.
 - **A cat that counts only because of a rule is `likely`, never `present`.** The robot stands still, 5 s at most, see [PLAY.md](PLAY.md#a-likely-cat). A wrong guess costs a pause, not a movement.
 - **The strictest rule wins.** A careful rule (`other_thing`, `whole_picture`, `poor_light`) says what is needed at least, whatever the lowering ones allow. That can also be less than 60 %.
 - **Weak pictures are no evidence for each other.** Only pictures that were clear by themselves are remembered as "the cat was here".
@@ -153,7 +153,7 @@ What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (2
 
 ## RF-DETR Nano (2026-12-23)
 
-Added as `rfdetr-nano`. RT-DETR is still the model chosen at the start, and "Fixed 60 %" the rules.
+Added as `rfdetr-nano`. Since package 0.19.0 the live simulator starts with it and with its set "Averaged, short (RF-DETR Nano)", on the owner's decision. A set the user chose stays when the model changes; otherwise each model brings its own. Replays use the recorded rules, the command line tools and the robot code are unchanged.
 
 **Alone, on 750 pictures** (460 with a cat). Share of cats found when the limit is set so that 5 % of the pictures without a cat count, and at 60 %:
 
@@ -181,7 +181,17 @@ Added as `rfdetr-nano`. RT-DETR is still the model chosen at the start, and "Fix
 - **Its own limit is 20 % on average over one second, in at least two pictures, for a likely cat.** For a sure cat 60 % stays: moving it down to 40 % found 4 points more cats and doubled the wrong sure pictures.
 - The set's gain over "Fixed 60 %" is 0.040 points (0.017 to 0.064 in 95 % of 300 resamplings), and 0.061 with every second picture only.
 - **Against RT-DETR on the same 48 films, both at "Fixed 60 %":** 88 against 76 % sure and right, 2.7 against 6.6 % sure and wrong.
-- Limits of this: the wrong pictures rest on 48 films without a cat, mostly on a few dogs. The rules were chosen after about 400 tries on the other half. These films are not those of the table above, so do not compare the points. None of it is Tiri.
+- **On the owner's 4 recordings** (417 pictures of one evening, cat visible in 131, judged by eye on the laptop; 10 more were unclear):
+
+| Model and rules | Right: sure + likely | Wrong: sure + likely | Missed | Times lost | Time |
+|---|---|---|---|---|---|
+| RF-DETR Nano, Averaged short | 95 + 6 | 0 + 0 | 30 | 4 | 75 ms |
+| RF-DETR Nano, Fixed 60 % | 96 + 0 | 0 + 0 | 35 | 7 | 75 ms |
+| RT-DETR, Fixed 60 % | 79 + 0 | 3 + 0 | 52 | 13 | 143 ms |
+| RT-DETR, Averaged strict | 71 + 6 | 2 + 2 | 54 | 9 | 143 ms |
+| RT-DETR, Averaged sensitive | 71 + 17 | 2 + 13 | 43 | 13 | 143 ms |
+
+- Limits of the films: the wrong pictures rest on 48 films without a cat, mostly on a few dogs. The rules were chosen after about 400 tries on the other half. These films are not those of the table above, so do not compare the points. Only the 4 recordings show Tiri.
 
 ## Pictures judged by a person
 

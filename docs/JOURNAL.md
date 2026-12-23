@@ -401,3 +401,12 @@
 - Laptop check of commit `1321efc` in a temporary clone: `run-sim.ps1 -IntelGraphics -SetupOnly` ended with "Ready.", both models ran on the Iris Xe with the same confidences as on the processor, and the simulator loaded RF-DETR Nano there. No camera pictures were sent. Speed was disturbed by another program on the same graphics.
 - Limitations: public photos and clips with imitated robot quality, not the robot's camera and not Tiri. Half precision on Intel graphics (31 ms) is not used, because it moved one confidence by 1.7 points.
 - Next: run it on the owner's recordings, then decide on the default model.
+
+## 2026-12-23 UTC — RF-DETR Nano tried at home and made the start model
+
+- Task: after "merge" and "yes" from the owner, the laptop was updated to `a387b45` and restarted, and both models ran again on the owner's 4 recordings with `python -m tiri_parrot.sim_replay rerun <id> <model>` and `rules <id> <set> --run <run>`. The pictures were judged on the laptop and stayed there.
+- Outcome: RF-DETR Nano with its own rules found 101 of 131 cats with no false one, RT-DETR at the fixed 60 % found 79 with 3 false. The "Averaged" sets did not help RT-DETR there. Table in RECOGNITION.md. The owner then chose RF-DETR Nano with its own rules as the start setting.
+- Change: `live_sim` starts with `rfdetr-nano` and "Averaged, short (RF-DETR Nano)" and changes the rules with the model, unless the user chose a set. Replays, command line tools and robot code keep their defaults. Package 0.19.0.
+- Tests: `python -m unittest <modules>`, all modules in three parallel groups, 393 ran (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+- Limitations: 29 seconds of one evening. It still misses the cat when only the top of the head shows.
+- Next: more recordings in other light.

@@ -8,7 +8,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from tiri_parrot.live_sim import BadRequest, LiveSim, LocalServer, make_phone_server
+from tiri_parrot.live_sim import BadRequest, LiveSim, LocalServer, make_phone_server, own_rules
+from tiri_parrot.recognition import REGISTRY
 from tiri_parrot.synthetic import render_scene
 from tiri_parrot.vision import Detection, Detector
 
@@ -171,6 +172,21 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(record["verdict"], "missed")
             with self.assertRaises(BadRequest):
                 rig.sim.mark("missed", 9999)
+
+    def test_every_model_starts_with_its_own_rules_until_the_user_chooses(self):
+        own, fixed = own_rules("rfdetr-nano"), REGISTRY.settings()
+        rules = lambda sim: REGISTRY.pick(sim.settings)
+        sim = LiveSim(status=lambda name: None, use_own_rules=True)
+        self.assertEqual((sim.settings["detector"], rules(sim)), ("rfdetr-nano", own))
+        self.assertTrue(sim.estimator.rules)
+        sim.configure({"detector": "rtdetr"})
+        self.assertEqual((rules(sim), sim.estimator.rules), (fixed, ()))
+        sim.configure({"detector": "rfdetr-nano"})
+        self.assertEqual(rules(sim), own)
+        sim.configure({"rule_on_average_seconds": 2.0})
+        sim.configure({"detector": "yolox-tiny"})
+        self.assertEqual(rules(sim), own | {"rule_on_average_seconds": 2.0})
+        self.assertEqual(rules(LiveSim(status=lambda name: None)), fixed)  # replays bring their own
 
 
 class ServerTests(unittest.TestCase):
