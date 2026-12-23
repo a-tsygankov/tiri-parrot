@@ -157,6 +157,7 @@ What the numbers rest on: 62 cat clips, 40 pictures with and 44 without a cat (2
 - **First batch, `hard-1` (2026-12-22): 45 pictures**, 27 with a cat by the collection's labels and 18 without. They come from 303 openly licensed photos of COCO val2017, which the models were not trained on. A virtual camera pans over each for 2.5 s, 8 pictures a second, as filmed, in "lamp light" or in "dim evening". The picture to judge is the one from 1.5 s on that most settings got wrong.
 - **They are chosen because models fail, so shares on them say nothing about normal pictures.** Use them to compare settings, and check a change with the rule lab as well.
 - **Another model:** `find FOLDER --model NAME`, or write `finds/NAME.json` in the same form, then `build FOLDER`. The pictures stay the same, so earlier answers still count.
+- **RF-DETR Nano and Small were added on 2026-12-23.** They had no part in choosing the pictures, so the pictures favour them. `models.json` holds each model's own limit: the confidence with 5 % false alarms on 290 pictures without a cat from a separate test (YOLOX-Nano 37 %, YOLOX-Tiny 42 %, RT-DETR 49 %, RF-DETR Nano 26 %, RF-DETR Small 22 %).
 - Finds below 20 % are shown, but the rules never get them, as on the robot.
 
 ## Saved sets

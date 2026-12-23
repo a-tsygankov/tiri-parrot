@@ -381,3 +381,8 @@
 - Limitations: no picture of Tiri or from the robot; the answers are not in yet, so no setting was changed. Running a model again changed some values of other things by 0.001, no cat confidence.
 - Commands and results: `python -m unittest <modules>`, all test modules in three parallel groups, ran 388 (1 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`. Page tried in Chromium at 390 px and 1280 px with a stand-in for its store, not on a real iPhone.
 - Next: read the answers and compare the settings with them; add models once they are chosen.
+
+## 2026-12-23 UTC — RF-DETR on the page with the hardest pictures
+- `hard_pictures.py build` reads an optional `models.json` (name, own limit, whether the model came later). The page shows RF-DETR Nano and Small and what each model says at its own limit. The 45 pictures and the results of the three older models are unchanged (compared).
+- RF-DETR is not a detector of this repository yet; its finds came from the model search in another thread.
+- Commands and results: `python -m unittest tests.test_hard_pictures` ran 5, OK. Page tried again in Chromium at 390 px and 1280 px.
