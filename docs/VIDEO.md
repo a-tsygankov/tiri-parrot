@@ -137,7 +137,7 @@ Measured on the laptop (i9-13900H, Iris Xe, OpenVINO 2026.5.1, on mains) on 2026
 | RT-DETR | 103 ms | 97 ms | 52 ms | 32 ms |
 | RF-DETR Nano | 60 ms | 56 ms | 44 ms | 31 ms |
 
-Full precision gave the same confidences as the processor. Half precision moved one dark picture by 1.7 points with RF-DETR Nano; it is left out until its effect on many pictures is known. The first start of a model takes about 10 s, later ones about 1 s.
+Full precision gave the same confidences as the processor. Half precision moved one dark picture by 1.7 points with RF-DETR Nano; it is left out until its effect on many pictures is known. The first start of a model takes 10 to 27 s, later ones 1 to 2 s. When another program uses the same graphics (20 to 50 % busy), the gain shrinks: a whole detection with RF-DETR Nano took 80 to 88 ms against 100 to 127 ms on the processor, and RT-DETR was faster in one of two rounds only.
 
 Local check, 2026-12-12: YOLOX-Nano found the cat in all three public sample photos (confidence 0.58 to 0.77) and nothing in the synthetic empty scene. The Haar cascade found the one frontal face and missed the other two cats. Public photos are not robot footage. Real tuning needs labelled clips from the robot's camera at floor height.
 
