@@ -7,7 +7,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from tiri_parrot import live_sim
 from tiri_parrot.live_sim import BadRequest, LiveSim, LocalServer, make_phone_server, own_rules
 from tiri_parrot.recognition import REGISTRY
 from tiri_parrot.synthetic import render_scene
@@ -187,6 +189,13 @@ class EngineTests(unittest.TestCase):
         sim.configure({"detector": "yolox-tiny"})
         self.assertEqual(rules(sim), own | {"rule_on_average_seconds": 2.0})
         self.assertEqual(rules(LiveSim(status=lambda name: None)), fixed)  # replays bring their own
+
+    def test_the_started_simulator_uses_the_rules_of_its_model(self):
+        for name in ("rfdetr-nano", "rtdetr"):
+            with patch.object(live_sim, "LocalServer", side_effect=InterruptedError) as server, self.assertRaises(InterruptedError):
+                live_sim.main(["--detector", name])
+            sim = server.call_args.args[1]
+            self.assertEqual((sim.settings["detector"], REGISTRY.pick(sim.settings)), (name, own_rules(name)))
 
 
 class ServerTests(unittest.TestCase):

@@ -965,7 +965,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--open", action="store_true", help="open the page in the default browser")
     args = parser.parse_args(argv)
-    sim = LiveSim(detector=args.detector, seed=args.seed)
+    sim = LiveSim(detector=args.detector, seed=args.seed, use_own_rules=True)
     phone = make_phone_server(args.phone_port, sim) if args.phone else None
     server = LocalServer(args.port, sim, phone)
     if phone is not None:
