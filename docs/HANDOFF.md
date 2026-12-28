@@ -64,6 +64,10 @@ PCMD encoding matches Parrot's jpsumo.xml and libARNetwork and a working third-p
 
 Printable PETG fenders, bridge and optional TPU tire boots are in [hardware/wheel-guards](../hardware/wheel-guards/README.md). Sizes come from tape photos; caliper the wheel diameter and body-top height, then rebuild before printing all parts. The full set adds about 163 g to a 180 g robot, so re-check stop distance and battery on the bench before any cat session.
 
+## Big battery and ESP32 camera (2026-12-28)
+
+A printable holder for one protected 18650 cell and a case for a Seeed XIAO ESP32S3 Sense are in [hardware/power-camera](../hardware/power-camera/README.md). The camera case and the battery tray follow published sizes. The plug for the battery bay is an estimate until the pack, its three contacts and the opening are measured, and the third contact's function is unknown. Nothing is printed, wired or programmed.
+
 ## Implementation and evidence
 
 Main through PR #12 (`b899ac9`) contains the deterministic simulator, read-only state and settings diagnostics, Windows wrapper, offline firmware inventory, and PCM listing summarizer. Tests cover latched safety stops, protocol parsing, request acknowledgments, partial responses, adapter checks and interrupted reports. Raw bench files live in ignored `local/`; older synthetic reports carry a fixture marker.
