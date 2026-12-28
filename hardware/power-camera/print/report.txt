@@ -1,0 +1,19 @@
+camera_front    7.2 g  40.3 x 32.8 x 20.1 mm
+camera_back     1.8 g  29.3 x 32.8 x 6.8 mm
+camera_base     3.4 g  26.0 x 26.0 x 14.0 mm
+battery_tray   20.6 g  35.4 x 83.1 x 16.7 mm
+battery_lid    11.8 g  35.4 x 83.1 x 8.9 mm
+bay_plug       11.1 g  45.8 x 40.0 x 19.6 mm
+total          55.9 g solid PETG, plus about 48 g for the cell
+clear   cell / battery_tray
+clear   cell / battery_lid
+clear   battery_tray / battery_lid
+clear   camera_front / camera_back
+clear   board / camera_front
+clear   board / camera_back
+clear   camera_front / camera_base
+clear   battery_tray / bay_plug
+clear   all parts / wheels, wheels out
+clear   all parts / guards, wheels out
+clear   all parts / wheels, wheels in
+clear   all parts / guards, wheels in

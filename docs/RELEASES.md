@@ -12,6 +12,7 @@ This repository follows the shared release contract in [a-tsygankov/tools `skill
 | Session log line format | one control-app event per line (same fields as `/api/v1/events`), `tiri_parrot/session_log.py` | follows API schema 1 |
 | Cat observation schema | `SCHEMA_VERSION` in `tiri_parrot/perception.py` | 1 |
 | Wheel guard model (printable parts) | `MODEL_VERSION` in `hardware/wheel-guards/wheel_guards.py`, copied into `print/params.json` | 0.2.0 (0.1.0 screws, 0.2.0 snap latch) |
+| Battery holder and ESP32 camera case (printable parts) | `MODEL_VERSION` in `hardware/power-camera/power_camera.py`, copied into `print/params.json` | 0.1.0 (not printed yet) |
 | Robot firmware | stock Parrot firmware, not built here (observed 1.0.101 on 2026-12-12) | external |
 
 The Python package holds the control server, bench driver, diagnostics, video and sound code and the deploy files that run them; it ships as one unit, so it has one version. There is no database and no migration numbering. `tests/test_control_server.py` checks that the table above matches `ui/package.json`, `ui/package-lock.json` and `tiri_parrot.__version__`.

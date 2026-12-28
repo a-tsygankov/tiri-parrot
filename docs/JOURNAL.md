@@ -445,3 +445,12 @@
 - Tests: in `ui`, `npm run typecheck` clean, `npm test` 85 passed, `node tools/sim-audit-check.mjs` 280 checks passed (56 at each of 5 sizes, with mouse, Tab key and simulated touch). `python -m unittest discover -s tests` ran 406 (2 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
 - Limitations: Chromium only, touch is simulated. Without a mouse or a touch screen only controls have hints, not words. The iPhone page has none; its two controls are explained on screen.
 - CI: "sim.cmd starts the simulator, and again in place of the first" failed once on this branch with "the first simulator still runs", although the second one already had port 8770. The check looked for the process number alone, which Windows gives to new programs; that this happened is likely, not proven. It now holds on to the first process and asks whether that one has ended.
+
+## 2026-12-28 UTC — bigger battery and ESP32 camera, first parts
+
+- Task: Andrey asked for all pictures and drawings of the robot, then printable parts for a much bigger battery in place of the Parrot packs and for a Seeed XIAO ESP32S3 Sense as control center and camera, powered by the same battery. Weight is fine, no jumps.
+- Sources: FCC photos (first pages), the All About Circuits teardown, Seeed's STEP model and Andrey's photos of 2026-12-20; findings and links in `hardware/power-camera/README.md`. No pictures or models of others were added to the repository.
+- Change: `hardware/power-camera` 0.1.0 (camera case, 18650 tray and lid, bay plug) with 3MF, STEP and previews.
+- Commands (Linux, Python 3.13, CadQuery 2.8.0): `python hardware/power-camera/power_camera.py --board <Seeed STEP>` reported no overlap between the parts, the cell, the board, the wheels at 188 and 143 mm, and the wheel guards. `python -m unittest discover -s tests` ran 406 (30 skipped), OK. `python -m tiri_parrot.demo` ended `5.0s distance=1.5m speed=0.00m/s latched`.
+- Limitations: nothing printed. The bay's contacts, the opening above the pack and the place on the robot are estimates from photos. The third battery contact is unknown. No firmware for the ESP32.
+- Next: Andrey measures the pack and the opening; then the plug, the wiring and the firmware.
